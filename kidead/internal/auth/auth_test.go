@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestAuthLifecycle(t *testing.T) {
@@ -119,5 +120,50 @@ func TestActivationOnce(t *testing.T) {
 	}
 	if m.Activate(code, "other", "Password1") == nil {
 		t.Fatal("reused code accepted")
+	}
+}
+
+func TestVerifyPasswordAndSharedRateLimit(t *testing.T) {
+	m, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.db.Close()
+
+	if err := m.Activate(m.SetupCode(), "khavi", "Password9"); err != nil {
+		t.Fatal(err)
+	}
+
+	now := m.now()
+	m.nowFn = func() time.Time { return now }
+	m.ConfigureRateLimit(3, 5*time.Minute, 0)
+
+	if err := m.VerifyPassword("khavi", "Password9"); err != nil {
+		t.Fatalf("expected VerifyPassword success, got %v", err)
+	}
+
+	// 2 failed VerifyPassword + 1 failed Login should hit the shared 3-attempt threshold.
+	if err := m.VerifyPassword("khavi", "wrong1"); err == nil {
+		t.Fatal("expected error on bad VerifyPassword #1")
+	}
+	if err := m.VerifyPassword("khavi", "wrong2"); err == nil {
+		t.Fatal("expected error on bad VerifyPassword #2")
+	}
+	if _, _, err := m.Login("khavi", "wrong3"); err == nil {
+		t.Fatal("expected error on bad Login #3")
+	}
+
+	// 4th attempt must hit ErrRateLimited even with the right password.
+	if err := m.VerifyPassword("khavi", "Password9"); err != ErrRateLimited {
+		t.Fatalf("expected ErrRateLimited on 4th attempt, got %v", err)
+	}
+	if _, _, err := m.Login("khavi", "Password9"); err != ErrRateLimited {
+		t.Fatalf("expected Login ErrRateLimited, got %v", err)
+	}
+
+	// Advancing past the window clears the rate limit and successful verify resets attempts.
+	now = now.Add(6 * time.Minute)
+	if err := m.VerifyPassword("khavi", "Password9"); err != nil {
+		t.Fatalf("expected VerifyPassword after window expiry, got %v", err)
 	}
 }

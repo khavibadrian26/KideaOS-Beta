@@ -1222,6 +1222,23 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/system/metrics') return sendJSON(req, res, 200, getMetrics());
     if (p === '/api/system/logs') return sendJSON(req, res, 200, logs);
+    if (p === '/api/system/power') {
+      if (getCurrentUser(req)?.role !== 'admin') {
+        return sendJSON(req, res, 403, { error: 'administrator required' });
+      }
+      if (req.method === 'GET') {
+        return sendJSON(req, res, 200, {
+          available: false,
+          reason: 'Fitur ini hanya tersedia pada instalasi KIDEA OS',
+        });
+      }
+      if (req.method === 'POST') {
+        return sendJSON(req, res, 503, {
+          error: 'Fitur ini hanya tersedia pada instalasi KIDEA OS',
+        });
+      }
+      return sendJSON(req, res, 405, { error: 'method not allowed' });
+    }
 
     if (p === '/api/system/stream') {
       res.writeHead(200, {
