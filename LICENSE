@@ -1,0 +1,22 @@
+KIDEA OS — LICENSE PLACEHOLDER (LISENSI BELUM DITETAPKAN)
+==========================================================
+
+Copyright (c) 2026 Khavi / Pemilik Proyek KIDEA OS.
+Hak cipta dilindungi undang-undang (All Rights Reserved sementara).
+
+STATUS: PLACEHOLDER
+File ini sengaja belum menetapkan lisensi open-source final. Pemilik proyek
+sedang meninjau pilihan antara:
+  1. GNU Affero General Public License v3.0 (AGPL-3.0), atau
+  2. Apache License 2.0 (Apache-2.0).
+
+Sebelum file LICENSE ini diganti dengan teks lisensi resmi yang dipilih pemilik
+proyek, tidak ada izin distribusi ulang komersial ataupun turunan publik yang
+diberikan di luar peninjauan internal repositori privat ini.
+
+Catatan:
+- Lihat `THIRD_PARTY_NOTICES.md` untuk daftar komponen pihak ketiga (dependensi
+  Go, dependensi npm, wallpaper Pexels, aset logo katalog, dan alat build ISO).
+- Jika kelak mendistribusikan ISO berbasis Debian (`iso/`) atau menyertakan
+  alat berlisensi GPL/LGPL, kepatuhan terhadap kewajiban lisensi upstream tetap
+  berlaku sesuai komponen terkait.
