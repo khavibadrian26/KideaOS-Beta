@@ -25,6 +25,12 @@ type fakeHelperClient struct {
 	rebootErr    error
 	shutdownErr  error
 	restartErr   error
+	smbStatus    helperproto.SMBStatusData
+	smbStatusErr error
+	smbSyncErr   error
+	smbUserErr   error
+	lastSynced   []helperproto.SMBShareSpec
+	smbUsersSet  map[string]string
 }
 
 func (f *fakeHelperClient) record(call string) {
@@ -80,6 +86,56 @@ func (f *fakeHelperClient) RestartService(ctx context.Context, unit string) (hel
 		return helperproto.ServiceRestartResult{}, f.restartErr
 	}
 	return helperproto.ServiceRestartResult{Unit: unit, Restarted: true, Scheduled: unit == helperproto.UnitKidead}, nil
+}
+
+func (f *fakeHelperClient) SMBStatus(ctx context.Context) (helperproto.SMBStatusData, error) {
+	f.record("smb.status")
+	if f.smbStatusErr != nil {
+		return helperproto.SMBStatusData{}, f.smbStatusErr
+	}
+	return f.smbStatus, nil
+}
+
+func (f *fakeHelperClient) SMBSync(ctx context.Context, params helperproto.SMBSyncParams) (helperproto.SMBSyncResult, error) {
+	f.record("smb.sync")
+	if f.smbSyncErr != nil {
+		return helperproto.SMBSyncResult{}, f.smbSyncErr
+	}
+	f.mu.Lock()
+	f.lastSynced = append([]helperproto.SMBShareSpec(nil), params.Shares...)
+	applied := make([]string, 0, len(params.Shares))
+	for _, s := range params.Shares {
+		if s.Enabled {
+			applied = append(applied, s.Name)
+		}
+	}
+	f.mu.Unlock()
+	return helperproto.SMBSyncResult{AppliedShares: applied, Reloaded: true}, nil
+}
+
+func (f *fakeHelperClient) SMBSetUser(ctx context.Context, params helperproto.SMBUserSetParams) (helperproto.SMBUserResult, error) {
+	f.record("smb.user.set:" + params.Username)
+	if f.smbUserErr != nil {
+		return helperproto.SMBUserResult{}, f.smbUserErr
+	}
+	f.mu.Lock()
+	if f.smbUsersSet == nil {
+		f.smbUsersSet = make(map[string]string)
+	}
+	f.smbUsersSet[params.Username] = params.Password
+	f.mu.Unlock()
+	return helperproto.SMBUserResult{Username: params.Username}, nil
+}
+
+func (f *fakeHelperClient) SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error) {
+	f.record("smb.user.remove:" + params.Username)
+	if f.smbUserErr != nil {
+		return helperproto.SMBUserResult{}, f.smbUserErr
+	}
+	f.mu.Lock()
+	delete(f.smbUsersSet, params.Username)
+	f.mu.Unlock()
+	return helperproto.SMBUserResult{Username: params.Username, Removed: true}, nil
 }
 
 func setupPowerTestAuth(t *testing.T) (*auth.Manager, string, string) {

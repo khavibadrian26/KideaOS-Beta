@@ -218,6 +218,26 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 		result, err = h.executor.Shutdown(actCtx)
 	case helperproto.ActionServiceRestart:
 		result, err = h.executor.RestartService(actCtx, req.Unit)
+	case helperproto.ActionSMBStatus:
+		result, err = h.executor.SMBStatus(actCtx)
+	case helperproto.ActionSMBSync:
+		if req.SMBSync == nil {
+			err = fmt.Errorf("parameter smb.sync tidak lengkap")
+		} else {
+			result, err = h.executor.SMBSync(actCtx, *req.SMBSync)
+		}
+	case helperproto.ActionSMBUserSet:
+		if req.SMBUserSet == nil {
+			err = fmt.Errorf("parameter smb.user.set tidak lengkap")
+		} else {
+			result, err = h.executor.SMBSetUser(actCtx, *req.SMBUserSet)
+		}
+	case helperproto.ActionSMBUserRemove:
+		if req.SMBUserRemove == nil {
+			err = fmt.Errorf("parameter smb.user.remove tidak lengkap")
+		} else {
+			result, err = h.executor.SMBRemoveUser(actCtx, *req.SMBUserRemove)
+		}
 	default:
 		err = fmt.Errorf("aksi tidak dikenal: %s", req.Action)
 	}
