@@ -11,6 +11,7 @@ import (
 	"io"
 	"kidead/internal/helperproto"
 	"net"
+	"syscall"
 	"time"
 )
 
@@ -113,6 +114,9 @@ func (c *UnixClient) call(ctx context.Context, action string, params any, out an
 	_ = conn.SetDeadline(deadline)
 
 	if _, err := conn.Write(reqBytes); err != nil {
+		if errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
+			return fmt.Errorf("%w: koneksi ditolak atau ditutup oleh helper (%v)", ErrUnavailable, err)
+		}
 		return fmt.Errorf("gagal mengirim permintaan ke helper: %w", err)
 	}
 	if cw, ok := conn.(interface{ CloseWrite() error }); ok {
@@ -121,6 +125,9 @@ func (c *UnixClient) call(ctx context.Context, action string, params any, out an
 
 	rawResp, err := io.ReadAll(io.LimitReader(conn, helperproto.MaxResponseBytes+1))
 	if err != nil {
+		if len(rawResp) == 0 && (errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)) {
+			return fmt.Errorf("%w: koneksi ditolak atau ditutup oleh helper (%v)", ErrUnavailable, err)
+		}
 		return fmt.Errorf("gagal membaca respons helper: %w", err)
 	}
 	if len(rawResp) > helperproto.MaxResponseBytes {

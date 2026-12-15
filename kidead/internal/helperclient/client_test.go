@@ -96,3 +96,37 @@ func TestUnixClientTypedRoundTripWithDryRunHandler(t *testing.T) {
 		t.Fatalf("expected invalid unit error, got %v", err)
 	}
 }
+
+func TestUnixClientRejectedPeerCloseReturnsErrUnavailable(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	h := helper.NewHandler(helper.HandlerConfig{
+		AllowedUIDs: map[uint32]bool{998: true},
+		CredGetter:  staticCredGetter{uid: 1001},
+		Executor:    &helper.DryRunExecutor{},
+		DryRun:      true,
+	})
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go h.HandleConn(context.Background(), conn)
+		}
+	}()
+
+	c := New("")
+	c.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", ln.Addr().String())
+	}
+
+	if _, err := c.Ping(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable on immediate peer rejection, got %v", err)
+	}
+}
