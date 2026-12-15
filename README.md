@@ -2,6 +2,8 @@
 
 > **Infrastructure Starts with an Idea.**
 
+**Lisensi:** [Apache-2.0](LICENSE) · Hak Cipta © 2026 Mhd. Khavi Badrian (lihat [NOTICE](NOTICE) dan [TRADEMARKS.md](TRADEMARKS.md)).
+
 **KIDEA** adalah platform manajemen server Linux dan infrastruktur modern (*KIDEA OS*, *KIDEA Server*, dan *KIDEA Control*) yang dibangun di atas Debian 13 amd64 dengan daemon Go ultra-ringan (`kidead`) serta antarmuka Enterprise Minimalism berbasis React & TypeScript.
 
 ## v0.3.0 Alpha
@@ -88,3 +90,11 @@ Gunakan variabel lingkungan `KIDEA_LARGE_TRANSFER=1` saat menjalankan tes Go unt
 Dengan Node.js 22+, `node iso/test-storage-linux.mjs` menjalankan tes penyimpanan dan HTTPS di QEMU tanpa disk maupun NIC. Sediakan `vmlinuz` dan `initrd.gz` dari installer Debian amd64 di `iso/tools/install.amd` atau tetapkan `KIDEA_INSTALLER_DIR`. Tetapkan `QEMU` jika program QEMU tidak ada di PATH atau di `iso/tools/qemu`.
 
 Jalankan `node iso/build-dev.mjs` dengan Go dan tar untuk membangun ulang paket uji serta checksum di `iso/dev/`. Proses ini mengganti paket uji sebelumnya. Gunakan `node iso/test-storage-linux.mjs --bundle` untuk menguji daemon dan halaman awal dari paket itu di QEMU.
+
+## Lisensi & Tata Kelola
+
+- **Lisensi Kode Sumber:** [Apache License 2.0](LICENSE) — Pemegang hak cipta: **Mhd. Khavi Badrian** (2026). Lihat [NOTICE](NOTICE).
+- **Merek Dagang:** Nama dan logo KIDEA tidak dicakup oleh lisensi Apache-2.0. Lihat [TRADEMARKS.md](TRADEMARKS.md).
+- **Komponen Pihak Ketiga & Kompatibilitas:** Daftar dependensi Go, npm, aset wallpaper, dan status kompatibilitas Apache-2.0 tersedia di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Kontribusi:** Kontribusi mengikuti prinsip *inbound = outbound* di bawah Apache-2.0 tanpa CLA. Lihat [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Catatan Kebijakan & Distribusi ISO:** Kebijakan ikon katalog dibahas di [docs/logo-policy.md](docs/logo-policy.md) dan catatan teknis paket Debian/GPL pada ISO ada di [docs/distribution-notes.md](docs/distribution-notes.md).
