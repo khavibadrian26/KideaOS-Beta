@@ -381,6 +381,18 @@ if (fs.existsSync(sharesPath)) {
 }
 const saveShares = () => fs.writeFileSync(sharesPath, JSON.stringify(shares, null, 2));
 
+const setupStatePath = path.join(DATA_DIR, 'setup-state.json');
+let persistedSetupState = null;
+if (fs.existsSync(setupStatePath)) {
+  try {
+    const parsedSetup = JSON.parse(fs.readFileSync(setupStatePath, 'utf8'));
+    if (parsedSetup && typeof parsedSetup === 'object' && !Array.isArray(parsedSetup)) {
+      persistedSetupState = parsedSetup;
+    }
+  } catch {}
+}
+const savePersistedSetupState = (next) => fs.writeFileSync(setupStatePath, JSON.stringify(next, null, 2));
+
 const pools = [
   {
     id: 'pool-primary',
@@ -1284,6 +1296,15 @@ const server = http.createServer(async (req, res) => {
         physicalDrives: null,
         shares,
         rootDir: NAS_ROOT,
+        smbStatus: {
+          helperAvailable: false,
+          installed: false,
+          running: false,
+          shareCount: 0,
+          activeShares: [],
+          smbUsers: [],
+          detail: 'Mode Preview Windows: kidea-helper dan Samba (smbd) tidak berjalan di runtime ini.',
+        },
       });
     }
 
@@ -1353,11 +1374,31 @@ const server = http.createServer(async (req, res) => {
           if (!s) return sendJSON(req, res, 404, { error: 'Not found' });
           s.enabled = !s.enabled;
           saveShares();
-          return sendJSON(req, res, 200, s);
+          return sendJSON(req, res, 200, {
+            ...s,
+            smbSynced: false,
+            smbError: 'Mode Preview Windows: perubahan disimpan lokal tanpa menyinkronkan Samba.',
+          });
+        }
+        if (body.action === 'update-users') {
+          const s = shares.find((x) => x.id === body.id);
+          if (!s) return sendJSON(req, res, 404, { error: 'Not found' });
+          s.allowedUsers = Array.isArray(body.allowedUsers)
+            ? body.allowedUsers.map((u) => String(u).trim()).filter(Boolean)
+            : [];
+          saveShares();
+          return sendJSON(req, res, 200, {
+            ...s,
+            smbSynced: false,
+            smbError: 'Mode Preview Windows: daftar pengguna disimpan lokal tanpa menyinkronkan Samba.',
+          });
         }
         const name = (body.name || 'Share').trim();
         const sharePath = body.path?.startsWith('/') ? body.path : `/${name}`;
         fs.mkdirSync(safeNasPath(sharePath).full, { recursive: true });
+        const allowedUsers = Array.isArray(body.allowedUsers)
+          ? body.allowedUsers.map((u) => String(u).trim()).filter(Boolean)
+          : [];
         const created = {
           id: `share-${Date.now()}`,
           name,
@@ -1365,6 +1406,7 @@ const server = http.createServer(async (req, res) => {
           protocol: body.protocol || 'SMB + NFS',
           access: body.access || 'Read/Write',
           enabled: true,
+          allowedUsers,
           mountWin: `\\\\kidea.local\\${name}`,
           mountMac: `smb://kidea.local/${name}`,
           mountLinux: `sudo mount -t nfs kidea.local:/nas${sharePath} /mnt/${name.toLowerCase()}`,
@@ -1372,15 +1414,45 @@ const server = http.createServer(async (req, res) => {
         };
         shares.push(created);
         saveShares();
-        return sendJSON(req, res, 200, created);
+        return sendJSON(req, res, 200, {
+          ...created,
+          smbSynced: false,
+          smbError: 'Mode Preview Windows: folder disimpan lokal tanpa layanan Samba nyata.',
+        });
       }
       if (req.method === 'DELETE') {
         const id = urlObj.searchParams.get('id');
         shares = shares.filter((s) => s.id !== id);
         saveShares();
         addLog('WARN', 'storage-nas', `Removed NAS share ${id}`);
+        return sendJSON(req, res, 200, { ok: true, smbSynced: false });
+      }
+    }
+
+    if (p === '/api/storage/smb-users' || p === '/api/storage/shares/sync') {
+      return sendJSON(req, res, 503, {
+        error: 'Mode Preview Windows: kidea-helper dan Samba (smbd) tidak tersedia di runtime ini.',
+      });
+    }
+
+    if (p === '/api/setup/state') {
+      if (getCurrentUser(req)?.role !== 'admin') {
+        return sendJSON(req, res, 403, { error: 'Akses setup memerlukan akun administrator.' });
+      }
+      if (req.method === 'GET') {
+        return sendJSON(req, res, 200, { state: persistedSetupState });
+      }
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const nextState = body && typeof body === 'object' && !Array.isArray(body) && body.state ? body.state : body;
+        if (!nextState || typeof nextState !== 'object' || Array.isArray(nextState)) {
+          return sendJSON(req, res, 400, { error: 'Format status setup tidak valid.' });
+        }
+        persistedSetupState = nextState;
+        savePersistedSetupState(persistedSetupState);
         return sendJSON(req, res, 200, { ok: true });
       }
+      return sendJSON(req, res, 405, { error: 'GET or POST required' });
     }
 
     if (p === '/api/apps') {

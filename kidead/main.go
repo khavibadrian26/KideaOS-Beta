@@ -20,6 +20,7 @@ import (
 	"kidead/internal/storage"
 	"kidead/internal/system"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -230,9 +231,19 @@ func main() {
 			writeJSON(w, http.StatusOK, u)
 		case http.MethodDelete:
 			id := r.URL.Query().Get("id")
+			var targetUsername string
+			for _, u := range authMgr.ListUsers() {
+				if u.ID == id {
+					targetUsername = u.Username
+					break
+				}
+			}
 			if err := authMgr.DeleteUser(id); err != nil {
 				writeErr(w, http.StatusBadRequest, err.Error())
 				return
+			}
+			if targetUsername != "" && helperClient != nil && helperproto.ValidateSMBUsername(targetUsername) == nil {
+				_, _ = helperClient.SMBRemoveUser(r.Context(), helperproto.SMBUserRemoveParams{Username: targetUsername})
 			}
 			collector.AddLog("WARN", "users", "Deleted user account "+id)
 			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -425,11 +436,13 @@ func main() {
 	// --- Storage & NAS API ---
 	mux.HandleFunc("/api/storage/overview", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"nasVolume": nasMgr.VolumeFor("/"),
-			"disks": collector.GetMetrics().Disks,
-			"pools": nasMgr.GetPools(), "physicalDrives": system.PhysicalDrives(r.Context()),
-			"shares":  nasMgr.GetShares(),
-			"rootDir": nasMgr.RootDir(),
+			"nasVolume":      nasMgr.VolumeFor("/"),
+			"disks":          collector.GetMetrics().Disks,
+			"pools":          nasMgr.GetPools(),
+			"physicalDrives": system.PhysicalDrives(r.Context()),
+			"shares":         nasMgr.GetShares(),
+			"rootDir":        nasMgr.RootDir(),
+			"smbStatus":      querySMBStatus(r.Context(), helperClient),
 		})
 	}))
 
@@ -497,49 +510,10 @@ func main() {
 		}
 	}))
 
-	mux.HandleFunc("/api/storage/shares", requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			writeJSON(w, http.StatusOK, nasMgr.GetShares())
-		case http.MethodPost:
-			var req struct {
-				Action      string `json:"action"`
-				ID          string `json:"id"`
-				Name        string `json:"name"`
-				Path        string `json:"path"`
-				Protocol    string `json:"protocol"`
-				Access      string `json:"access"`
-				Description string `json:"description"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeErr(w, http.StatusBadRequest, "invalid json")
-				return
-			}
-			if req.Action == "toggle" {
-				s, err := nasMgr.ToggleShare(req.ID)
-				if err != nil {
-					writeErr(w, http.StatusNotFound, err.Error())
-					return
-				}
-				collector.AddLog("INFO", "storage-nas", fmt.Sprintf("Toggled share %s -> enabled=%v", s.Name, s.Enabled))
-				writeJSON(w, http.StatusOK, s)
-				return
-			}
-			s := nasMgr.AddShare(req.Name, req.Path, req.Protocol, req.Access, req.Description)
-			collector.AddLog("INFO", "storage-nas", "Added NAS share "+s.Name+" ("+s.Protocol+")")
-			writeJSON(w, http.StatusOK, s)
-		case http.MethodDelete:
-			id := r.URL.Query().Get("id")
-			if err := nasMgr.DeleteShare(id); err != nil {
-				writeErr(w, http.StatusNotFound, err.Error())
-				return
-			}
-			collector.AddLog("WARN", "storage-nas", "Removed NAS share "+id)
-			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-		default:
-			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		}
-	}))
+	mux.HandleFunc("/api/storage/shares", requireAuth(newSharesHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/shares/sync", requireAuth(newSharesSyncHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/smb-users", requireAuth(newSMBUsersHandler(authMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/setup/state", requireAuth(newSetupStateHandler(authMgr)))
 
 	// --- Applications & Containers API ---
 	mux.HandleFunc("/api/apps", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1057,7 +1031,11 @@ func main() {
 
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	if *https {
-		pair, err := serverCertificate(*dataDir, lanAddresses())
+		var certIPs []net.IP
+		if ip := net.ParseIP(*bind); ip == nil || !ip.IsLoopback() {
+			certIPs = lanAddresses()
+		}
+		pair, err := serverCertificate(*dataDir, certIPs)
 		if err != nil {
 			log.Fatal(err)
 		}
