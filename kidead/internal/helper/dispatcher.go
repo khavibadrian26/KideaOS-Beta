@@ -5,6 +5,7 @@ package helper
 import (
 	"context"
 	"fmt"
+	"io"
 	"kidead/internal/helperproto"
 	"net"
 	"time"
@@ -88,6 +89,11 @@ func (h *Handler) writeResponse(conn net.Conn, ok bool, data any, errMsg string)
 	}
 }
 
+func drainBoundedBeforeReject(conn net.Conn) {
+	_ = conn.SetReadDeadline(time.Now().Add(25 * time.Millisecond))
+	_, _ = io.Copy(io.Discard, io.LimitReader(conn, helperproto.MaxRequestBytes))
+}
+
 func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 	start := time.Now()
 	defer conn.Close()
@@ -153,6 +159,7 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 			DryRun:       h.dryRun,
 			DurationMS:   time.Since(start).Milliseconds(),
 		})
+		drainBoundedBeforeReject(conn)
 		h.writeResponse(conn, false, nil, msg)
 		return
 	}
@@ -171,6 +178,7 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 			DryRun:       h.dryRun,
 			DurationMS:   time.Since(start).Milliseconds(),
 		})
+		drainBoundedBeforeReject(conn)
 		h.writeResponse(conn, false, nil, msg)
 		return
 	}
