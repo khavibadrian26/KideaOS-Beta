@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   backend:
-    name: Go Daemon (vet, test, linux/amd64 build)
+    name: Go Daemon & Helper (vet, test, linux/amd64 build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -24,18 +24,31 @@ jobs:
           go-version-file: kidead/go.mod
           cache-dependency-path: kidead/go.sum
 
-      - name: Run go vet
-        run: go vet ./...
+      - name: Check SPDX license headers
+        working-directory: .
+        run: python3 scripts/add-spdx.py --check
 
-      - name: Run Go unit tests
+      - name: Run go vet (host and linux/amd64)
+        run: |
+          go vet ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go vet ./...
+
+      - name: Run Go unit tests (daemon, helperproto, helper, helperclient, cmd)
         run: go test -count=1 ./...
 
-      - name: Build linux/amd64 binary
+      - name: Build linux/amd64 binaries with buildinfo
         env:
           CGO_ENABLED: '0'
           GOOS: linux
           GOARCH: amd64
-        run: go build -trimpath -o /tmp/kidead .
+        run: |
+          VERSION="$(tr -d '[:space:]' < ../VERSION)"
+          COMMIT="$(git rev-parse --short=12 HEAD)"
+          LDFLAGS="-s -w -X kidead/internal/buildinfo.Version=${VERSION} -X kidead/internal/buildinfo.Commit=${COMMIT}"
+          go build -trimpath -ldflags "$LDFLAGS" -o /tmp/kidead .
+          go build -trimpath -ldflags "$LDFLAGS" -o /tmp/kidea-helper ./cmd/kidea-helper
+          /tmp/kidead --version
+          /tmp/kidea-helper --version
 
   frontend:
     name: Web UI (tsc, vite build)

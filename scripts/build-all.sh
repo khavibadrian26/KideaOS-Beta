@@ -32,9 +32,10 @@ DIST_DIR="$ROOT/dist-linux"
 mkdir -p "$DIST_DIR"
 LDFLAGS="-s -w -X kidead/internal/buildinfo.Version=${VERSION} -X kidead/internal/buildinfo.Commit=${COMMIT_SHORT} -X kidead/internal/buildinfo.BuildTime=${BUILT_AT}"
 
-echo "==> Building dist-linux/kidead (linux/amd64, CGO_ENABLED=0)..."
+echo "==> Building dist-linux/kidead and dist-linux/kidea-helper (linux/amd64, CGO_ENABLED=0)..."
 (cd "$ROOT/kidead" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$DIST_DIR/kidead" .)
-chmod +x "$DIST_DIR/kidead"
+(cd "$ROOT/kidead" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$DIST_DIR/kidea-helper" ./cmd/kidea-helper)
+chmod +x "$DIST_DIR/kidead" "$DIST_DIR/kidea-helper"
 
 rm -rf "$DIST_DIR/web/dist"
 mkdir -p "$DIST_DIR/web"
@@ -46,7 +47,7 @@ import hashlib, json, os, pathlib
 
 dist = pathlib.Path("dist-linux")
 files = []
-for fixed in ("kidead", "README.md", "test-kidea-linux.sh"):
+for fixed in ("kidead", "kidea-helper", "README.md", "test-kidea-linux.sh"):
     p = dist / fixed
     if p.is_file():
         files.append(p)
@@ -79,5 +80,5 @@ manifest = {
     encoding="utf-8",
     newline="\n",
 )
-print(f"==> Done: dist-linux/kidead + {len(records)} checksummed files written to dist-linux/manifest.json & SHA256SUMS")
+print(f"==> Done: dist-linux/kidead + dist-linux/kidea-helper + {len(records)} checksummed files written to dist-linux/manifest.json & SHA256SUMS")
 PY

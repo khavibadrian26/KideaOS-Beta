@@ -28,6 +28,7 @@ const API_ENDPOINTS = [
   { method: 'GET/POST/DEL', path: '/api/storage/shares', desc: 'SMB/NFS network share configurations' },
   { method: 'GET/POST', path: '/api/apps/*', desc: 'Container actions (install/start/stop/restart/uninstall), logs & Compose' },
   { method: 'GET/POST/DEL', path: '/api/fleet/nodes', desc: 'Multi-server Hub node registration & agent enrollment command' },
+  { method: 'GET/POST', path: '/api/system/power', desc: 'Privileged helper availability status & admin re-authenticated reboot/shutdown/service restart' },
   { method: 'GET/POST', path: '/api/auth/*', desc: 'Users CRUD, password management, login & session lock' },
 ];
 

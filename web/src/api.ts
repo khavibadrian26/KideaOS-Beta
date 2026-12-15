@@ -128,6 +128,17 @@ export const api = {
 
   getMetrics: () => request<SystemMetrics>('/api/system/metrics'),
   getLogs: () => request<LogEntry[]>('/api/system/logs'),
+  getPowerStatus: () =>
+    request<{ available: boolean; reason?: string; version?: string; commit?: string }>('/api/system/power'),
+  triggerPowerAction: (payload: {
+    action: 'reboot' | 'shutdown' | 'restart-service';
+    password: string;
+    unit?: 'kidead' | 'smbd';
+  }) =>
+    request<{ ok: boolean; action: string; message: string }>('/api/system/power', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   execTerminal: (command: string) =>
     request<{ output: string }>('/api/terminal/exec', {
       method: 'POST',

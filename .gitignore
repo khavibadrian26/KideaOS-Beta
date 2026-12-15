@@ -28,6 +28,7 @@ web/node_modules/
 web/dist/
 dist-linux/kidead
 dist-linux/kidead.candidate
+dist-linux/kidea-helper
 dist-linux/web/
 dist-linux/SHA256SUMS
 dist-linux/manifest.json
@@ -35,6 +36,8 @@ dist-linux/*.tar.gz
 dist-linux/*.tar.gz.sha256
 kidead/kidead.exe
 kidead/kidead
+kidead/kidea-helper.exe
+kidead/kidea-helper
 *.test
 coverage.out
 
@@ -48,6 +51,7 @@ iso/*.tar.gz.sha256
 iso/dev/*.tar.gz
 iso/dev/*.tar.gz.sha256
 iso/kidead-*
+iso/kidea-helper-*
 iso/*.qcow2
 iso/*.log
 iso/remaster-*/

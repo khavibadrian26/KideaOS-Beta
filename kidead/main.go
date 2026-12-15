@@ -14,6 +14,8 @@ import (
 	"kidead/internal/auth"
 	"kidead/internal/buildinfo"
 	"kidead/internal/fleet"
+	"kidead/internal/helperclient"
+	"kidead/internal/helperproto"
 	"kidead/internal/settings"
 	"kidead/internal/storage"
 	"kidead/internal/system"
@@ -98,6 +100,11 @@ func main() {
 	https := flag.Bool("https", false, "Use per-device HTTPS certificate")
 	showConsole := flag.Bool("console", false, "Display LAN address and owner activation on local console")
 	showVersion := flag.Bool("version", false, "Print KIDEA daemon version and commit hash")
+	defaultHelperSocket := helperproto.DefaultSocketPath
+	if envSock := strings.TrimSpace(os.Getenv("KIDEA_HELPER_SOCKET")); envSock != "" {
+		defaultHelperSocket = envSock
+	}
+	helperSocket := flag.String("helper-socket", defaultHelperSocket, "Unix socket path for kidea-helper")
 	flag.Parse()
 
 	if *showVersion {
@@ -132,6 +139,7 @@ func main() {
 		fmt.Println("Activation code file:", filepath.Join(*dataDir, "activation-code"))
 	}
 	settingsMgr := settings.NewManager(*dataDir)
+	helperClient := helperclient.New(*helperSocket)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /catalog-icons/", apps.ServeIcon)
@@ -298,6 +306,8 @@ func main() {
 	mux.HandleFunc("/api/system/logs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, collector.GetLogs())
 	}))
+
+	mux.HandleFunc("/api/system/power", requireAuth(newPowerHandler(authMgr, helperClient, collector.AddLog)))
 
 	mux.HandleFunc("/api/system/stream", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)

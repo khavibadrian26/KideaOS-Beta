@@ -19,10 +19,12 @@ import {
   Image as ImageIcon,
   Terminal,
   Power,
+  PowerOff,
   RotateCw,
   FolderOpen,
   ArrowLeft,
 } from 'lucide-react';
+import { api } from '../api';
 import { NAV_GROUPS, SIMPLE_NAV_GROUPS } from './Sidebar';
 import type {
   DiagnosisReport,
@@ -35,7 +37,7 @@ import type {
 } from '../types';
 import { getRuntimeLabel, getRuntimeMode } from '../utils/runtimeMode';
 import { KideaLogo } from './ui/KideaLogo';
-import { ConfirmDialog } from './ui/ConfirmDialog';
+import { PowerActionDialog, type PowerActionType } from './ui/PowerActionDialog';
 import type { WindowId } from './ui/WindowManager';
 import type { UiMode } from '../utils/setupStore';
 
@@ -114,7 +116,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   canUseAdvanced,
 }) => {
   const [openMenu, setOpenMenu] = useState<'server' | 'notif' | 'user' | null>(null);
-  const [powerConfirm, setPowerConfirm] = useState<'restart' | 'reboot' | null>(null);
+  const [powerConfirm, setPowerConfirm] = useState<PowerActionType | null>(null);
+  const [powerAvailable, setPowerAvailable] = useState<boolean | null>(null);
+  const [powerBusy, setPowerBusy] = useState(false);
+  const [powerError, setPowerError] = useState<string | null>(null);
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   );
@@ -163,6 +168,26 @@ export const TopBar: React.FC<TopBarProps> = ({
   const runtimeLabel = getRuntimeLabel(runtimeMode);
   const isAdmin = !authEnabled || currentUser?.role === 'admin';
   const isPreview = runtimeMode === 'preview';
+
+  useEffect(() => {
+    if (openMenu !== 'user') return;
+    if (!isAdmin || isPreview || !online) {
+      setPowerAvailable(false);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getPowerStatus()
+      .then((res) => {
+        if (!cancelled) setPowerAvailable(Boolean(res.available));
+      })
+      .catch(() => {
+        if (!cancelled) setPowerAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openMenu, isAdmin, isPreview, online]);
 
   const sortedNodes = [...nodes].sort((a, b) => nodePriority(a.status) - nodePriority(b.status));
 
@@ -588,39 +613,61 @@ export const TopBar: React.FC<TopBarProps> = ({
                   {!isAdmin && <span className="kidea-caption">Khusus Admin</span>}
                 </button>
 
-                {/* Power actions governed by permissions + explicit confirmation */}
+                {/* Power actions governed by admin permissions, helper availability, and 2-step re-auth */}
                 <div className="my-1 border-t border-[var(--border-subtle)] pt-1">
-                  <div className="px-2.5 py-1 kidea-caption">
-                    Aksi Daya {isPreview ? '(Preview Runtime)' : ''}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!isAdmin}
-                    onClick={() => {
-                      setOpenMenu(null);
-                      setPowerConfirm('restart');
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs text-[var(--status-warning)] hover:bg-[var(--status-warning-bg)] disabled:opacity-45 disabled:cursor-not-allowed"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <RotateCw className="w-4 h-4" strokeWidth={1.5} />
-                      <span>Restart Daemon KIDEA</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!isAdmin}
-                    onClick={() => {
-                      setOpenMenu(null);
-                      setPowerConfirm('reboot');
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)] disabled:opacity-45 disabled:cursor-not-allowed"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Power className="w-4 h-4" strokeWidth={1.5} />
-                      <span>Reboot Host Server</span>
-                    </span>
-                  </button>
+                  <div className="px-2.5 py-1 kidea-caption">Aksi Daya</div>
+                  {!isAdmin ? (
+                    <div className="px-2.5 py-1.5 text-xs text-[var(--text-muted)]">
+                      Hanya tersedia untuk administrator
+                    </div>
+                  ) : powerAvailable === null ? (
+                    <div className="px-2.5 py-1.5 text-xs text-[var(--text-muted)]">
+                      Memeriksa layanan daya...
+                    </div>
+                  ) : !powerAvailable ? (
+                    <div className="px-2.5 py-1.5 text-xs text-[var(--text-muted)] leading-relaxed">
+                      Fitur ini hanya tersedia pada instalasi KIDEA OS
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          setPowerError(null);
+                          setPowerConfirm('restart-service');
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-[var(--status-warning)] hover:bg-[var(--status-warning-bg)]"
+                      >
+                        <RotateCw className="w-4 h-4" strokeWidth={1.5} />
+                        <span>Restart Daemon KIDEA</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          setPowerError(null);
+                          setPowerConfirm('reboot');
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                      >
+                        <Power className="w-4 h-4" strokeWidth={1.5} />
+                        <span>Reboot Host Server</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          setPowerError(null);
+                          setPowerConfirm('shutdown');
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                      >
+                        <PowerOff className="w-4 h-4" strokeWidth={1.5} />
+                        <span>Matikan Host Server</span>
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 {authEnabled && (
@@ -644,42 +691,31 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </header>
 
-      <ConfirmDialog
-        open={Boolean(powerConfirm)}
-        title={
-          powerConfirm === 'reboot'
-            ? `Reboot host ${metrics?.hostname ?? 'server'}?`
-            : 'Restart layanan daemon KIDEA?'
-        }
-        description={
-          isPreview
-            ? 'Aksi daya sistem host tidak dijalankan pada mode Preview Runtime demi melindungi host Anda. Pada appliance KIDEA OS Linux, aksi ini akan meminta otorisasi admin dan memutus koneksi layanan sementara.'
-            : powerConfirm === 'reboot'
-            ? 'Seluruh kontainer dan sesi aktif akan terputus sementara selama server melakukan boot ulang.'
-            : 'Koneksi panel dan telemetri akan terputus sebentar saat layanan KIDEA dimulai ulang.'
-        }
-        confirmLabel={
-          isPreview
-            ? 'Mengerti (Nonaktif di Preview)'
-            : powerConfirm === 'reboot'
-            ? 'Reboot Host'
-            : 'Restart Layanan'
-        }
-        cancelLabel="Batal"
-        danger={powerConfirm === 'reboot'}
-        onCancel={() => setPowerConfirm(null)}
-        onConfirm={() => {
-          const action = powerConfirm;
+      <PowerActionDialog
+        action={powerConfirm}
+        hostname={metrics?.hostname}
+        busy={powerBusy}
+        errorMessage={powerError}
+        onCancel={() => {
+          if (powerBusy) return;
           setPowerConfirm(null);
-          if (isPreview) {
-            onToast('info', 'Mode Preview: aksi daya host diblokir dan aman untuk diuji.');
-          } else {
-            onToast(
-              'info',
-              action === 'reboot'
-                ? 'Permintaan reboot memerlukan integrasi endpoint daya sistem (belum tersedia).'
-                : 'Permintaan restart daemon memerlukan integrasi systemd (belum tersedia).'
-            );
+          setPowerError(null);
+        }}
+        onConfirm={async (act, password) => {
+          setPowerBusy(true);
+          setPowerError(null);
+          try {
+            const res = await api.triggerPowerAction({
+              action: act,
+              password,
+              unit: act === 'restart-service' ? 'kidead' : undefined,
+            });
+            setPowerConfirm(null);
+            onToast('success', res.message);
+          } catch (err) {
+            setPowerError(err instanceof Error ? err.message : 'Gagal mengeksekusi aksi daya.');
+          } finally {
+            setPowerBusy(false);
           }
         }}
       />

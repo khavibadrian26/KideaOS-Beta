@@ -22,6 +22,8 @@ import (
 	"time"
 )
 
+var ErrRateLimited = errors.New("terlalu banyak percobaan gagal, coba lagi nanti")
+
 const (
 	sessionCookieName       = "kidea_session"
 	legacySessionCookieName = "kos_session"
@@ -70,6 +72,11 @@ type Manager struct {
 	committed []byte
 	state     persistedState
 	sessions  map[string]sessionEntry
+	attempts  map[string][]time.Time
+	maxFails  int
+	failWin   time.Duration
+	failDelay time.Duration
+	nowFn     func() time.Time
 }
 
 func Open(dir string) (*Manager, error) {
@@ -79,12 +86,30 @@ func Open(dir string) (*Manager, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	m := &Manager{db: db, sessions: make(map[string]sessionEntry)}
+	m := &Manager{
+		db:        db,
+		sessions:  make(map[string]sessionEntry),
+		attempts:  make(map[string][]time.Time),
+		maxFails:  5,
+		failWin:   5 * time.Minute,
+		failDelay: 150 * time.Millisecond,
+		nowFn:     time.Now,
+	}
 	if err = m.init(dir); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return m, nil
+}
+
+// Close releases the backing SQLite database handle cleanly.
+func (m *Manager) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.db == nil {
+		return nil
+	}
+	return m.db.Close()
 }
 func (m *Manager) init(dir string) error {
 	if _, err := m.db.Exec("CREATE TABLE IF NOT EXISTS auth_v1 (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)"); err != nil {
@@ -287,20 +312,57 @@ func (m *Manager) Status(r *http.Request) StatusResponse {
 	}
 }
 
-func (m *Manager) Login(username, password string) (string, PublicUser, error) {
+func (m *Manager) now() time.Time {
+	if m.nowFn != nil {
+		return m.nowFn()
+	}
+	return time.Now()
+}
+
+// ConfigureRateLimit adjusts attempt bounds (intended for deterministic tests).
+func (m *Manager) ConfigureRateLimit(maxFails int, window, failDelay time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.maxFails = maxFails
+	m.failWin = window
+	m.failDelay = failDelay
+}
+
+func (m *Manager) checkCredentials(username, password string) (PublicUser, time.Duration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.code != "" {
-		return "", PublicUser{}, fmt.Errorf("activation required")
+		return PublicUser{}, 0, fmt.Errorf("activation required")
 	}
 	uname := strings.TrimSpace(strings.ToLower(username))
-	for _, u := range m.state.Users {
+	if uname == "" {
+		return PublicUser{}, m.failDelay, fmt.Errorf("username atau password salah")
+	}
+
+	now := m.now()
+	cutoff := now.Add(-m.failWin)
+	if m.attempts == nil {
+		m.attempts = make(map[string][]time.Time)
+	}
+	prev := m.attempts[uname]
+	recent := prev[:0]
+	for _, ts := range prev {
+		if ts.After(cutoff) {
+			recent = append(recent, ts)
+		}
+	}
+	if m.maxFails > 0 && len(recent) >= m.maxFails {
+		m.attempts[uname] = recent
+		return PublicUser{}, m.failDelay, ErrRateLimited
+	}
+
+	for i, u := range m.state.Users {
 		if strings.ToLower(u.Username) != uname {
 			continue
 		}
 		if u.PasswordHash == "" {
-			return "", PublicUser{}, fmt.Errorf("akun belum memiliki password")
+			return PublicUser{}, 0, fmt.Errorf("akun belum memiliki password")
 		}
 		candidate := legacyHash(u.Salt, password)
 		legacy := !strings.HasPrefix(u.PasswordHash, "pbkdf2-")
@@ -308,26 +370,53 @@ func (m *Manager) Login(username, password string) (string, PublicUser, error) {
 			candidate = hashPassword(u.Salt, password)
 		}
 		if subtle.ConstantTimeCompare([]byte(candidate), []byte(u.PasswordHash)) != 1 {
-			return "", PublicUser{}, fmt.Errorf("username atau password salah")
+			recent = append(recent, now)
+			m.attempts[uname] = recent
+			return PublicUser{}, m.failDelay, fmt.Errorf("username atau password salah")
 		}
+		delete(m.attempts, uname)
 		if legacy {
-			for i := range m.state.Users {
-				if m.state.Users[i].ID == u.ID {
-					m.state.Users[i].PasswordHash = hashPassword(u.Salt, password)
-				}
-			}
+			m.state.Users[i].PasswordHash = hashPassword(u.Salt, password)
 			if err := m.saveLocked(); err != nil {
-				return "", PublicUser{}, err
+				return PublicUser{}, 0, err
 			}
 		}
-		token := randomHex(32)
-		m.sessions[token] = sessionEntry{
-			Username:  u.Username,
-			ExpiresAt: time.Now().Add(24 * time.Hour),
-		}
-		return token, toPublic(u), nil
+		return toPublic(m.state.Users[i]), 0, nil
 	}
-	return "", PublicUser{}, fmt.Errorf("username atau password salah")
+
+	recent = append(recent, now)
+	m.attempts[uname] = recent
+	return PublicUser{}, m.failDelay, fmt.Errorf("username atau password salah")
+}
+
+// VerifyPassword performs step-up password re-authentication sharing login rate limits.
+func (m *Manager) VerifyPassword(username, password string) error {
+	_, delay, err := m.checkCredentials(username, password)
+	if err != nil {
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		return err
+	}
+	return nil
+}
+
+func (m *Manager) Login(username, password string) (string, PublicUser, error) {
+	pub, delay, err := m.checkCredentials(username, password)
+	if err != nil {
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		return "", PublicUser{}, err
+	}
+	token := randomHex(32)
+	m.mu.Lock()
+	m.sessions[token] = sessionEntry{
+		Username:  pub.Username,
+		ExpiresAt: m.now().Add(24 * time.Hour),
+	}
+	m.mu.Unlock()
+	return token, pub, nil
 }
 
 func (m *Manager) Logout(r *http.Request) {
