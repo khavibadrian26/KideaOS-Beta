@@ -55,6 +55,7 @@ import {
   countCompletedSetupMilestones,
   loadSetupState,
   loadUiMode,
+  normalizeSetupState,
   saveSetupState,
   saveUiMode,
   type BeginnerSetupState,
@@ -228,13 +229,14 @@ export function App() {
         setInitError(null);
         return;
       }
-      const [cfg, m, a, f, l, d] = await Promise.all([
+      const [cfg, m, a, f, l, d, srvSetup] = await Promise.all([
         api.getSettings(),
         api.getMetrics(),
         api.getApps(),
         api.getFleetNodes(),
         api.getLogs(),
         api.diagnose(),
+        api.getSetupState().catch(() => null),
       ]);
       setSettings(cfg);
       setMetrics(m);
@@ -247,6 +249,23 @@ export function App() {
       setEnrollCommand(f.enrollCommand);
       setLogs(l);
       setDiagnosis(d);
+      if (srvSetup) {
+        if (srvSetup.state) {
+          const normalized = normalizeSetupState(srvSetup.state);
+          setSetupState(normalized);
+          saveSetupState(normalized);
+        } else {
+          const local = loadSetupState();
+          if (
+            local.shareCreated ||
+            local.deviceChecked ||
+            local.currentStep > 1 ||
+            Boolean(local.ownerAccountUsername)
+          ) {
+            api.saveSetupState(local).catch(() => {});
+          }
+        }
+      }
       setOnline(true);
       setLastTelemetryAt(Date.now());
       setInitError(null);
@@ -455,6 +474,7 @@ export function App() {
   const handleUpdateSetup = useCallback((next: BeginnerSetupState) => {
     setSetupState(next);
     saveSetupState(next);
+    api.saveSetupState(next).catch(() => {});
   }, []);
 
   const canUseAdvanced = !auth?.authEnabled || auth.currentUser?.role === 'admin';

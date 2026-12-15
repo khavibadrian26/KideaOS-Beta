@@ -274,20 +274,22 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
       if (!rootList.items.some((it) => it.isDir && it.path.toLowerCase() === sharePath.toLowerCase())) {
         await api.createFolder(sharePath);
       }
-      if (
-        !ov.shares.some(
-          (s) =>
-            s.path.toLowerCase() === sharePath.toLowerCase() ||
-            s.name.toLowerCase() === cleanName.toLowerCase()
-        )
-      ) {
+      const existingShare = ov.shares.find(
+        (s) =>
+          s.path.toLowerCase() === sharePath.toLowerCase() ||
+          s.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (!existingShare) {
         await api.addShare({
           name: cleanName,
           path: sharePath,
           protocol: 'SMB',
-          access: `Khusus: ${selectedUsers.join(', ')} (Tamu Nonaktif)`,
+          access: 'Read/Write',
           description: `Folder berbagi jaringan lokal untuk ${selectedUsers.join(', ')}`,
+          allowedUsers: selectedUsers,
         });
+      } else {
+        await api.updateShareUsers(existingShare.id, selectedUsers);
       }
 
       setOverview(await api.getStorageOverview());
@@ -1086,15 +1088,24 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
             </div>
           </form>
 
-          {/* Show usable address + copy ONLY when genuinely active on Linux! */}
+          {/* Show usable address + copy ONLY when SMB helper & smbd are genuinely active! */}
           {setupState.shareCreated &&
-            (isPreview ? (
+            (!(!isPreview && overview?.smbStatus?.helperAvailable && overview?.smbStatus?.installed && overview?.smbStatus?.running) ? (
               <div className="rounded-2xl border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] p-4 text-xs space-y-1">
                 <div className="font-medium text-[var(--text-primary)]">
-                  Mode demo: berbagi ke perangkat lain belum aktif
+                  {isPreview
+                    ? 'Mode demo: berbagi ke perangkat lain belum aktif'
+                    : !overview?.smbStatus?.helperAvailable
+                    ? 'Helper SMB belum terhubung'
+                    : !overview?.smbStatus?.installed
+                    ? 'Layanan Samba (smbd) belum terpasang'
+                    : 'Layanan Samba (smbd) sedang berhenti'}
                 </div>
                 <p className="text-[var(--text-secondary)]">
-                  Folder lokal berhasil dicatat, namun layanan berbagi ke Windows Explorer atau Finder Mac belum berjalan di Windows Preview sehingga alamat jaringan belum ditampilkan.
+                  {isPreview
+                    ? 'Folder lokal berhasil dicatat, namun layanan berbagi ke Windows Explorer atau Finder Mac belum berjalan di Windows Preview sehingga alamat jaringan belum ditampilkan.'
+                    : overview?.smbStatus?.detail ||
+                      'Folder sudah dicatat, tetapi layanan berbagi jaringan SMB belum aktif sehingga alamat folder belum dapat digunakan dari perangkat lain. Buka menu Berbagi untuk mengatur kata sandi SMB dan sinkronisasi.'}
                 </p>
               </div>
             ) : (

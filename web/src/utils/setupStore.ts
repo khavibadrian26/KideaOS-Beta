@@ -85,41 +85,48 @@ export function saveUiMode(mode: UiMode): boolean {
   }
 }
 
+export function normalizeSetupState(rawInput: unknown): BeginnerSetupState {
+  if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) {
+    return DEFAULT_SETUP_STATE;
+  }
+  const parsed = rawInput as Partial<BeginnerSetupState> & {
+    sampleFileCreated?: boolean;
+    sampleFileVerified?: boolean;
+  };
+  const step = parsed.currentStep;
+  const validStep = step === 1 || step === 2 || step === 3 || step === 4 || step === 5 ? step : 1;
+  const installPath: InstallPath =
+    parsed.installPath === 'diy' ||
+    parsed.installPath === 'kidea-nas' ||
+    parsed.installPath === 'it-partner'
+      ? parsed.installPath
+      : 'kidea-nas';
+
+  return {
+    ...DEFAULT_SETUP_STATE,
+    ...parsed,
+    goal: 'share-folder',
+    installPath,
+    currentStep: validStep,
+    sampleFileCreatedLocally: Boolean(
+      parsed.sampleFileCreatedLocally ?? parsed.sampleFileCreated ?? parsed.sampleFileVerified
+    ),
+    remoteAccessConfirmedByUser: Boolean(parsed.remoteAccessConfirmedByUser),
+    backupOnSeparateDeviceVerified: Boolean(parsed.backupOnSeparateDeviceVerified),
+    shareFolderName: sanitizeShareFolderName(parsed.shareFolderName || 'Dokumen-Keluarga'),
+    shareAllowedUsers: Array.isArray(parsed.shareAllowedUsers) ? parsed.shareAllowedUsers : [],
+    technicianAccess: {
+      ...DEFAULT_SETUP_STATE.technicianAccess,
+      ...(parsed.technicianAccess || {}),
+    },
+  };
+}
+
 export function loadSetupState(): BeginnerSetupState {
   try {
     const raw = window.localStorage.getItem(SETUP_STATE_KEY);
     if (!raw) return DEFAULT_SETUP_STATE;
-    const parsed = JSON.parse(raw) as Partial<BeginnerSetupState> & {
-      sampleFileCreated?: boolean;
-      sampleFileVerified?: boolean;
-    };
-    const step = parsed.currentStep;
-    const validStep = step === 1 || step === 2 || step === 3 || step === 4 || step === 5 ? step : 1;
-    const installPath: InstallPath =
-      parsed.installPath === 'diy' ||
-      parsed.installPath === 'kidea-nas' ||
-      parsed.installPath === 'it-partner'
-        ? parsed.installPath
-        : 'kidea-nas';
-
-    return {
-      ...DEFAULT_SETUP_STATE,
-      ...parsed,
-      goal: 'share-folder',
-      installPath,
-      currentStep: validStep,
-      sampleFileCreatedLocally: Boolean(
-        parsed.sampleFileCreatedLocally ?? parsed.sampleFileCreated ?? parsed.sampleFileVerified
-      ),
-      remoteAccessConfirmedByUser: Boolean(parsed.remoteAccessConfirmedByUser),
-      backupOnSeparateDeviceVerified: Boolean(parsed.backupOnSeparateDeviceVerified),
-      shareFolderName: sanitizeShareFolderName(parsed.shareFolderName || 'Dokumen-Keluarga'),
-      shareAllowedUsers: Array.isArray(parsed.shareAllowedUsers) ? parsed.shareAllowedUsers : [],
-      technicianAccess: {
-        ...DEFAULT_SETUP_STATE.technicianAccess,
-        ...(parsed.technicianAccess || {}),
-      },
-    };
+    return normalizeSetupState(JSON.parse(raw));
   } catch {
     return DEFAULT_SETUP_STATE;
   }

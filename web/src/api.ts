@@ -17,6 +17,7 @@ import type {
   ServerNode,
   ServerSettings,
   ShareConfig,
+  SMBRuntimeStatus,
   StorageOverview,
   StorageVolume,
   StoreStatus,
@@ -170,9 +171,14 @@ export const api = {
       method: 'DELETE',
     }),
   toggleShare: (id: string) =>
-    request<ShareConfig>('/api/storage/shares', {
+    request<ShareConfig & { smbSynced?: boolean; smbError?: string }>('/api/storage/shares', {
       method: 'POST',
       body: JSON.stringify({ action: 'toggle', id }),
+    }),
+  updateShareUsers: (id: string, allowedUsers: string[]) =>
+    request<ShareConfig & { smbSynced?: boolean; smbError?: string }>('/api/storage/shares', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'update-users', id, allowedUsers }),
     }),
   addShare: (payload: {
     name: string;
@@ -180,14 +186,35 @@ export const api = {
     protocol: string;
     access: string;
     description: string;
+    allowedUsers?: string[];
   }) =>
-    request<ShareConfig>('/api/storage/shares', {
+    request<ShareConfig & { smbSynced?: boolean; smbError?: string }>('/api/storage/shares', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
   deleteShare: (id: string) =>
-    request<{ ok: boolean }>(`/api/storage/shares?id=${encodeURIComponent(id)}`, {
+    request<{ ok: boolean; smbSynced?: boolean; smbError?: string }>(`/api/storage/shares?id=${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+  syncSMBShares: () =>
+    request<{ ok: boolean; smbStatus: SMBRuntimeStatus }>('/api/storage/shares/sync', {
+      method: 'POST',
+    }),
+  setSMBUser: (username: string, password: string) =>
+    request<{ ok: boolean; smbStatus: SMBRuntimeStatus }>('/api/storage/smb-users', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'set', username, password }),
+    }),
+  removeSMBUser: (username: string) =>
+    request<{ ok: boolean; smbStatus: SMBRuntimeStatus }>('/api/storage/smb-users', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'remove', username }),
+    }),
+  getSetupState: () => request<{ state: unknown }>('/api/setup/state'),
+  saveSetupState: (state: unknown) =>
+    request<{ ok: boolean }>('/api/setup/state', {
+      method: 'POST',
+      body: JSON.stringify(state),
     }),
 
   getApps: () => request<AppsResponse>('/api/apps'),
