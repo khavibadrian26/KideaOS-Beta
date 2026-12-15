@@ -1,0 +1,15 @@
+{
+  "image": "prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36",
+  "manifest": "77e485c21eb9c17537de42e809ecef4fccbc4b53752bcf05fbdd38eaec2a1ecd",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T00:50:20.957856669+07:00",
+  "response": "200"
+}

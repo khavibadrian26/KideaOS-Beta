@@ -1,0 +1,15 @@
+{
+  "image": "nicolargo/glances:5.0.0@sha256:7630ccc497abc4a0713df64ae1b05d181c218394846c2bb85f655271221c9446",
+  "manifest": "a9f616ee6e1fcec0502e9fcf02eb68a453b547d77fc4a2daee12d566c844bcdd",
+  "ready": false,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 3,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T00:52:10.971289002+07:00",
+  "error": "Not ready: running 0"
+}

@@ -1,0 +1,7 @@
+tools/
+*.iso
+*.iso.sha256
+*.qcow2
+*.log
+remaster-*/
+__pycache__/

@@ -1,0 +1,15 @@
+{
+  "image": "adminer:6.3.2@sha256:e015fdd6b4fbe785851f034c5fa1455faa44cfea66904580cc101a9a24b918e1",
+  "manifest": "92d368102133abb94a226e2796c1f3482532164a366a0c7846aae0d6e423d35b",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:49:22.194212942+07:00",
+  "response": "200"
+}

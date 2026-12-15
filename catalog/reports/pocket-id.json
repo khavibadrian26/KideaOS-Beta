@@ -1,0 +1,16 @@
+{
+  "image": "ghcr.io/pocket-id/pocket-id:v3.1.0@sha256:89d9e93bd17d938421e803efa8b36053586718e261dcb4417be010abb823d958",
+  "manifest": "31b7623e08b81d5a216583c1715704f0f1e5e32efa970336021d715b7d50cabd",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "advisories": [],
+  "fixableCritical": [],
+  "targets": 3,
+  "scannedAt": "2026-12-15T16:50:09.251345556+07:00",
+  "response": "302"
+}

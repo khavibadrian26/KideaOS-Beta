@@ -1,0 +1,15 @@
+{
+  "image": "httpd:2.4.72@sha256:9cf7522cf82993ba13c53f0a81ff3b4fff5ae2a7e50daaa95421fbf13f8ec82f",
+  "manifest": "43275e5f65f4d7144e03a6b01c1d0b531086a102ea7e1d8bed34cb235799d578",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 24,
+    "CRITICAL": 1
+  },
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:49:33.242561685+07:00",
+  "response": "200"
+}

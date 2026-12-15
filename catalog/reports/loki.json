@@ -1,0 +1,15 @@
+{
+  "image": "grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e",
+  "manifest": "7de4305999b60856abe2d1dcb4dbec5b6f1ecbab7ec179c97420dc171994d186",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T00:51:20.906545164+07:00",
+  "response": "200"
+}

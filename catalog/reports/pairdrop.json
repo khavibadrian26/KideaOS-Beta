@@ -1,0 +1,24 @@
+{
+  "image": "ghcr.io/schlagmichdoch/pairdrop:v1.11.3@sha256:14f2f9da12c7c26708b0077ca1c425a2bef799c333408baf0540ca4d7a9f0205",
+  "manifest": "e8cabfcf8a41910c874bc4baeb434d888779674863340e8ef46e7433c284e22b",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 7,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-124709",
+    "CVE-2026-140044",
+    "CVE-2026-143941",
+    "CVE-2026-143942",
+    "CVE-2026-143943",
+    "CVE-2026-143948"
+  ],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T16:40:39.404138397+07:00",
+  "response": "200"
+}

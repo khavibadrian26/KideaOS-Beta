@@ -1,0 +1,13 @@
+{
+  "image": "ollama/ollama:0.40.22",
+  "digest": "ollama/ollama@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06",
+  "scannedAt": "2026-12-15T01:31:57.260815394+07:00",
+  "targets": 2,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-136270"
+  ]
+}

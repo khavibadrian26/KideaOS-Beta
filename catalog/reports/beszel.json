@@ -1,0 +1,15 @@
+{
+  "image": "henrygd/beszel:0.21.2@sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2",
+  "manifest": "070f9bb5d46d952fbe1c1aaa71e3484a0551c743f0febf953f66e68bcd29a34c",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:54:54.451530839+07:00",
+  "response": "200"
+}

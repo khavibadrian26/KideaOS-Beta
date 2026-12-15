@@ -1,0 +1,17 @@
+{
+  "image": "ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
+  "manifest": "a85fab9ac3486cfa3e5997d5c061a1b2a08de63e9224a1912e66799085055c41",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 41,
+    "CRITICAL": 1
+  },
+  "fixableCritical": [
+    "CVE-2026-137199"
+  ],
+  "targets": 2,
+  "scannedAt": "2026-12-15T01:03:40.936369112+07:00",
+  "response": "307"
+}

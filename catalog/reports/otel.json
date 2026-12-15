@@ -1,0 +1,16 @@
+{
+  "image": "otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83",
+  "manifest": "f5a7024ca2461ec4f69d1164e4f0777d00fd1ec110bf9787fc7c959404c9ecc5",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "advisories": [],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T16:53:12.213503269+07:00",
+  "response": "405"
+}

@@ -1,0 +1,202 @@
+/* Leave the last row of each page reachable below the floating dock. */
+[data-mode] {
+  --dock-height: 72px;
+  --dock-bottom: calc(15px + env(safe-area-inset-bottom, 0px));
+  --dock-clearance: calc(var(--dock-height) + var(--dock-bottom) + 14px);
+}
+
+[data-mode] > main { padding-bottom: var(--dock-clearance); }
+[data-mode] > main :focus-visible { scroll-margin-bottom: var(--dock-clearance); }
+[data-mode] .kidea-toast-stack { bottom: var(--dock-clearance); }
+
+.kidea-dock-position {
+  position: fixed;
+  bottom: var(--dock-bottom);
+  inset-inline: 0;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  padding-inline: 10px;
+  pointer-events: none;
+}
+
+@media (min-width: 1024px) {
+  [data-mode="advanced"] .kidea-dock-position { left: var(--sidebar-width); }
+}
+
+.kidea-dock {
+  --dock-step: 59px;
+  --dock-surface: rgb(20 32 50 / 85%);
+  --dock-edge: rgb(202 226 255 / 22%);
+  --dock-mark: #88dcff;
+  --dock-dot: #d3def0;
+  --dock-divider: rgb(218 235 255 / 24%);
+  --dock-shadow: rgb(2 9 24 / 32%);
+  pointer-events: auto;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  width: min(100%, calc(var(--dock-count) * var(--dock-step) + 18px));
+  height: var(--dock-height);
+  padding: 0 8px;
+  border-radius: 24px;
+  border: 1px solid var(--dock-edge);
+  background: linear-gradient(175deg, #ffffff10 0%, transparent 55%), var(--dock-surface);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: 0 12px 32px -6px var(--dock-shadow), 0 2px 7px #04162a14, inset 0 1px 0 #ffffff16;
+}
+
+[data-theme="light"] .kidea-dock {
+  --dock-surface: rgb(250 252 255 / 88%);
+  --dock-edge: rgb(131 157 193 / 36%);
+  --dock-mark: #0868d5;
+  --dock-dot: #526785;
+  --dock-divider: #637ea958;
+  --dock-shadow: rgb(17 43 80 / 20%);
+}
+
+.kidea-dock-item {
+  --tile-top: #5099ff;
+  --tile-bottom: #1a59c1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding-bottom: 4px;
+  border-radius: 15px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.kidea-dock-item:disabled { opacity: .45; cursor: not-allowed; }
+.kidea-dock-item:focus-visible { outline-offset: -2px; outline-color: var(--dock-mark); }
+.kidea-dock-item[data-shortcut="dashboard"] { --tile-top: #23c2ff; --tile-bottom: #0360d5; }
+.kidea-dock-item[data-shortcut="applications"],
+.kidea-dock-item[data-shortcut="setup"] { --tile-top: #ab80ff; --tile-bottom: #6638d6; }
+.kidea-dock-item[data-shortcut="files"],
+.kidea-dock-item[data-shortcut="my-files"] { --tile-top: #ffca55; --tile-bottom: #ee8417; }
+.kidea-dock-item[data-shortcut="monitoring"],
+.kidea-dock-item[data-shortcut="sharing"] { --tile-top: #2bceab; --tile-bottom: #008570; }
+.kidea-dock-item[data-shortcut="storage"] { --tile-top: #708eff; --tile-bottom: #354cba; }
+.kidea-dock-item[data-shortcut="terminal"] { --tile-top: #354961; --tile-bottom: #091422; }
+.kidea-dock-item[data-shortcut="backups"] { --tile-top: #fa8e86; --tile-bottom: #d6435b; }
+.kidea-dock-item[data-shortcut="settings"] { --tile-top: #95a7bf; --tile-bottom: #4c607b; }
+.kidea-dock-item[data-shortcut="menu"] { --tile-top: #3c8eeb; --tile-bottom: #184bae; }
+@media (min-width: 561px) {
+  .kidea-dock-item[data-shortcut="menu"]::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    height: 48%;
+    width: 1px;
+    background: var(--dock-divider);
+  }
+}
+
+.kidea-dock-icon {
+  display: grid;
+  place-items: center;
+  width: min(80%, 46px);
+  aspect-ratio: 1;
+  border-radius: 30%;
+  color: white;
+  background:
+    radial-gradient(ellipse at 30% 0%, #ffffff27, transparent 64%),
+    linear-gradient(155deg, var(--tile-top), var(--tile-bottom));
+  box-shadow: inset 0 1px 1px #ffffff70, inset 0 -1px 2px #09214a24, 0 3px 6px #0518332b;
+  transform-origin: center bottom;
+}
+.kidea-dock-glyph {
+  width: 54%;
+  height: 54%;
+  filter: drop-shadow(0 1px 1px #07183130);
+}
+[data-shortcut="dashboard"] .kidea-dock-glyph,
+[data-shortcut="files"] .kidea-dock-glyph,
+[data-shortcut="my-files"] .kidea-dock-glyph { fill: #ffffff26; }
+[data-shortcut="applications"] .kidea-dock-glyph { fill: #ffffffcf; stroke-width: 1.4; }
+[data-shortcut="menu"] .kidea-dock-glyph { fill: currentColor; width: 61%; height: 61%; }
+[data-shortcut="terminal"] .kidea-dock-glyph { color: #acffe1; stroke-width: 2.2; }
+
+/* A short line marks the current destination. A dot keeps other open windows visible. */
+.kidea-dock-item::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 6px;
+  background: var(--dock-dot);
+  opacity: 0;
+}
+.kidea-dock-item[data-open]::after { opacity: 1; }
+.kidea-dock-item[data-active]::after {
+  opacity: 1;
+  height: 4px;
+  width: 18px;
+  bottom: 5px;
+  background: var(--dock-mark);
+}
+.kidea-dock-item[data-active] .kidea-dock-icon {
+  box-shadow: inset 0 1px 1px #ffffff8c, 0 0 0 2px var(--dock-surface), 0 0 0 3px var(--dock-mark), 0 3px 7px #041f4940;
+}
+
+.kidea-dock-label {
+  position: absolute;
+  bottom: calc(100% + 13px);
+  pointer-events: none;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  line-height: 1.35;
+  border: 1px solid var(--border-default);
+  border-radius: 9px;
+  box-shadow: 0 5px 15px #00132b26;
+  padding: 6px 10px;
+  visibility: hidden;
+  opacity: 0;
+}
+.kidea-dock-item:focus-visible .kidea-dock-label { visibility: visible; opacity: 1; }
+@media (hover: hover) {
+  .kidea-dock-item:hover .kidea-dock-label { visibility: visible; opacity: 1; }
+  .kidea-dock-item:hover:enabled .kidea-dock-icon { filter: brightness(1.07); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kidea-dock-icon { transition: transform 180ms var(--ease-out), filter 150ms; }
+  .kidea-dock-label { transition: opacity 130ms, visibility 130ms; }
+  .kidea-dock-item::after { transition: opacity 150ms, width 150ms; }
+  .kidea-dock-item:active:enabled .kidea-dock-icon { transform: scale(.92); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .kidea-dock-item:hover:enabled:not(:active) .kidea-dock-icon { transform: translateY(-6px) scale(1.1); }
+  .kidea-dock-item:has(+ .kidea-dock-item:hover) .kidea-dock-icon,
+  .kidea-dock-item:hover + .kidea-dock-item .kidea-dock-icon { transform: translateY(-2px); }
+}
+@media (max-width: 640px), (max-height: 700px) {
+  [data-mode] {
+    --dock-height: 62px;
+    --dock-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .kidea-dock { --dock-step: 53px; border-radius: 21px; }
+  .kidea-dock-icon { width: min(78%, 39px); }
+  .kidea-dock-item[data-active]::after { bottom: 4px; }
+}
+@media (max-width: 560px) {
+  .kidea-dock-position { padding-inline: 6px; }
+  .kidea-dock { padding-inline: 4px; border-radius: 19px; }
+  .kidea-dock-item:first-child .kidea-dock-label { left: 0; }
+  .kidea-dock-item:nth-last-child(-n+3) .kidea-dock-label { right: 0; }
+}
+@media (max-width: 375px) {
+  .kidea-dock-position { padding-inline: 4px; }
+  .kidea-dock { padding-inline: 2px; }
+  .kidea-dock-item[data-active] .kidea-dock-icon { box-shadow: inset 0 1px 1px #ffffff78; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .kidea-dock { background: var(--bg-surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}

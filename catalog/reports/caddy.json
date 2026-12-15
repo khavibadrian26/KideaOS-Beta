@@ -1,0 +1,15 @@
+{
+  "image": "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
+  "manifest": "c71af44c12cf8dab0c8e5b365e537fbc44787673b92d29c02ec263e0a25fcf0f",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 6,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T00:49:42.535632512+07:00",
+  "response": "200"
+}

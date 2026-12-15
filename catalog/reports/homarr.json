@@ -1,0 +1,33 @@
+{
+  "image": "ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc",
+  "manifest": "5337dccd171653f9f2e1538a5918f98613e90822cf1e9ab4bfcad1a66d724131",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 16,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2025-69720",
+    "CVE-2026-119373",
+    "CVE-2026-119374",
+    "CVE-2026-119379",
+    "CVE-2026-136270",
+    "CVE-2026-140009",
+    "CVE-2026-144292",
+    "CVE-2026-16742",
+    "CVE-2026-54369",
+    "CVE-2026-58471",
+    "CVE-2026-58472",
+    "CVE-2026-76642",
+    "CVE-2026-78408",
+    "CVE-2026-78409",
+    "CVE-2026-78410",
+    "CVE-2026-9538"
+  ],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T01:37:12.142446701+07:00",
+  "response": "307"
+}

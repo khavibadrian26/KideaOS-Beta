@@ -1,0 +1,15 @@
+{
+  "image": "neosmemo/memos:26.11.3@sha256:544d36b5f2a0747addb16e320bd601fddf626e29d71ddcbd371c3443c2636274",
+  "manifest": "48d9f0c8fed698571b66b1ee2d458059ad87a1f6748f16318dbc01170fbbfbc8",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T00:58:36.559296406+07:00",
+  "response": "200"
+}

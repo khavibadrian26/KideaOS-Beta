@@ -1,0 +1,27 @@
+{
+  "image": "redocly/redoc:3.3.0@sha256:2fba8115a11bde28ecb927c3feceeef82255edc08bfaec31cabe3beb26f0db73",
+  "manifest": "83210fbeeddfe6006bdd4d925efa4f75b19c0bd8fd3dd62d752f353be0097a61",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 10,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-11979",
+    "CVE-2026-124709",
+    "CVE-2026-140044",
+    "CVE-2026-86138",
+    "CVE-2026-86139",
+    "CVE-2026-86140",
+    "CVE-2026-86142",
+    "CVE-2026-86143",
+    "CVE-2026-86144"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T16:57:54.522643855+07:00",
+  "response": "200"
+}

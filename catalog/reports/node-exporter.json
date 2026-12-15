@@ -1,0 +1,15 @@
+{
+  "image": "prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe",
+  "manifest": "67446c5a805bc192337caf9767f63eced6270c44423c4362e6f0f337d0824e75",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:50:50.596950105+07:00",
+  "response": "200"
+}

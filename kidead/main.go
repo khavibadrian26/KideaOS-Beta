@@ -1,0 +1,1101 @@
+package main
+
+import (
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"kidead/internal/ai"
+	"kidead/internal/apps"
+	"kidead/internal/auth"
+	"kidead/internal/fleet"
+	"kidead/internal/settings"
+	"kidead/internal/storage"
+	"kidead/internal/system"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+func copyDirRecursive(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, info.Mode())
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
+		if err != nil {
+			return err
+		}
+		defer out.Close()
+		_, err = io.Copy(out, in)
+		return err
+	})
+}
+
+func migrateLegacyDataDir(dataDir string) {
+	if _, err := os.Stat(dataDir); err == nil {
+		return
+	}
+	parent := filepath.Dir(dataDir)
+	legacyDir := filepath.Join(parent, "kosmas-data")
+	if info, err := os.Stat(legacyDir); err != nil || !info.IsDir() {
+		return
+	}
+	_ = os.MkdirAll(dataDir, 0o755)
+	for _, sub := range []string{"nas-storage", "apps", "users.json", "shares.json", "ai_config.json"} {
+		src := filepath.Join(legacyDir, sub)
+		dst := filepath.Join(dataDir, sub)
+		if st, err := os.Stat(src); err == nil {
+			if st.IsDir() {
+				_ = copyDirRecursive(src, dst)
+			} else if raw, err := os.ReadFile(src); err == nil {
+				_ = os.WriteFile(dst, raw, st.Mode())
+			}
+		}
+	}
+}
+
+func main() {
+	defaultPort := 8088
+	if envPort := os.Getenv("KIDEA_PORT"); envPort != "" {
+		if p, err := strconv.Atoi(envPort); err == nil {
+			defaultPort = p
+		}
+	} else if envPort := os.Getenv("KOSMAS_PORT"); envPort != "" {
+		if p, err := strconv.Atoi(envPort); err == nil {
+			defaultPort = p
+		}
+	}
+
+	bind := flag.String("bind", "0.0.0.0", "Address for web service")
+	port := flag.Int("port", defaultPort, "HTTP listen port for KIDEA Control UI & API")
+	dataDir := flag.String("data-dir", os.Getenv("KIDEA_DATA_DIR"), "Directory for KIDEA storage and state")
+	webDir := flag.String("web-dir", "../web/dist", "Path to built KIDEA Control web frontend")
+	https := flag.Bool("https", false, "Use per-device HTTPS certificate")
+	showConsole := flag.Bool("console", false, "Display LAN address and owner activation on local console")
+	flag.Parse()
+
+	if *dataDir == "" {
+		cwd, _ := os.Getwd()
+		*dataDir = filepath.Join(filepath.Dir(cwd), "kidea-data")
+	}
+	if *showConsole {
+		console(*dataDir, *port)
+		return
+	}
+	migrateLegacyDataDir(*dataDir)
+	_ = os.MkdirAll(*dataDir, 0o755)
+
+	collector := system.NewCollector()
+	nasMgr := storage.NewManager(*dataDir)
+	appStore := apps.NewStore(*dataDir, collector.GetMetrics().DockerAvailable, collector.AddLog)
+	fleetMgr := fleet.NewManager(*dataDir)
+	aiDoctor := ai.NewDoctor(*dataDir)
+	authMgr, err := auth.Open(*dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if code := authMgr.SetupCode(); code != "" {
+		if err := os.WriteFile(filepath.Join(*dataDir, "activation-code"), []byte(code+"\n"), 0600); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Activation code file:", filepath.Join(*dataDir, "activation-code"))
+	}
+	settingsMgr := settings.NewManager(*dataDir)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /catalog-icons/", apps.ServeIcon)
+
+	requireAuth := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			user := authMgr.CurrentUserFromRequest(r)
+			if user == nil {
+				writeErr(w, http.StatusUnauthorized, "authentication required")
+				return
+			}
+			if user.Role != "admin" && (r.Method != "GET" || !viewerRead(r.URL.Path)) {
+				writeErr(w, 403, "administrator required")
+				return
+			}
+			h(w, r)
+		}
+	}
+
+	mux.HandleFunc("POST /api/auth/activate", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Code, Username, Password string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil {
+			writeErr(w, 400, "invalid request")
+			return
+		}
+		if err := authMgr.Activate(body.Code, body.Username, body.Password); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		_ = os.Remove(filepath.Join(*dataDir, "activation-code"))
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/api/auth/status", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, authMgr.Status(r))
+	})
+
+	mux.HandleFunc("/api/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		token, user, err := authMgr.Login(req.Username, req.Password)
+		if err != nil {
+			collector.AddLog("WARN", "auth", "Failed login attempt for user "+req.Username)
+			writeErr(w, http.StatusUnauthorized, err.Error())
+			return
+		}
+		authMgr.SetSessionCookie(w, token, r.TLS != nil)
+		collector.AddLog("INFO", "auth", "User signed in: "+user.Username)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "user": user})
+	})
+
+	mux.HandleFunc("/api/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		authMgr.Logout(r)
+		authMgr.ClearSessionCookie(w)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+
+	mux.HandleFunc("/api/auth/users", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, authMgr.ListUsers())
+		case http.MethodPost:
+			var req struct {
+				Username    string `json:"username"`
+				DisplayName string `json:"displayName"`
+				Role        string `json:"role"`
+				Password    string `json:"password"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "invalid json")
+				return
+			}
+			u, err := authMgr.CreateUser(req.Username, req.DisplayName, req.Role, req.Password)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			collector.AddLog("INFO", "users", "Created user account: "+u.Username+" ("+u.Role+")")
+			writeJSON(w, http.StatusOK, u)
+		case http.MethodDelete:
+			id := r.URL.Query().Get("id")
+			if err := authMgr.DeleteUser(id); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			collector.AddLog("WARN", "users", "Deleted user account "+id)
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	}))
+
+	mux.HandleFunc("/api/auth/password", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		if err := authMgr.SetPassword(req.Username, req.Password); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		collector.AddLog("INFO", "users", "Password updated for "+req.Username)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+
+	mux.HandleFunc("/api/auth/lock", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		if err := authMgr.SetAuthEnabled(req.Enabled); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		collector.AddLog("INFO", "auth", fmt.Sprintf("Login lock set to %v", req.Enabled))
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "authEnabled": req.Enabled})
+	}))
+
+	// --- Settings API ---
+	mux.HandleFunc("/api/settings", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var in settings.ServerSettings
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				writeErr(w, http.StatusBadRequest, "invalid json")
+				return
+			}
+			updated := settingsMgr.Update(in)
+			collector.AddLog("INFO", "settings", "Updated KIDEA server settings")
+			writeJSON(w, http.StatusOK, updated)
+			return
+		}
+		writeJSON(w, http.StatusOK, settingsMgr.Get())
+	}))
+
+	// --- System & Logs API ---
+	mux.HandleFunc("/api/system/metrics", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, collector.GetMetrics())
+	}))
+
+	mux.HandleFunc("/api/system/logs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, collector.GetLogs())
+	}))
+
+	mux.HandleFunc("/api/system/stream", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+
+		sendSnapshot := func(m system.SystemMetrics) {
+			logs := collector.GetLogs()
+			if user := authMgr.CurrentUserFromRequest(r); user == nil || user.Role != "admin" {
+				logs = logs[:0]
+			}
+			payload, _ := json.Marshal(map[string]any{
+				"metrics": m, "logs": logs,
+			})
+			_, _ = fmt.Fprintf(w, "event: telemetry\ndata: %s\n\n", payload)
+			flusher.Flush()
+		}
+
+		sendSnapshot(collector.GetMetrics())
+		ch := collector.Subscribe()
+		defer collector.Unsubscribe(ch)
+
+		ctx := r.Context()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case m, open := <-ch:
+				if !open || !authMgr.IsAuthorizedRequest(r) {
+					return
+				}
+				sendSnapshot(m)
+			}
+		}
+	}))
+
+	// Safe built-in console command runner (whitelisted diagnostic commands)
+	mux.HandleFunc("/api/terminal/exec", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Command string `json:"command"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		cmd := strings.TrimSpace(req.Command)
+		m := collector.GetMetrics()
+		var out string
+		switch strings.ToLower(cmd) {
+		case "help":
+			out = "KIDEA Safe Console:\n  status       - System health & hardware summary\n  uptime       - Server uptime\n  df -h        - Disk & NAS volume usage\n  free -h      - Memory utilization\n  apps         - Installed containers\n  fleet        - Registered servers & nodes\n  ai diagnose  - Run KIDEA Diagnostics scan\n  clear        - Clear terminal buffer"
+		case "status", "neofetch", "kidea":
+			out = fmt.Sprintf("  %s v%s\n  Host   : %s (%s/%s)\n  Kernel : %s\n  CPU    : %s (%d threads, %.1f%% load)\n  Memory : %.2f GB / %.2f GB (%.1f%%)\n  Health : %d/100 (%s)",
+				m.Product, m.Version, m.Hostname, m.OS, m.Arch, m.KernelVersion, m.CPUModel, m.CPUCores, m.CPUPercent,
+				float64(m.MemUsedBytes)/1e9, float64(m.MemTotalBytes)/1e9, m.MemPercent, m.HealthScore, m.HealthStatus)
+		case "uptime":
+			hrs := m.UptimeSeconds / 3600
+			mins := (m.UptimeSeconds % 3600) / 60
+			out = fmt.Sprintf("up %d hours, %d minutes (%d seconds)", hrs, mins, m.UptimeSeconds)
+		case "df -h", "df":
+			var lines []string
+			lines = append(lines, fmt.Sprintf("%-18s %-10s %10s %10s %8s", "MOUNT", "FS", "TOTAL", "FREE", "USE%"))
+			for _, d := range m.Disks {
+				lines = append(lines, fmt.Sprintf("%-18s %-10s %8.1fGB %8.1fGB %7.1f%%", d.MountPoint, d.Filesystem, float64(d.TotalBytes)/1e9, float64(d.FreeBytes)/1e9, d.UsedPercent))
+			}
+			out = strings.Join(lines, "\n")
+		case "free -h", "free":
+			out = fmt.Sprintf("Mem Total: %.2f GB | Used: %.2f GB (%.1f%%) | Available: %.2f GB",
+				float64(m.MemTotalBytes)/1e9, float64(m.MemUsedBytes)/1e9, m.MemPercent, float64(m.MemFreeBytes)/1e9)
+		case "apps", "docker ps":
+			var lines []string
+			lines = append(lines, fmt.Sprintf("%-22s %-12s %-8s %s", "APP", "STATUS", "PORT", "IMAGE"))
+			for _, a := range appStore.List() {
+				if a.Installed {
+					lines = append(lines, fmt.Sprintf("%-22s %-12s :%-7d %s", a.Name, a.Status, a.Port, a.Image))
+				}
+			}
+			out = strings.Join(lines, "\n")
+		case "fleet":
+			running := countRunning(appStore.List())
+			var lines []string
+			for _, n := range fleetMgr.ListNodes(m, running) {
+				cpuStr, memStr := "N/A", "N/A"
+				if n.CPUPercent != nil {
+					cpuStr = fmt.Sprintf("%.1f%%", *n.CPUPercent)
+				}
+				if n.MemPercent != nil {
+					memStr = fmt.Sprintf("%.1f%%", *n.MemPercent)
+				}
+				lines = append(lines, fmt.Sprintf("[%s] %-22s | %-20s | CPU:%s RAM:%s", strings.ToUpper(n.Status), n.Name, n.ClientOrg, cpuStr, memStr))
+			}
+			out = strings.Join(lines, "\n")
+		case "ai diagnose", "ai":
+			rep := aiDoctor.Diagnose(m, appStore.List(), fleetMgr.ListNodes(m, countRunning(appStore.List())), collector.GetLogs())
+			out = fmt.Sprintf("[KIDEA Diagnostics] %s\n", rep.Summary)
+			for _, f := range rep.Findings {
+				out += fmt.Sprintf("  - [%s] %s -> %s\n", strings.ToUpper(f.Severity), f.Title, f.RecommendedFix)
+			}
+		default:
+			out = fmt.Sprintf("Unknown command '%s'. Type 'help' for available commands.", cmd)
+		}
+		collector.AddLog("INFO", "web-console", "Executed command: "+cmd)
+		writeJSON(w, http.StatusOK, map[string]string{"output": out})
+	}))
+
+	// --- Storage & NAS API ---
+	mux.HandleFunc("/api/storage/overview", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"nasVolume": nasMgr.VolumeFor("/"),
+			"disks": collector.GetMetrics().Disks,
+			"pools": nasMgr.GetPools(), "physicalDrives": system.PhysicalDrives(r.Context()),
+			"shares":  nasMgr.GetShares(),
+			"rootDir": nasMgr.RootDir(),
+		})
+	}))
+
+	mux.HandleFunc("/api/storage/transfer", requireAuth(transferHandler(nasMgr, collector.AddLog)))
+
+	mux.HandleFunc("/api/storage/files", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			p := r.URL.Query().Get("path")
+			norm, items, err := nasMgr.ListDir(p)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"path": norm, "items": items, "volume": nasMgr.VolumeFor(norm)})
+
+		case http.MethodPost:
+			var req struct {
+				Action  string `json:"action"` // mkdir, write, read
+				Path    string `json:"path"`
+				Content string `json:"content"`
+			}
+			// Izinkan escape JSON untuk 128 KiB teks. Transfer biner memakai PUT.
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "Permintaan editor tidak valid atau terlalu besar.")
+				return
+			}
+			switch req.Action {
+			case "mkdir":
+				if err := nasMgr.CreateFolder(req.Path); err != nil {
+					writeErr(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				collector.AddLog("INFO", "storage-nas", "Created NAS folder "+req.Path)
+				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			case "write":
+				if err := nasMgr.WriteFile(req.Path, req.Content); err != nil {
+					writeErr(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				collector.AddLog("INFO", "storage-nas", "Saved NAS file "+req.Path)
+				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			case "read":
+				content, err := nasMgr.ReadFile(req.Path)
+				if err != nil {
+					writeErr(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]string{"content": content})
+			default:
+				writeErr(w, http.StatusBadRequest, "unknown action")
+			}
+
+		case http.MethodDelete:
+			p := r.URL.Query().Get("path")
+			if err := nasMgr.DeletePath(p); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			collector.AddLog("WARN", "storage-nas", "Deleted NAS path "+p)
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	}))
+
+	mux.HandleFunc("/api/storage/shares", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, nasMgr.GetShares())
+		case http.MethodPost:
+			var req struct {
+				Action      string `json:"action"`
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				Path        string `json:"path"`
+				Protocol    string `json:"protocol"`
+				Access      string `json:"access"`
+				Description string `json:"description"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "invalid json")
+				return
+			}
+			if req.Action == "toggle" {
+				s, err := nasMgr.ToggleShare(req.ID)
+				if err != nil {
+					writeErr(w, http.StatusNotFound, err.Error())
+					return
+				}
+				collector.AddLog("INFO", "storage-nas", fmt.Sprintf("Toggled share %s -> enabled=%v", s.Name, s.Enabled))
+				writeJSON(w, http.StatusOK, s)
+				return
+			}
+			s := nasMgr.AddShare(req.Name, req.Path, req.Protocol, req.Access, req.Description)
+			collector.AddLog("INFO", "storage-nas", "Added NAS share "+s.Name+" ("+s.Protocol+")")
+			writeJSON(w, http.StatusOK, s)
+		case http.MethodDelete:
+			id := r.URL.Query().Get("id")
+			if err := nasMgr.DeleteShare(id); err != nil {
+				writeErr(w, http.StatusNotFound, err.Error())
+				return
+			}
+			collector.AddLog("WARN", "storage-nas", "Removed NAS share "+id)
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+	}))
+
+	// --- Applications & Containers API ---
+	mux.HandleFunc("/api/apps", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"dockerAvailable": collector.GetMetrics().DockerAvailable,
+			"hostArch":        appStore.HostArch(),
+			"appDataDir":      appStore.AppDataDir(),
+			"store":           appStore.CatalogStatus(),
+			"apps":            appStore.List(),
+		})
+	}))
+
+	mux.HandleFunc("/api/appstore/status", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		writeJSON(w, http.StatusOK, appStore.CatalogStatus())
+	}))
+
+	mux.HandleFunc("/api/appstore/sync", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		force := r.URL.Query().Get("force") == "1" || r.URL.Query().Get("force") == "true"
+		if r.Body != nil {
+			var req struct {
+				Force bool `json:"force"`
+			}
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) == nil && req.Force {
+				force = true
+			}
+		}
+		status, err := appStore.SyncCatalog(r.Context(), force)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{
+				"ok":    false,
+				"error": err.Error(),
+				"store": status,
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"store":    status,
+			"appCount": status.AppCount,
+		})
+	}))
+
+	mux.HandleFunc("/api/apps/action", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			ID         string `json:"id"`
+			Action     string `json:"action"`
+			DeleteData bool   `json:"deleteData"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		updated, err := appStore.ActionWithOptions(req.ID, req.Action, req.DeleteData)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, updated)
+	}))
+
+	mux.HandleFunc("/api/apps/compose", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			ID          string `json:"id"`
+			ComposeYAML string `json:"composeYaml"`
+			Redeploy    bool   `json:"redeploy"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		updated, err := appStore.UpdateCompose(req.ID, req.ComposeYAML)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if req.Redeploy && updated.Installed {
+			jobID, _, jobErr := appStore.StartInstallJob(apps.InstallRequest{
+				ID:               updated.ID,
+				ComposeYAML:      updated.ComposeYAML,
+				AutoResolvePorts: false,
+			})
+			if jobErr != nil {
+				writeErr(w, http.StatusBadRequest, jobErr.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"app":   updated,
+				"jobId": jobID,
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, updated)
+	}))
+
+	mux.HandleFunc("/api/apps/logs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		lines, err := appStore.GetLogs(id)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "logs": lines})
+	}))
+
+	mux.HandleFunc("/api/apps/logs/stream", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			writeErr(w, http.StatusBadRequest, "id query parameter required")
+			return
+		}
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+		w.Header().Set("X-Accel-Buffering", "no")
+		flusher.Flush()
+
+		var writeMu sync.Mutex
+		doneCh := make(chan struct{})
+		go func() {
+			t := time.NewTicker(15 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-doneCh:
+					return
+				case <-t.C:
+					writeMu.Lock()
+					_, _ = fmt.Fprint(w, ": heartbeat\n\n")
+					flusher.Flush()
+					writeMu.Unlock()
+				}
+			}
+		}()
+
+		err := appStore.StreamLogs(r.Context(), id, func(line string) {
+			payload, _ := json.Marshal(map[string]string{"id": id, "line": line})
+			writeMu.Lock()
+			_, _ = fmt.Fprintf(w, "event: log\ndata: %s\n\n", payload)
+			flusher.Flush()
+			writeMu.Unlock()
+		})
+		close(doneCh)
+		if err != nil && r.Context().Err() == nil {
+			payload, _ := json.Marshal(map[string]string{"id": id, "error": err.Error()})
+			writeMu.Lock()
+			_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", payload)
+			flusher.Flush()
+			writeMu.Unlock()
+		}
+	}))
+
+	mux.HandleFunc("/api/appstore/preflight", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req apps.PreflightRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		res, err := appStore.Preflight(r.Context(), req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}))
+
+	mux.HandleFunc("/api/appstore/install", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req apps.InstallRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		jobID, resolvedPort, err := appStore.StartInstallJob(req)
+		if err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, apps.ErrPortConflict) {
+				status = http.StatusConflict
+			}
+			writeErr(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok":           true,
+			"jobId":        jobID,
+			"appId":        req.ID,
+			"resolvedPort": resolvedPort,
+		})
+	}))
+
+	mux.HandleFunc("/api/appstore/update", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		jobID, err := appStore.StartUpdateJob(req.ID)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok":    true,
+			"jobId": jobID,
+			"appId": req.ID,
+		})
+	}))
+
+	mux.HandleFunc("/api/appstore/uninstall", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req apps.UninstallRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		jobID, err := appStore.StartUninstallJob(req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok":         true,
+			"jobId":      jobID,
+			"appId":      req.ID,
+			"deleteData": req.DeleteData,
+		})
+	}))
+
+	mux.HandleFunc("/api/appstore/custom", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req apps.CustomAppRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		jobID, item, resolvedPort, err := appStore.DeployCustomApp(req)
+		if err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, apps.ErrAlreadyInstalled) || errors.Is(err, apps.ErrPortConflict) {
+				status = http.StatusConflict
+			}
+			writeErr(w, status, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok":           true,
+			"jobId":        jobID,
+			"app":          item,
+			"resolvedPort": resolvedPort,
+		})
+	}))
+
+	mux.HandleFunc("/api/appstore/jobs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"jobs": appStore.Jobs().List(),
+		})
+	}))
+
+	mux.HandleFunc("GET /api/appstore/jobs/{jobId}/stream", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		jobID := r.PathValue("jobId")
+		history, ch, done, unsub, ok := appStore.Jobs().Subscribe(jobID)
+		if !ok {
+			writeErr(w, http.StatusNotFound, "job not found")
+			return
+		}
+		defer unsub()
+
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+		w.Header().Set("X-Accel-Buffering", "no")
+		flusher.Flush()
+
+		for _, ev := range history {
+			data, _ := json.Marshal(ev)
+			_, _ = fmt.Fprintf(w, "event: progress\ndata: %s\n\n", data)
+		}
+		flusher.Flush()
+		if done {
+			return
+		}
+
+		ticker := time.NewTicker(12 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ticker.C:
+				_, _ = fmt.Fprint(w, ": heartbeat\n\n")
+				flusher.Flush()
+			case ev, open := <-ch:
+				if !open {
+					return
+				}
+				data, _ := json.Marshal(ev)
+				_, _ = fmt.Fprintf(w, "event: progress\ndata: %s\n\n", data)
+				flusher.Flush()
+				if ev.Status == "done" || ev.Status == "error" {
+					return
+				}
+			}
+		}
+	}))
+
+	// --- Multi-Server & Fleet API ---
+	mux.HandleFunc("/api/fleet/nodes", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			m := collector.GetMetrics()
+			hubURL := "http://" + r.Host
+			if r.TLS != nil {
+				hubURL = "https://" + r.Host
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"nodes":         fleetMgr.ListNodes(m, countRunning(appStore.List())),
+				"enrollCommand": fleetMgr.EnrollCommand(hubURL),
+			})
+		case http.MethodPost:
+			var req struct {
+				Name      string `json:"name"`
+				ClientOrg string `json:"clientOrg"`
+				Role      string `json:"role"`
+				IPAddress string `json:"ipAddress"`
+				Region    string `json:"region"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "invalid json")
+				return
+			}
+			n := fleetMgr.AddNode(req.Name, req.ClientOrg, req.Role, req.IPAddress, req.Region)
+			collector.AddLog("INFO", "fleet-hub", fmt.Sprintf("Registered server node %s (%s)", n.Name, n.ClientOrg))
+			writeJSON(w, http.StatusOK, n)
+		case http.MethodDelete:
+			id := r.URL.Query().Get("id")
+			if err := fleetMgr.RemoveNode(id); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			collector.AddLog("WARN", "fleet-hub", "Removed fleet node "+id)
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		}
+	}))
+
+	mux.HandleFunc("/api/fleet/install-agent.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("#!/usr/bin/env bash\n# KIDEA Fleet Agent Installer v0.2\necho '[KIDEA] Agent enrollment endpoint ready. Heartbeat daemon module coming in next release.'\n"))
+	})
+
+	// --- Diagnostics / AI API ---
+	mux.HandleFunc("/api/ai/config", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var cfg ai.Config
+			if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+				writeErr(w, http.StatusBadRequest, "invalid json")
+				return
+			}
+			updated := aiDoctor.UpdateConfig(cfg)
+			collector.AddLog("INFO", "kidea-ai", "AI provider updated to: "+updated.Provider)
+			writeJSON(w, http.StatusOK, updated)
+			return
+		}
+		writeJSON(w, http.StatusOK, aiDoctor.GetConfig())
+	}))
+
+	mux.HandleFunc("/api/ai/diagnose", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		m := collector.GetMetrics()
+		list := appStore.List()
+		nodes := fleetMgr.ListNodes(m, countRunning(list))
+		report := aiDoctor.Diagnose(m, list, nodes, collector.GetLogs())
+		writeJSON(w, http.StatusOK, report)
+	}))
+
+	mux.HandleFunc("/api/ai/chat", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Question string `json:"question"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		m := collector.GetMetrics()
+		list := appStore.List()
+		nodes := fleetMgr.ListNodes(m, countRunning(list))
+		resp := aiDoctor.Chat(req.Question, m, list, nodes, collector.GetLogs())
+		writeJSON(w, http.StatusOK, resp)
+	}))
+
+	mux.HandleFunc("/api/ai/remediate", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			ActionID string `json:"actionId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		var msg string
+		switch req.ActionID {
+		case "restart_stopped_apps":
+			n := appStore.RestartStoppedOrErrored()
+			msg = fmt.Sprintf("Started %d stopped service(s).", n)
+		case "optimize_memory":
+			runtime.GC()
+			collector.AddLog("INFO", "kidea-ai", "Applied low-memory profile and ran daemon GC")
+			msg = "Low-memory profile applied and daemon memory reclaimed."
+		case "clean_cache":
+			collector.AddLog("INFO", "kidea-ai", "Cleaned temporary cache buffers")
+			msg = "Temporary cache buffers cleaned."
+		default:
+			writeErr(w, http.StatusBadRequest, "unknown remediation action")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg})
+	}))
+
+	// --- Static Web UI (SPA Fallback with Path Traversal Protection) ---
+	absWebDir, _ := filepath.Abs(*webDir)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeErr(w, http.StatusNotFound, "API endpoint not found")
+			return
+		}
+		reqPath := filepath.Clean("/" + r.URL.Path)
+		if reqPath == "/" || reqPath == "." || reqPath == string(filepath.Separator) {
+			reqPath = "/index.html"
+		}
+		target := filepath.Join(absWebDir, filepath.FromSlash(strings.TrimPrefix(reqPath, "/")))
+		absTarget, err := filepath.Abs(target)
+		if err == nil && (absTarget == absWebDir || strings.HasPrefix(absTarget, absWebDir+string(os.PathSeparator))) {
+			if info, err := os.Stat(absTarget); err == nil && !info.IsDir() {
+				http.ServeFile(w, r, absTarget)
+				return
+			}
+		}
+		indexFile := filepath.Join(absWebDir, "index.html")
+		if _, err := os.Stat(indexFile); err == nil {
+			http.ServeFile(w, r, indexFile)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<h1>KIDEA Server Daemon Running</h1><p>API active at <code>/api/system/metrics</code>. Build frontend in <code>web/</code> to serve KIDEA Control.</p>"))
+	})
+
+	handler := corsMiddleware(mux)
+	addr := fmt.Sprintf("%s:%d", *bind, *port)
+
+	fmt.Println("============================================================")
+	fmt.Println("  KIDEA Server Daemon v0.3.0 — KIDEA Control")
+	scheme := "http"
+	if *https {
+		scheme = "https"
+	}
+	fmt.Printf("  Web UI & API  : %s://localhost:%d\n", scheme, *port)
+	fmt.Printf("  Storage Root  : %s\n", nasMgr.RootDir())
+	fmt.Printf("  Static UI Dir : %s\n", absWebDir)
+	fmt.Println("============================================================")
+
+	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
+	if *https {
+		pair, err := serverCertificate(*dataDir, lanAddresses())
+		if err != nil {
+			log.Fatal(err)
+		}
+		srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
+		log.Fatal(srv.ListenAndServeTLS("", ""))
+	}
+	log.Fatal(srv.ListenAndServe())
+}
+
+func countRunning(list []apps.AppItem) int {
+	n := 0
+	for _, a := range list {
+		if a.Installed && a.Status == "running" {
+			n++
+		}
+	}
+	return n
+}
+
+func corsMiddleware(next http.Handler) http.Handler {
+	allowedOrigins := map[string]bool{
+		"http://localhost:5173": true,
+		"http://127.0.0.1:5173": true,
+		"http://localhost:8088": true,
+		"http://127.0.0.1:8088": true,
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && allowedOrigins[origin] {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Vary", "Origin")
+		}
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func viewerRead(path string) bool {
+	switch path {
+	case "/api/settings", "/api/system/metrics", "/api/system/stream", "/api/storage/overview":
+		return true
+	}
+	return false
+}

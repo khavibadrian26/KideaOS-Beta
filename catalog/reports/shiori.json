@@ -1,0 +1,17 @@
+{
+  "image": "ghcr.io/go-shiori/shiori:v1.8.0@sha256:d3bdfc1b68b8f267a04cf74d73b8a0e1d99ac71c3a9047375e97202f079eb1f6",
+  "manifest": "7fa1f6040e0715fd0943e9ec057ba7ec7cecb84e5269e7ec9ab554e44f44bea0",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 43,
+    "CRITICAL": 1
+  },
+  "fixableCritical": [
+    "CVE-2025-68121"
+  ],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:58:26.552131404+07:00",
+  "response": "200"
+}

@@ -1,0 +1,15 @@
+{
+  "image": "nats:2.15.3@sha256:6d7d130826bfe0aab94096ad635de3475b963b128e0a5788ba84fe9f76c51961",
+  "manifest": "38c670dc595267ce369ce4d32848d78c67bb91a572638733e1caae5dcf401471",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:48:54.906630724+07:00",
+  "response": "TCP"
+}

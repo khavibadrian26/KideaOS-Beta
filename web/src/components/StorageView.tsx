@@ -1,0 +1,837 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  HardDrive,
+  Database,
+  Folder,
+  FileText,
+  FolderPlus,
+  FilePlus,
+  Trash2,
+  ChevronRight,
+  Save,
+  X,
+  ArrowLeft,
+  Share2,
+  Copy,
+  Check,
+  Plus,
+  RefreshCw,
+} from 'lucide-react';
+import { api, formatBytes } from '../api';
+import type { BlockDeviceInfo, FileItem, ShareConfig, StorageOverview, StorageVolume } from '../types';
+import { DataTable, type ColumnDef } from './ui/DataTable';
+import { ConfirmDialog } from './ui/ConfirmDialog';
+import { DownloadButton, UploadButton, VolumeCapacityBanner } from './ui/FileTransfers';
+import { ErrorState } from './ui/StateViews';
+import { TableSkeleton } from './ui/Skeleton';
+
+function renderBlockChildren(children?: BlockDeviceInfo[], depth = 0): React.ReactNode {
+  if (!children || children.length === 0) return null;
+  return (
+    <div className="mt-2 space-y-1.5 border-l border-[var(--border-subtle)] pl-3">
+      {children.map((child) => (
+        <div key={`${depth}-${child.name}-${child['maj:min'] ?? ''}`} className="text-[11px] space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[var(--text-secondary)]">
+            <span className="font-mono text-[var(--text-primary)]">
+              {child.name} <span className="text-[var(--text-muted)]">({child.type})</span>
+            </span>
+            <span className="font-mono">
+              {child['maj:min'] ? `${child['maj:min']} · ` : ''}
+              {child.fstype || '—'}
+              {child.size ? ` · ${formatBytes(child.size)}` : ''}
+            </span>
+          </div>
+          {child.mountpoints && child.mountpoints.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {child.mountpoints.map((mp) => (
+                <span
+                  key={mp}
+                  className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                >
+                  {mp}
+                </span>
+              ))}
+            </div>
+          )}
+          {renderBlockChildren(child.children, depth + 1)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface StorageViewProps {
+  compact: boolean;
+  readOnly: boolean;
+  onToast: (level: 'success' | 'error' | 'info', text: string) => void;
+}
+
+export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, readOnly }) => {
+  const [tab, setTab] = useState<'volumes' | 'files' | 'shares'>('volumes');
+  const [overview, setOverview] = useState<StorageOverview | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+
+  // File browser state
+  const [currentPath, setCurrentPath] = useState('/');
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [folderVolume, setFolderVolume] = useState<StorageVolume | null | undefined>(undefined);
+  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [showNewFolder, setShowNewFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [editorFile, setEditorFile] = useState<{ path: string; content: string; isNew?: boolean } | null>(null);
+  const [deleteFileTarget, setDeleteFileTarget] = useState<FileItem | null>(null);
+
+  // Shares state
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showAddShare, setShowAddShare] = useState(false);
+  const [shareErr, setShareErr] = useState<string | null>(null);
+  const [shareForm, setShareForm] = useState({
+    name: '',
+    path: '/Shared-Team',
+    protocol: 'SMB + NFS',
+    access: 'Read/Write',
+    description: '',
+  });
+  const [deleteShareTarget, setDeleteShareTarget] = useState<ShareConfig | null>(null);
+
+  const loadOverview = async () => {
+    setLoadingOverview(true);
+    setErr(null);
+    try {
+      setOverview(await api.getStorageOverview());
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to load storage overview');
+    } finally {
+      setLoadingOverview(false);
+    }
+  };
+
+  const loadFiles = async (p = currentPath) => {
+    setLoadingFiles(true);
+    try {
+      const res = await api.listFiles(p);
+      setCurrentPath(res.path);
+      setFiles(res.items);
+      setFolderVolume(res.volume ?? null);
+    } catch (e) {
+      onToast('error', e instanceof Error ? e.message : 'Failed to list directory');
+    } finally {
+      setLoadingFiles(false);
+    }
+  };
+
+  useEffect(() => {
+    loadOverview();
+    if (!readOnly) loadFiles('/');
+  }, [readOnly]);
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
+    const target = (currentPath === '/' ? '' : currentPath) + '/' + newFolderName.trim();
+    await api.createFolder(target);
+    setNewFolderName('');
+    setShowNewFolder(false);
+    onToast('success', `Folder ${target} created.`);
+    loadFiles(currentPath);
+  };
+
+  const handleOpenFile = async (item: FileItem) => {
+    try {
+      const res = await api.readFile(item.path);
+      setEditorFile({ path: item.path, content: res.content });
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Berkas tidak bisa dibuka.');
+    }
+  };
+
+  const handleSaveFile = async () => {
+    if (!editorFile || !editorFile.path.trim()) return;
+    try {
+      await api.writeFile(editorFile.path, editorFile.content);
+      setEditorFile(null);
+      onToast('success', 'Berkas disimpan.');
+      loadFiles(currentPath);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Gagal menyimpan berkas.');
+    }
+  };
+
+  const handleAddShare = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shareForm.name.trim()) {
+      setShareErr('Share name is required.');
+      return;
+    }
+    setShareErr(null);
+    await api.addShare(shareForm);
+    setShareForm({ name: '', path: '/Shared-Team', protocol: 'SMB + NFS', access: 'Read/Write', description: '' });
+    setShowAddShare(false);
+    onToast('success', 'Network share created.');
+    loadOverview();
+  };
+
+  const copyText = (id: string, text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedId(id);
+    onToast('info', 'Mount path copied.');
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const shareColumns = useMemo<ColumnDef<ShareConfig>[]>(
+    () => [
+      {
+        id: 'name',
+        header: 'Share',
+        accessor: (s) => s.name,
+        render: (s) => (
+          <div>
+            <div className="font-medium text-[var(--text-primary)]">{s.name}</div>
+            <div className="text-xs font-mono text-[var(--text-secondary)]">{s.path}</div>
+          </div>
+        ),
+      },
+      {
+        id: 'protocol',
+        header: 'Protocol',
+        accessor: (s) => s.protocol,
+        render: (s) => <span className="font-mono text-[var(--text-primary)]">{s.protocol}</span>,
+      },
+      {
+        id: 'access',
+        header: 'Access',
+        accessor: (s) => s.access,
+        render: (s) => <span className="text-[var(--text-secondary)]">{s.access}</span>,
+      },
+      {
+        id: 'mount',
+        header: 'SMB Endpoint',
+        accessor: (s) => s.mountWin,
+        render: (s) => (
+          <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--accent)]">
+            <span>{s.mountWin}</span>
+            <button
+              onClick={() => copyText(s.id, s.mountWin)}
+              className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+              title="Copy SMB path"
+            >
+              {copiedId === s.id ? (
+                <Check className="w-3 h-3 text-[var(--status-success)]" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+        ),
+      },
+      {
+        id: 'enabled',
+        header: 'Status',
+        accessor: (s) => (s.enabled ? 'active' : 'disabled'),
+        render: (s) => (
+          <button
+            onClick={async () => {
+              await api.toggleShare(s.id);
+              loadOverview();
+            }}
+            className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+              s.enabled
+                ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+            }`}
+          >
+            {s.enabled ? 'Active' : 'Disabled'}
+          </button>
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        sortable: false,
+        align: 'right',
+        accessor: (s) => s.id,
+        render: (s) => (
+          <button
+            onClick={() => setDeleteShareTarget(s)}
+            className="p-1.5 rounded hover:bg-[var(--status-danger-bg)] text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
+            title="Remove share"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        ),
+      },
+    ],
+    [copiedId]
+  );
+
+  const fileColumns = useMemo<ColumnDef<FileItem>[]>(
+    () => [
+      {
+        id: 'name',
+        header: 'Name',
+        accessor: (f) => `${f.isDir ? '0' : '1'}_${f.name.toLowerCase()}`,
+        render: (f) => (
+          <button
+            onClick={() => (f.isDir ? loadFiles(f.path) : handleOpenFile(f))}
+            className="flex items-center gap-2.5 text-left hover:underline"
+          >
+            {f.isDir ? (
+              <Folder className="w-4 h-4 text-[var(--status-warning)] shrink-0" />
+            ) : (
+              <FileText className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            )}
+            <span className="font-medium text-[var(--text-primary)]">{f.name}</span>
+          </button>
+        ),
+      },
+      {
+        id: 'size',
+        header: 'Size',
+        accessor: (f) => (f.isDir ? -1 : f.sizeBytes),
+        render: (f) => (
+          <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+            {f.isDir ? 'DIR' : formatBytes(f.sizeBytes)}
+          </span>
+        ),
+      },
+      {
+        id: 'perms',
+        header: 'Permissions',
+        accessor: (f) => f.permissions,
+        render: (f) => (
+          <span className="font-mono text-[11px] text-[var(--text-muted)]">{f.permissions}</span>
+        ),
+      },
+      {
+        id: 'modified',
+        header: 'Modified',
+        accessor: (f) => f.modifiedAt,
+        render: (f) => (
+          <span className="font-mono text-[11px] text-[var(--text-secondary)]">{f.modifiedAt}</span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        sortable: false,
+        align: 'right',
+        accessor: (f) => f.path,
+        render: (f) => (
+          <div className="flex items-center justify-end gap-1">
+            <DownloadButton item={f} />
+            {f.isDir && (
+              <button
+                onClick={() => loadFiles(f.path)}
+                className="p-1 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)]"
+                title="Open directory"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              onClick={() => setDeleteFileTarget(f)}
+              className="p-1 rounded hover:bg-[var(--status-danger-bg)] text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
+              title="Delete"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ),
+      },
+    ],
+    []
+  );
+
+  if (loadingOverview && !overview) return <div className="p-5"><TableSkeleton /></div>;
+  if (err && !overview) return <div className="p-5"><ErrorState message={err} onRetry={loadOverview} /></div>;
+
+  const breadcrumbs = currentPath.split('/').filter(Boolean);
+
+  return (
+    <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-medium text-[var(--text-primary)]">Storage & NAS</h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Pantau disk dan kelola berkas NAS. Konfigurasi berbagi belum mengaktifkan layanan SMB/NFS.
+          </p>
+        </div>
+
+        <div className="inline-flex flex-wrap bg-[var(--bg-inset)] border border-[var(--border-default)] p-1 rounded-lg text-xs">
+          {[
+            { id: 'volumes', label: 'Volumes & Pools' },
+            { id: 'files', label: 'File Browser' },
+            { id: 'shares', label: 'Network Shares (SMB/NFS)' },
+          ].filter(t => !readOnly || t.id === 'volumes').map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id as typeof tab)}
+              className={`px-3 py-1.5 rounded-md font-medium ${
+                tab === t.id
+                  ? 'kidea-tab-active'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* TAB 1: Volumes & Pools */}
+      {tab === 'volumes' && overview && (
+        <div className="space-y-4">
+          <div className="kidea-panel overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--text-primary)]">
+              <span className="inline-flex items-center gap-2">
+                <Database className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+                Volume NAS Aktif (`/nas`)
+              </span>
+              {overview.nasVolume && (
+                <span
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                    overview.nasVolume.readOnly
+                      ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                      : 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                  }`}
+                >
+                  {overview.nasVolume.readOnly ? 'Hanya Baca' : 'Siap Tulis'}
+                </span>
+              )}
+            </div>
+            {overview.nasVolume ? (
+              <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)]">Siap Unggah</div>
+                  <div className="font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">
+                    {formatBytes(overview.nasVolume.uploadBytes)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)]">Bebas / Total</div>
+                  <div className="font-medium tabular-nums text-[var(--text-primary)] mt-0.5">
+                    {formatBytes(overview.nasVolume.freeBytes)} / {formatBytes(overview.nasVolume.totalBytes)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)]">Ruang Pengaman</div>
+                  <div className="font-medium tabular-nums text-[var(--text-secondary)] mt-0.5">
+                    {formatBytes(overview.nasVolume.reserveBytes)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--text-muted)]">Mount · FS · Device</div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)] mt-0.5 break-all">
+                    {overview.nasVolume.mountPoint || '—'} · {overview.nasVolume.filesystem || '—'}
+                    {overview.nasVolume.device ? ` · ${overview.nasVolume.device}` : ''} ({overview.nasVolume.deviceId})
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="p-4 text-xs text-[var(--text-secondary)]">
+                Kapasitas volume NAS tidak dapat diperiksa.
+              </p>
+            )}
+          </div>
+
+          <div className="kidea-panel overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
+              <HardDrive className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              Physical Disks & Mounts
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border-default)] bg-[var(--bg-inset)] text-xs font-medium text-[var(--text-secondary)]">
+                    <th className="py-2 px-4">Device</th>
+                    <th className="py-2 px-4">Mount Point</th>
+                    <th className="py-2 px-4">Filesystem</th>
+                    <th className="py-2 px-4">Used / Total</th>
+                    <th className="py-2 px-4">Usage</th>
+                    <th className="py-2 px-4">Temp</th>
+                    <th className="py-2 px-4">Health</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {overview.disks.map((d) => (
+                    <tr key={d.mountPoint} className="hover:bg-[var(--bg-hover)]">
+                      <td className="py-2.5 px-4 font-mono font-medium text-[var(--text-primary)]">
+                        {d.device}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[var(--text-secondary)]">
+                        {d.mountPoint}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[var(--text-secondary)]">
+                        {d.filesystem}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[var(--text-primary)]">
+                        {formatBytes(d.usedBytes)} / {formatBytes(d.totalBytes)}
+                      </td>
+                      <td className="py-2.5 px-4 w-44">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 rounded-sm bg-[var(--bg-hover)] overflow-hidden">
+                            <div
+                              className={`h-full ${
+                                d.usedPercent > 90 ? 'bg-[var(--status-danger)]' : 'bg-[var(--accent)]'
+                              }`}
+                              style={{ width: `${Math.min(100, d.usedPercent)}%` }}
+                            />
+                          </div>
+                          <span className="font-mono text-[11px] w-10 text-right">
+                            {d.usedPercent.toFixed(1)}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[var(--text-secondary)]">
+                        {d.temperature !== undefined ? `${d.temperature}°C` : 'N/A'}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[var(--status-success-bg)] text-[var(--status-success)]">
+                          {d.health}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="kidea-panel overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
+              <Database className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              Physical drives & pools
+            </div>
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {overview.physicalDrives === null && <p className="p-4 text-xs">Inventaris disk tidak tersedia.</p>}
+              {overview.physicalDrives?.length === 0 && <p className="p-4 text-xs">Tidak ada disk terdeteksi.</p>}
+              {overview.physicalDrives?.map(d => (
+                <div key={d.name} className="p-4 text-xs space-y-1.5">
+                  <div className="flex flex-wrap justify-between gap-3">
+                    <strong>{d.model || d.name}</strong>
+                    <span className="font-mono">/dev/{d.name} {d['maj:min'] ? `(${d['maj:min']})` : ''}</span>
+                    <span>{d.tran?.toUpperCase() || '—'} · {d.rota ? 'Rotasional' : 'Nonrotasional'}</span>
+                    <span>{formatBytes(d.size)}</span>
+                  </div>
+                  {d.mountpoints && d.mountpoints.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {d.mountpoints.map((mp) => (
+                        <span
+                          key={mp}
+                          className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                        >
+                          {mp}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {renderBlockChildren(d.children)}
+                </div>
+              ))}
+              {overview.pools.map((p) => (
+                <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+                  <div>
+                    <div className="font-mono font-medium text-[var(--text-primary)]">{p.name}</div>
+                    <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      {p.raidLevel} · {p.filesystem} · {p.diskCount} disk(s)
+                    </div>
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)] bg-[var(--bg-inset)] px-2.5 py-1 rounded border border-[var(--border-subtle)]">
+                    {p.mountPath}
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[var(--status-success-bg)] text-[var(--status-success)]">
+                    {p.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: File Browser */}
+      {!readOnly && tab === 'files' && (
+        <div className="space-y-3">
+          <div className="kidea-panel p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1 text-xs font-mono overflow-x-auto">
+              {currentPath !== '/' && (
+                <button
+                  onClick={() => {
+                    const parts = currentPath.split('/').filter(Boolean);
+                    parts.pop();
+                    loadFiles('/' + parts.join('/'));
+                  }}
+                  className="kidea-btn-secondary p-1 mr-1"
+                  title="Up one level"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                onClick={() => loadFiles('/')}
+                className="px-2 py-1 rounded hover:bg-[var(--bg-hover)] text-[var(--accent)] font-medium"
+              >
+                /nas
+              </button>
+              {breadcrumbs.map((seg, idx) => {
+                const target = '/' + breadcrumbs.slice(0, idx + 1).join('/');
+                return (
+                  <React.Fragment key={target}>
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                    <button
+                      onClick={() => loadFiles(target)}
+                      className="px-2 py-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)]"
+                    >
+                      {seg}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <UploadButton folder={currentPath} volume={folderVolume} onRefresh={() => loadFiles()} disabled={loadingFiles} />
+              <button
+                disabled={Boolean(folderVolume?.readOnly)}
+                onClick={() => setShowNewFolder((v) => !v)}
+                className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+              >
+                <FolderPlus className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+                Folder Baru
+              </button>
+              <button
+                disabled={Boolean(folderVolume?.readOnly)}
+                onClick={() =>
+                  setEditorFile({
+                    path: (currentPath === '/' ? '' : currentPath) + '/note.txt',
+                    content: '',
+                    isNew: true,
+                  })
+                }
+                className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+              >
+                <FilePlus className="w-4 h-4" strokeWidth={1.5} />
+                Berkas Baru
+              </button>
+              <button
+                onClick={() => loadFiles(currentPath)}
+                className="kidea-btn-secondary p-1.5"
+                title="Refresh"
+              >
+                <RefreshCw className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              </button>
+            </div>
+          </div>
+
+          <VolumeCapacityBanner volume={folderVolume} detailed />
+
+          {showNewFolder && (
+            <form onSubmit={handleCreateFolder} className="kidea-panel p-3 flex items-center gap-2">
+              <input
+                autoFocus
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                placeholder="Folder name..."
+                className="kidea-input flex-1 px-3 py-1.5 text-xs"
+              />
+              <button type="submit" className="kidea-btn-primary px-3 py-1.5 text-xs font-medium">
+                Create
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowNewFolder(false)}
+                className="kidea-btn-secondary px-3 py-1.5 text-xs"
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+
+          <DataTable
+            data={files}
+            columns={fileColumns}
+            rowKey={(f) => f.path}
+            loading={loadingFiles}
+            compact={compact}
+            searchPlaceholder="Filter files in current directory..."
+            emptyTitle="Empty directory"
+            emptyDescription="Create a folder or file to start organizing NAS storage."
+          />
+        </div>
+      )}
+
+      {/* TAB 3: Network Shares */}
+      {!readOnly && tab === 'shares' && overview && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-[var(--text-secondary)] inline-flex items-center gap-2">
+              <Share2 className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              SMB & NFS Share Configuration
+            </span>
+            <button
+              onClick={() => setShowAddShare((v) => !v)}
+              className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            >
+              <Plus className="w-4 h-4" strokeWidth={1.5} />
+              Add Share
+            </button>
+          </div>
+
+          {showAddShare && (
+            <form onSubmit={handleAddShare} className="kidea-panel p-4 space-y-3">
+              {shareErr && (
+                <div className="px-3 py-2 rounded bg-[var(--status-danger-bg)] text-xs text-[var(--status-danger)]">
+                  {shareErr}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Share Name *</label>
+                  <input
+                    value={shareForm.name}
+                    onChange={(e) => setShareForm({ ...shareForm, name: e.target.value })}
+                    placeholder="Engineering"
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">NAS Path</label>
+                  <input
+                    value={shareForm.path}
+                    onChange={(e) => setShareForm({ ...shareForm, path: e.target.value })}
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Protocol</label>
+                  <select
+                    value={shareForm.protocol}
+                    onChange={(e) => setShareForm({ ...shareForm, protocol: e.target.value })}
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="SMB + NFS">SMB + NFS</option>
+                    <option value="SMB">SMB</option>
+                    <option value="NFS">NFS</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Access</label>
+                  <select
+                    value={shareForm.access}
+                    onChange={(e) => setShareForm({ ...shareForm, access: e.target.value })}
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="Read/Write">Read/Write</option>
+                    <option value="Read-Only">Read-Only</option>
+                  </select>
+                </div>
+                <button type="submit" className="kidea-btn-primary py-1.5 px-3 text-xs font-medium">
+                  Save Share
+                </button>
+              </div>
+            </form>
+          )}
+
+          <DataTable
+            data={overview.shares}
+            columns={shareColumns}
+            rowKey={(s) => s.id}
+            compact={compact}
+            searchPlaceholder="Filter shares..."
+            renderExpandedRow={(s) => (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+                <div>
+                  <span className="text-[var(--text-muted)]">Windows SMB:</span>
+                  <div className="font-mono text-[var(--text-primary)] mt-0.5">{s.mountWin}</div>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)]">macOS SMB:</span>
+                  <div className="font-mono text-[var(--text-primary)] mt-0.5">{s.mountMac}</div>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)]">Linux Mount:</span>
+                  <div className="font-mono text-[var(--text-primary)] mt-0.5">{s.mountLinux}</div>
+                </div>
+              </div>
+            )}
+          />
+        </div>
+      )}
+
+      {/* File Editor Modal */}
+      {editorFile && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="kidea-popover w-full max-w-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border-default)] flex items-center justify-between gap-3">
+              {editorFile.isNew ? (
+                <input
+                  value={editorFile.path}
+                  onChange={(e) => setEditorFile({ ...editorFile, path: e.target.value })}
+                  className="kidea-input flex-1 px-2.5 py-1 text-xs font-mono"
+                />
+              ) : (
+                <span className="text-xs font-mono text-[var(--accent)] truncate">{editorFile.path}</span>
+              )}
+              <button onClick={() => setEditorFile(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <textarea
+                rows={13}
+                value={editorFile.content}
+                onChange={(e) => setEditorFile({ ...editorFile, content: e.target.value })}
+                className="kidea-input w-full p-3 text-xs font-mono"
+              />
+              <div className="flex justify-end gap-2">
+                <button onClick={() => setEditorFile(null)} className="kidea-btn-secondary px-3 py-1.5 text-xs">
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveFile}
+                  className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deleteFileTarget)}
+        title={`Delete "${deleteFileTarget?.name ?? ''}"?`}
+        description="This permanently deletes the selected item from host NAS storage."
+        confirmLabel="Delete"
+        onCancel={() => setDeleteFileTarget(null)}
+        onConfirm={async () => {
+          if (deleteFileTarget) {
+            await api.deleteFile(deleteFileTarget.path);
+            setDeleteFileTarget(null);
+            onToast('info', 'Item deleted from NAS storage.');
+            loadFiles(currentPath);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteShareTarget)}
+        title={`Remove share "${deleteShareTarget?.name ?? ''}"?`}
+        description="The network share configuration will be removed. Underlying NAS files will remain intact."
+        confirmLabel="Remove Share"
+        onCancel={() => setDeleteShareTarget(null)}
+        onConfirm={async () => {
+          if (deleteShareTarget) {
+            await api.deleteShare(deleteShareTarget.id);
+            setDeleteShareTarget(null);
+            onToast('info', 'Network share removed.');
+            loadOverview();
+          }
+        }}
+      />
+    </div>
+  );
+};

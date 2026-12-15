@@ -1,0 +1,15 @@
+{
+  "image": "jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e",
+  "manifest": "c529747ad7e5b542f3bcba3323d5676af6b0ba5dc1efc118d6b517f1c757f18d",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 7,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T00:51:57.031429485+07:00",
+  "response": "200"
+}

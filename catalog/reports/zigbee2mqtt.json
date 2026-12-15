@@ -1,0 +1,27 @@
+{
+  "image": "ghcr.io/koenkk/zigbee2mqtt:2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a",
+  "manifest": "a021aa2311527762073f4041d82595a6edde298313401d8d493aa643980ddf3a",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 10,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-119373",
+    "CVE-2026-119374",
+    "CVE-2026-119379",
+    "CVE-2026-124709",
+    "CVE-2026-140044",
+    "CVE-2026-143941",
+    "CVE-2026-143942",
+    "CVE-2026-143943",
+    "CVE-2026-143948"
+  ],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T01:37:29.547684511+07:00",
+  "response": "200"
+}

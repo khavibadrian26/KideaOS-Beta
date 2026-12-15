@@ -1,0 +1,22 @@
+{
+  "image": "ghcr.io/sysadminsmedia/homebox:0.27.1@sha256:9d0b64776c694f018c0ca06faf52105a33ca376024f46bb58e6ab0e2b728bb61",
+  "manifest": "9df69927a83b0e1310d62fe5cf2fc7eff7b7acdb138e7df80d5f41541e611729",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 5,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-116587",
+    "CVE-2026-124709",
+    "CVE-2026-140044",
+    "CVE-2026-78661"
+  ],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T16:47:58.891119589+07:00",
+  "response": "200"
+}

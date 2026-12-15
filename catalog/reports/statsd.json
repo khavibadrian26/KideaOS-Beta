@@ -1,0 +1,24 @@
+{
+  "image": "prom/statsd-exporter:v0.31.0@sha256:1d5d341c4eb7abdd3445a3f85c3d498402b676ad29b4cf0421f5d280943871ab",
+  "manifest": "3c18d229ae25b8a293698f0490594aa1f34e45e6b0040d342105820dfcede964",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 7,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-111943",
+    "CVE-2026-56851",
+    "CVE-2026-56854",
+    "CVE-2026-78661",
+    "CVE-2026-78667",
+    "CVE-2026-78669",
+    "CVE-2026-97031"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T16:53:22.554670672+07:00",
+  "response": "200"
+}

@@ -1,0 +1,38 @@
+{
+  "image": "sj26/mailcatcher:v0.11.0@sha256:572048324658d2198e0a96785cca4f0260f2c4cadb2cb057bd837b9ee0c60533",
+  "manifest": "89a55665a60256916183ca9cfafb04686742a2505d9a75983926bff473147bab",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 18,
+    "CRITICAL": 1
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-107891",
+    "CVE-2026-119373",
+    "CVE-2026-119374",
+    "CVE-2026-119379",
+    "CVE-2026-124709",
+    "CVE-2026-125111",
+    "CVE-2026-140011",
+    "CVE-2026-140015",
+    "CVE-2026-140016",
+    "CVE-2026-140044",
+    "CVE-2026-142592",
+    "CVE-2026-144293",
+    "CVE-2026-144294",
+    "CVE-2026-14456",
+    "CVE-2026-80212",
+    "CVE-2026-85091",
+    "GHSA-5v64-555j-wjxm",
+    "GHSA-pf75-2v58-7mxg"
+  ],
+  "fixableCritical": [
+    "CVE-2026-140016"
+  ],
+  "targets": 2,
+  "scannedAt": "2026-12-15T17:02:32.366952522+07:00",
+  "response": "200"
+}

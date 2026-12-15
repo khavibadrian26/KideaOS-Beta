@@ -1,0 +1,25 @@
+{
+  "image": "zookeeper:3.10.0@sha256:43d5d54d5298aa5a3cc045395c0018cfe7f889492f7483db6f350f3297ff11b7",
+  "manifest": "1cbd0fd0037a7c207ae5b5c20e35dc9d2a7188da0051dfae84e32b61e95a71ef",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 8,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2024-25638",
+    "CVE-2026-108106",
+    "CVE-2026-136270",
+    "CVE-2026-77422",
+    "CVE-2026-77423",
+    "CVE-2026-93451",
+    "GHSA-crjg-w57m-rqqf",
+    "GHSA-mmwx-rj87-vfgr"
+  ],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T17:09:15.395920614+07:00",
+  "response": "TCP"
+}

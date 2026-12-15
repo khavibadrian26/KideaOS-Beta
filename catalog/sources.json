@@ -1,0 +1,920 @@
+{
+  "redis": {
+    "website": "https://redis.io",
+    "logo": "https://redis.io/apple-icon.png?apple-icon.0oi7qb05iiq_i.png",
+    "sha256": "5bb7f4d969ab288e637d327e6446ac94dbc6ab245ed317355b1edf16e46637d1",
+    "release": "https://hub.docker.com/v2/repositories/library/redis/tags/latest"
+  },
+  "valkey": {
+    "website": "https://valkey.io",
+    "logo": "https://valkey.io/img/favicon/apple-touch-icon.png",
+    "sha256": "f7fab0005544b233176d1bd63bd5bdbe64961043a6f9499f8104c201cba45138",
+    "release": "https://hub.docker.com/v2/repositories/valkey/valkey/tags/latest"
+  },
+  "mongo": {
+    "website": "https://www.mongodb.com",
+    "logo": "https://www.mongodb.com/favicon.ico",
+    "sha256": "1143ff8a5619ad9d016e3d94462f44ae9047ab4ac4c39722d265c88961591a1a",
+    "release": "https://hub.docker.com/v2/repositories/library/mongo/tags/latest"
+  },
+  "mariadb": {
+    "website": "https://mariadb.org",
+    "logo": "https://mariadb.org/wp-content/uploads/2026/11/cropped-mariaDB_icon-32x32.png",
+    "sha256": "322b90f2e83ba6fc6b849435981afba0c7d8c4c7263a4acb4a1a72155fb2749d",
+    "release": "https://hub.docker.com/v2/repositories/library/mariadb/tags/latest"
+  },
+  "mysql": {
+    "website": "https://www.mysql.com",
+    "logo": "https://www.mysql.com/favicon.ico",
+    "sha256": "84724a9e912b4f74bdbf969f0d118a968ee2923a9bf5a56f120c7abd8aac3ec4",
+    "release": "https://hub.docker.com/v2/repositories/library/mysql/tags/latest"
+  },
+  "adminer": {
+    "website": "https://www.adminer.org",
+    "logo": "https://www.adminer.org/apple-touch-icon.png",
+    "sha256": "503bee11cf405272dc71f034cb2b9b1152098d7a17df1edce8493b9b9a00fe5f",
+    "release": "https://github.com/vrana/adminer/releases/tag/v6.3.2"
+  },
+  "phpmyadmin": {
+    "website": "https://www.phpmyadmin.net",
+    "logo": "https://www.phpmyadmin.net/static/favicon.ico",
+    "sha256": "e2905705920b2636309d785c2df3f155d6379b0aa9a44dc7831524505fa2defd",
+    "release": "https://hub.docker.com/v2/repositories/library/phpmyadmin/tags/latest"
+  },
+  "couchdb": {
+    "website": "https://couchdb.apache.org",
+    "logo": "https://couchdb.apache.org/apple-touch-icon.png?v=rM3dEe7aPK",
+    "sha256": "184c60d04e5c8fa2143167ff055b5ba33ac5665302ebf44628b9aa2b3a879cbc",
+    "release": "https://hub.docker.com/v2/repositories/library/couchdb/tags/latest"
+  },
+  "influxdb": {
+    "website": "https://www.influxdata.com",
+    "logo": "https://www.influxdata.com/images/logos/cubo.svg",
+    "sha256": "c20713b1df05b172ca2522ab0a7a162a7da71a7de353fa3a1a9f0648fe86759d",
+    "release": "https://hub.docker.com/v2/repositories/library/influxdb/tags/latest"
+  },
+  "clickhouse": {
+    "website": "https://clickhouse.com",
+    "logo": "https://clickhouse.com/apple-icon.png?apple-icon.18ftzencg_4sl.png",
+    "sha256": "e80d52cd3a4a3c908cb0ae8d67962667badce26e8574f4ab091fa050f6e13e18",
+    "release": "https://hub.docker.com/v2/repositories/clickhouse/clickhouse-server/tags/latest"
+  },
+  "neo4j": {
+    "website": "https://neo4j.com",
+    "logo": "https://neo4j.com/apple-touch-icon.png?v=bOXynyJWa61",
+    "sha256": "8787fe1f04b3ab85055b1e903e8f70dca87bb4ee266ce97813575bb431a84e8d",
+    "release": "https://hub.docker.com/v2/repositories/library/neo4j/tags/latest"
+  },
+  "qdrant": {
+    "website": "https://qdrant.tech",
+    "logo": "https://qdrant.tech/favicon/apple-touch-icon.png",
+    "sha256": "559abf36a51a5aa8a75d381565eee1672984be3ac152f586af7d8d9f15862eeb",
+    "release": "https://hub.docker.com/v2/repositories/qdrant/qdrant/tags/latest"
+  },
+  "meilisearch": {
+    "website": "https://www.meilisearch.com",
+    "logo": "https://www.meilisearch.com/favicon.ico",
+    "sha256": "06a38b3bf7cab768d5229380a192c73c667c3e22f0bf6264a7b86d45957275ac",
+    "release": "https://hub.docker.com/v2/repositories/getmeili/meilisearch/tags/latest"
+  },
+  "typesense": {
+    "website": "https://typesense.org",
+    "logo": "https://typesense.org/favicon.png",
+    "sha256": "def1270692b868ae7bee17c2d9740a919c685de23ca7b9fcc91b9d0f49c1e902",
+    "release": "https://github.com/typesense/typesense/releases/tag/v30.2"
+  },
+  "cassandra": {
+    "website": "https://cassandra.apache.org",
+    "logo": "https://cassandra.apache.org/assets/img/favicon.ico",
+    "sha256": "2ed1ca1cb14db307ddec627597419ddee54effd1d5a2b42c3bb2ae7782faac1c",
+    "release": "https://hub.docker.com/v2/repositories/library/cassandra/tags/latest"
+  },
+  "rabbitmq": {
+    "website": "https://www.rabbitmq.com",
+    "logo": "https://www.rabbitmq.com/img/rabbitmq-logo.svg",
+    "sha256": "5c83f8a9819ca280dd32eef7e79c567a071dddc6a66a120b5d1511f286766749",
+    "release": "https://hub.docker.com/v2/repositories/library/rabbitmq/tags/latest"
+  },
+  "nats": {
+    "website": "https://nats.io",
+    "logo": "https://nats.io/favicon.ico",
+    "sha256": "a27ec7073d678e4558a79db418eae2420f5182d6ee7054d15fd1cb7ca52fff0f",
+    "release": "https://hub.docker.com/v2/repositories/library/nats/tags/latest"
+  },
+  "emqx": {
+    "website": "https://www.emqx.com",
+    "logo": "https://www.emqx.com/favicon/apple-touch-icon.png",
+    "sha256": "741f0c2a9438af85baf5dbd940001f3a3447c27253d74933e2e28143bbb5f75f",
+    "release": "https://hub.docker.com/v2/repositories/emqx/emqx/tags/latest"
+  },
+  "zookeeper": {
+    "website": "https://zookeeper.apache.org",
+    "logo": "https://zookeeper.apache.org/favicon.ico",
+    "sha256": "aff2959dc36181ac9d7ebc510967aa56d185bae2d8315884485378a601326074",
+    "release": "https://hub.docker.com/v2/repositories/library/zookeeper/tags/latest"
+  },
+  "nginx": {
+    "website": "https://nginx.org",
+    "logo": "https://nginx.org/favicon.ico",
+    "sha256": "47aaa89c6703eb0dff563584ba86264bfa52c95129aba509d60c44bd200b8d85",
+    "release": "https://hub.docker.com/v2/repositories/library/nginx/tags/latest"
+  },
+  "httpd": {
+    "website": "https://httpd.apache.org",
+    "logo": "https://httpd.apache.org/favicon.ico",
+    "sha256": "05747fa84e275bd2b1c3249520186f01e1bd77c98bb4e2dbdceebd4d5af81c06",
+    "release": "https://hub.docker.com/v2/repositories/library/httpd/tags/latest"
+  },
+  "caddy": {
+    "website": "https://caddyserver.com",
+    "logo": "https://caddyserver.com/resources/images/favicon.png?v=fef9d0c",
+    "sha256": "3f7020a18d4e117fd301b4f1637d4dd3ae5fd603a1829184ccf6099cb1a940a5",
+    "release": "https://hub.docker.com/v2/repositories/library/caddy/tags/latest"
+  },
+  "traefik": {
+    "website": "https://traefik.io",
+    "logo": "https://traefik.io/favicon.svg",
+    "sha256": "d99f08b7e4616fa19cabe2444989420894d79348fa044aac309af3c9c66e8602",
+    "release": "https://hub.docker.com/v2/repositories/library/traefik/tags/latest"
+  },
+  "jetty": {
+    "website": "https://jetty.org",
+    "logo": "https://jetty.org/_/img/favicon.ico",
+    "sha256": "981bbee0ea0e46529f52f67a286ffd8b74f9d6a364c46650ddba5902eb7b04c6",
+    "release": "https://hub.docker.com/v2/repositories/library/jetty/tags/latest"
+  },
+  "drupal": {
+    "website": "https://www.drupal.org",
+    "logo": "https://new.drupal.org/core/misc/favicon.ico",
+    "sha256": "299a899d58416e84ead0d75af019bd1d6a7c12d931372e16b0d2fee5cfb74f7b",
+    "release": "https://hub.docker.com/v2/repositories/library/drupal/tags/latest"
+  },
+  "mediawiki": {
+    "website": "https://www.mediawiki.org",
+    "logo": "https://www.mediawiki.org/static/apple-touch/mediawiki.png",
+    "sha256": "98828b3d620cd6dd223721cabab6cd8905fddea1f170323ff750625c4de90c58",
+    "release": "https://hub.docker.com/v2/repositories/library/mediawiki/tags/latest"
+  },
+  "redmine": {
+    "website": "https://www.redmine.org",
+    "logo": "https://www.redmine.org/assets/favicon-0e291875.ico",
+    "sha256": "5210ac65f141394a8540d408a9b56ed64c21c6b212cb28144c874f5715be9ed1",
+    "release": "https://hub.docker.com/v2/repositories/library/redmine/tags/latest"
+  },
+  "grafana": {
+    "website": "https://grafana.com",
+    "logo": "https://grafana.com/favicon.ico?67f0da79a12facce",
+    "sha256": "3dd0693a7c72b1560f19c56617870bbf789a72aa5be608fd6a48c910238699ec",
+    "release": "https://hub.docker.com/v2/repositories/grafana/grafana/tags/latest"
+  },
+  "prometheus": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/prometheus/tags/latest"
+  },
+  "alertmanager": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/alertmanager/tags/latest"
+  },
+  "pushgateway": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://github.com/prometheus/pushgateway/releases/tag/v1.11.4"
+  },
+  "blackbox-exporter": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/blackbox-exporter/tags/latest"
+  },
+  "node-exporter": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/node-exporter/tags/latest"
+  },
+  "victoriametrics": {
+    "website": "https://victoriametrics.com",
+    "logo": "https://victoriametrics.com/icons/safari-pinned-tab.svg",
+    "sha256": "bd425310771d1a9c129ece65c5433e8fb6eaaf138b901447d56af9b16b95aadf",
+    "release": "https://hub.docker.com/v2/repositories/victoriametrics/victoria-metrics/tags/latest"
+  },
+  "loki": {
+    "website": "https://grafana.com",
+    "logo": "https://raw.githubusercontent.com/grafana/loki/main/docs/sources/logo.png",
+    "sha256": "25b32c48e36280b96f8b7ca4878e58404fb5ba5077ae19e78ba7e8fd498911ac",
+    "release": "https://github.com/grafana/loki/releases/tag/v3.7.11"
+  },
+  "jaeger": {
+    "website": "https://www.jaegertracing.io",
+    "logo": "https://www.jaegertracing.io/favicons/apple-touch-icon-180x180.png",
+    "sha256": "4e3e2f213c04ffe32d9b3fc94492e74caf42e5dc81f142172ddd9d7d9a4b6dab",
+    "release": "https://hub.docker.com/v2/repositories/jaegertracing/jaeger/tags/latest"
+  },
+  "zipkin": {
+    "website": "https://zipkin.io",
+    "logo": "https://zipkin.io/public/favicon.ico",
+    "sha256": "c7e3d451fa437c6e6dd410d2dd1a32a5d1de107617f44bf11eb3d0af06b37962",
+    "release": "https://hub.docker.com/v2/repositories/openzipkin/zipkin/tags/latest"
+  },
+  "beszel": {
+    "website": "https://beszel.dev",
+    "logo": "https://beszel.dev/icon.svg",
+    "sha256": "a090f702f29ac4dd84567af1c119cc6833f8ad960594493f7565f6458906b4d3",
+    "release": "https://hub.docker.com/v2/repositories/henrygd/beszel/tags/latest"
+  },
+  "changedetection": {
+    "website": "https://changedetection.io",
+    "logo": "https://changedetection.io/themes/cdio/assets/images/favicons/apple-touch-icon.png",
+    "sha256": "876945e18ea93a142498188fb34617eecde53c7337f1e4901b4dbba4fd50a8b3",
+    "release": "https://hub.docker.com/v2/repositories/dgtlmoon/changedetection.io/tags/latest"
+  },
+  "statping": {
+    "website": "https://statping-ng.github.io",
+    "logo": "https://statping-ng.github.io/assets/favicon/apple-icon-57x57.png",
+    "sha256": "864b26b24af9fd06999657852bd6b954d752fa731d385877a30f6a0e4209cacc",
+    "release": "https://github.com/statping-ng/statping-ng/releases/tag/v0.93.0"
+  },
+  "jenkins": {
+    "website": "https://www.jenkins.io",
+    "logo": "https://www.jenkins.io/apple-touch-icon.png",
+    "sha256": "ad6d06e37e0e2f6baebe39f74a972d760d9f587c71167572682765f12ba611ba",
+    "release": "https://hub.docker.com/v2/repositories/jenkins/jenkins/tags/latest"
+  },
+  "verdaccio": {
+    "website": "https://verdaccio.org",
+    "logo": "https://www.verdaccio.org/img/logo/uk/verdaccio-tiny-uk-no-bg.svg",
+    "sha256": "5509b710d699a67a466cca53703a137d1aff012565252ed82589b883c3d28146",
+    "release": "https://hub.docker.com/v2/repositories/verdaccio/verdaccio/tags/latest"
+  },
+  "mailpit": {
+    "website": "https://mailpit.axllent.org",
+    "logo": "https://mailpit.axllent.org/favicons/apple-touch-icon.png",
+    "sha256": "2898d29ca502e4dd33964fcf57042902a44a52bffc7b46911162b6871cf3627a",
+    "release": "https://hub.docker.com/v2/repositories/axllent/mailpit/tags/latest"
+  },
+  "maildev": {
+    "website": "https://maildev.github.io/maildev",
+    "logo": "https://maildev.github.io/maildev/icon.svg",
+    "sha256": "d909fa5cf99c11bbe571dd5d1006e28ea2fdb1403b1efb0b79bfdaecfd231480",
+    "release": "https://hub.docker.com/v2/repositories/maildev/maildev/tags/latest"
+  },
+  "wiremock": {
+    "website": "https://wiremock.org",
+    "logo": "https://www.wiremock.io/apple-touch-icon.png",
+    "sha256": "4699b9b2733edba3cb2ef48b6a81e5360c9d2579fa357e3a90fad689d64db829",
+    "release": "https://hub.docker.com/v2/repositories/wiremock/wiremock/tags/latest"
+  },
+  "mockserver": {
+    "website": "https://www.mock-server.com",
+    "logo": "https://www.mock-server.com/apple-touch-icon.png",
+    "sha256": "c00b90f6b42d09a1267e0eb80b2439bc083174287a6dc6a11bee273a3205abf0",
+    "release": "https://hub.docker.com/v2/repositories/mockserver/mockserver/tags/latest"
+  },
+  "plantuml": {
+    "website": "https://plantuml.com",
+    "logo": "https://plantuml.com/favicon.ico",
+    "sha256": "1fff8d499e530c3e072d5875cb5a3b9764b089ba05189f40e2975b79dcd4e997",
+    "release": "https://hub.docker.com/v2/repositories/plantuml/plantuml-server/tags/latest"
+  },
+  "drawio": {
+    "website": "https://www.drawio.com",
+    "logo": "https://www.drawio.com/favicon.ico",
+    "sha256": "fc1a7463c22404ef8ca6ecf3220ac1b148affb33a23f7c7b5c1252cbe169c957",
+    "release": "https://hub.docker.com/v2/repositories/jgraph/drawio/tags/latest"
+  },
+  "it-tools": {
+    "website": "https://it-tools.tech",
+    "logo": "https://it-tools.tech/apple-touch-icon.png",
+    "sha256": "c204c733a5cef598270c4e62b0d5ba744ef6fadbd9326b532eb88e669e2a8dea",
+    "release": "https://github.com/CorentinTh/it-tools/releases/tag/v2024.10.22-7ca5933"
+  },
+  "stirling-pdf": {
+    "website": "https://www.stirlingpdf.com",
+    "logo": "https://www.stirling.com/_ploy_static/favicon-874a82dd54d88d64c82788cd5748e1d189b33cb071e8aa4719f50c03a7d38a63.png",
+    "sha256": "874a82dd54d88d64c82788cd5748e1d189b33cb071e8aa4719f50c03a7d38a63",
+    "release": "https://hub.docker.com/v2/repositories/stirlingtools/stirling-pdf/tags/latest"
+  },
+  "gotenberg": {
+    "website": "https://gotenberg.dev",
+    "logo": "https://gotenberg.dev/img/apple-touch-icon.png",
+    "sha256": "b780d372c0c618e8249f598a760c2b4c53bbc3cea6b7dd4a6c8ea9ca88e3b10b",
+    "release": "https://hub.docker.com/v2/repositories/gotenberg/gotenberg/tags/latest"
+  },
+  "pdf-ding": {
+    "website": "https://pdfding.com",
+    "logo": "https://pdfding.com/assets/images/favicon.svg",
+    "sha256": "368502a2c32433ca67bd903d6a5ab401601f21e0da1cf278a93b2de1b5ac47e1",
+    "release": "https://hub.docker.com/v2/repositories/mrmn/pdfding/tags/latest"
+  },
+  "etherpad": {
+    "website": "https://etherpad.org",
+    "logo": "https://etherpad.org/favicon.ico",
+    "sha256": "74a738f8b3cd527ada84e861b4f1f4a8c87900567bf67a5c17f24fb9482b1a5c",
+    "release": "https://hub.docker.com/v2/repositories/etherpad/etherpad/tags/latest"
+  },
+  "memos": {
+    "website": "https://www.usememos.com",
+    "logo": "https://usememos.com/brand/apple-touch-icon.png?v=celadon",
+    "sha256": "5b9edeada1377033a541a71aa9fff54776f02783fa408c74793cd32b7a16fde8",
+    "release": "https://github.com/usememos/memos/releases/tag/26.11.3"
+  },
+  "linkding": {
+    "website": "https://linkding.link",
+    "logo": "https://linkding.link/favicon.svg",
+    "sha256": "2c5a71a01a98ba824065d921ac53f1d16c2cf0184889101ef2e4040ab2d9a477",
+    "release": "https://hub.docker.com/v2/repositories/sissbruecker/linkding/tags/latest"
+  },
+  "shiori": {
+    "website": "https://go-shiori.github.io/shiori",
+    "logo": "https://go-shiori.github.io/shiori/assets/images/favicon.png",
+    "sha256": "023854c43fc4b25b795ee4951c8019e3de0593ffeb6f918b5d1f2a9b47a57cfe",
+    "release": "https://github.com/go-shiori/shiori/releases/tag/v1.8.0"
+  },
+  "vikunja": {
+    "website": "https://vikunja.io",
+    "logo": "https://vikunja.io/favicon.svg",
+    "sha256": "897f8af1b5d50c7ff0c7d8ae77e026d33fdd33929c598d28cd9a3367a18523c8",
+    "release": "https://hub.docker.com/v2/repositories/vikunja/vikunja/tags/latest"
+  },
+  "actual": {
+    "website": "https://actualbudget.org",
+    "logo": "https://actualbudget.org/img/favicon.ico",
+    "sha256": "5542a98e1db53bbc75279ee0b0555584be7ffd34e0f199d5215ce17d1dc36e33",
+    "release": "https://github.com/actualbudget/actual/releases/tag/v26.12.0"
+  },
+  "freshrss": {
+    "website": "https://freshrss.org",
+    "logo": "https://freshrss.org/favicon.ico",
+    "sha256": "fef4e5480e2767dd7bda8c69ae37a938ebf5f04a6b8d3806fcef1d67e70f64a1",
+    "release": "https://hub.docker.com/v2/repositories/freshrss/freshrss/tags/latest"
+  },
+  "navidrome": {
+    "website": "https://www.navidrome.org",
+    "logo": "https://www.navidrome.org/favicons/apple-icon-57x57.png",
+    "sha256": "36459c13cf067df23f7a73ad44f2954668229f55451e16916ecaa7f60517bbb5",
+    "release": "https://hub.docker.com/v2/repositories/deluan/navidrome/tags/latest"
+  },
+  "audiobookshelf": {
+    "website": "https://www.audiobookshelf.org",
+    "logo": "https://audiobookshelf.org/img/favicon.ico",
+    "sha256": "9b9fefaac67efc160014bb8939f5e40ee219023c0b17cc416d2add2ec2dc15b6",
+    "release": "https://github.com/advplyr/audiobookshelf/releases/tag/v2.39.0"
+  },
+  "kavita": {
+    "website": "https://www.kavitareader.com",
+    "logo": "https://www.kavitareader.com/assets/icons/favicon.ico",
+    "sha256": "21cda7e06e6c20ae580dbe128be67e6f570204e7151def0c49fa9f59bdd9994a",
+    "release": "https://hub.docker.com/v2/repositories/jvmilazz0/kavita/tags/latest"
+  },
+  "komga": {
+    "website": "https://komga.org",
+    "logo": "https://komga.org/img/favicon.ico",
+    "sha256": "ce943a72bc20ec7bf77ac7b2155c9cb4e208bcf56c60b286c778aadb8aed7a62",
+    "release": "https://hub.docker.com/v2/repositories/gotson/komga/tags/latest"
+  },
+  "jellyseerr": {
+    "website": "https://seerr.dev",
+    "logo": "https://seerr.dev/favicon.ico",
+    "sha256": "9bf8727baffe87447429eff8bdafaef8f401d8a56254963b8294a1d8176f9f45",
+    "release": "https://github.com/seerr-team/seerr/releases/tag/v3.5.2"
+  },
+  "filebrowser": {
+    "website": "https://filebrowser.org",
+    "logo": "https://raw.githubusercontent.com/filebrowser/filebrowser/master/docs/static/favicon.png",
+    "sha256": "bbab161791e04681ee68a69dd7a7cba0837d9073f2c285d21273bfcedb42132b",
+    "release": "https://hub.docker.com/v2/repositories/filebrowser/filebrowser/tags/latest"
+  },
+  "syncthing": {
+    "website": "https://syncthing.net",
+    "logo": "https://syncthing.net/img/favicons/apple-touch-icon-57x57.png",
+    "sha256": "4754994e701dd2f6781b5c1d9f7a862cf37f16e3726f3056ee30b7c0cbb61bca",
+    "release": "https://hub.docker.com/v2/repositories/syncthing/syncthing/tags/latest"
+  },
+  "sftpgo": {
+    "website": "https://sftpgo.com",
+    "logo": "https://sftpgo.com/assets/img/apple-touch-icon.png",
+    "sha256": "97e42c9dd98191e78085cb3315df12bbde3d75c3a767ca93c13f9448501693f2",
+    "release": "https://hub.docker.com/v2/repositories/drakkan/sftpgo/tags/latest"
+  },
+  "rustfs": {
+    "website": "https://rustfs.com",
+    "logo": "https://rustfs.com/apple-touch-icon.png",
+    "sha256": "f1c2131874d1fa317afd4a16cc87eb8633d8c20fab93ae75469236f6a6f46bec",
+    "release": "https://hub.docker.com/v2/repositories/rustfs/rustfs/tags/latest"
+  },
+  "seaweedfs": {
+    "website": "https://seaweedfs.com",
+    "logo": "https://seaweedfs.com/apple-touch-icon.png",
+    "sha256": "93b56173241a1d279f10ed9b2ec105bef8f32db3920bdf38b87de33317910bef",
+    "release": "https://hub.docker.com/v2/repositories/chrislusf/seaweedfs/tags/latest"
+  },
+  "adguard": {
+    "website": "https://adguard.com",
+    "logo": "https://st2.adguardcdn.com/favicons/adguard/favicon.ico",
+    "sha256": "0219934236bb50743bb11dbfc3cdbbcd8efe1425a748eca058bf52b43ff8dff5",
+    "release": "https://hub.docker.com/v2/repositories/adguard/adguardhome/tags/latest"
+  },
+  "technitium": {
+    "website": "https://technitium.com",
+    "logo": "https://technitium.com/favicon.ico",
+    "sha256": "084ee09909b6bdbf2ec3511946d64c6fbb14ec6e5b3caf8f67c7551f7e1e5fc0",
+    "release": "https://hub.docker.com/v2/repositories/technitium/dns-server/tags/latest"
+  },
+  "ntfy": {
+    "website": "https://ntfy.sh",
+    "logo": "https://ntfy.sh/_site/images/favicon.ico",
+    "sha256": "f4d25f77f0e2703c7c9db2fb28febc617d2f0449ffa65d1e067f6f6a40ce6f8f",
+    "release": "https://hub.docker.com/v2/repositories/binwiederhier/ntfy/tags/latest"
+  },
+  "gotify": {
+    "website": "https://gotify.net",
+    "logo": "https://gotify.net/img/favicon.png",
+    "sha256": "7955377ab037d475864c79bf6c12f52970ad0a203be09728f09fde87e055afc5",
+    "release": "https://hub.docker.com/v2/repositories/gotify/server/tags/latest"
+  },
+  "apprise": {
+    "website": "https://appriseit.com",
+    "logo": "https://appriseit.com/apple-touch-icon.png",
+    "sha256": "01fb840a323f5c6eeaa88749b01af4e7f09d63ac4671c30875ee302262f2ca50",
+    "release": "https://hub.docker.com/v2/repositories/caronc/apprise/tags/latest"
+  },
+  "homepage": {
+    "website": "https://gethomepage.dev",
+    "logo": "https://gethomepage.dev/assets/favicon.ico",
+    "sha256": "c649cc75abba462f1849d671c68619a5109ff6ca9756b7ed84e9c5d2196c19cc",
+    "release": "https://github.com/gethomepage/homepage/releases/tag/v2.10.0"
+  },
+  "homarr": {
+    "website": "https://homarr.dev",
+    "logo": "https://homarr.dev/img/favicon.png",
+    "sha256": "edfcd8a2c5e5af587351130a66d4b064eb6e8f59638c0c706ac0c71926132f01",
+    "release": "https://github.com/homarr-labs/homarr/releases/tag/v2.16.0"
+  },
+  "dashy": {
+    "website": "https://dashy.to",
+    "logo": "https://dashy.to/img/dashy.png",
+    "sha256": "5c2fb353b4435e3ff8cd9e7b21d0fd6d909b5c28325fa371f6f9ffeea4a413b2",
+    "release": "https://github.com/Lissy93/dashy/releases/tag/4.10.0"
+  },
+  "homer": {
+    "website": "https://homer-demo.netlify.app",
+    "logo": "https://homer-demo.netlify.app/favicon.ico",
+    "sha256": "fe59cf8ac9690f0fb7e83812d794831aeb46f21967a2831d853db7cfccbd6b38",
+    "release": "https://hub.docker.com/v2/repositories/b4bz/homer/tags/latest"
+  },
+  "homeassistant": {
+    "website": "https://www.home-assistant.io",
+    "logo": "https://www.home-assistant.io/images/favicon.svg",
+    "sha256": "47fe7a74b836716b8a577543d29efadf227a2a0c9bb02075b5881d151b950811",
+    "release": "https://github.com/home-assistant/core/releases/tag/2026.12.2"
+  },
+  "nodered": {
+    "website": "https://nodered.org",
+    "logo": "https://nodered.org/favicon.ico",
+    "sha256": "303e35293994c1b46ed40f528ddc1ebfeb6a119a4689986d15a3dc529e5ecbff",
+    "release": "https://hub.docker.com/v2/repositories/nodered/node-red/tags/latest"
+  },
+  "esphome": {
+    "website": "https://esphome.io",
+    "logo": "https://esphome.io/apple-touch-icon.png",
+    "sha256": "ef6e8f0f973f4532e806dc3891688bb64ca2616a8c94a1f7a65dfd5f42c8843e",
+    "release": "https://github.com/esphome/esphome/releases/tag/2026.11.3"
+  },
+  "openhab": {
+    "website": "https://www.openhab.org",
+    "logo": "https://www.openhab.org/apple-icon.png",
+    "sha256": "d525cd47ef5f44891b3a7fe13e3437e5670372bf981fe207a78d7342a1071474",
+    "release": "https://hub.docker.com/v2/repositories/openhab/openhab/tags/latest"
+  },
+  "zigbee2mqtt": {
+    "website": "https://www.zigbee2mqtt.io",
+    "logo": "https://www.zigbee2mqtt.io/apple-touch-icon.png",
+    "sha256": "2af1c25e814cd02921402c4a35226026eab07bea6f429bf1f80a8039ad14b137",
+    "release": "https://github.com/Koenkk/zigbee2mqtt/releases/tag/2.14.4"
+  },
+  "homebox": {
+    "website": "https://homebox.software",
+    "logo": "https://homebox.software/favicon.svg",
+    "sha256": "504e7780c5b1f3de6b93df4fe697c62e1f0866c0864fff691bf2a97902f1dd18",
+    "release": "https://github.com/sysadminsmedia/homebox/releases/tag/v0.27.1"
+  },
+  "mealie": {
+    "website": "https://mealie.io",
+    "logo": "https://mealie.io/assets/img/favicon.png",
+    "sha256": "c5f4fb5f19b82a02f234da5090157251d0489e939e36b9f5869be6d69f4651c0",
+    "release": "https://github.com/mealie-recipes/mealie/releases/tag/v3.33.0"
+  },
+  "trilium": {
+    "website": "https://triliumnotes.org",
+    "logo": "https://triliumnotes.org/assets/favicon-BI5VJBD3.ico",
+    "sha256": "a814c3e56d136dcfcf2ec69840128b1034790aaa540dbb9389425e6ae2663bd6",
+    "release": "https://hub.docker.com/v2/repositories/triliumnext/trilium/tags/latest"
+  },
+  "silverbullet": {
+    "website": "https://silverbullet.md",
+    "logo": "https://silverbullet.md/apple-touch-icon.png",
+    "sha256": "6f1b9fb2ed4aa6f391d258c01e680d9da5cfa02f1954a9b325009e969289af74",
+    "release": "https://github.com/silverbulletmd/silverbullet/releases/tag/3.0.1"
+  },
+  "flatnotes": {
+    "website": "https://flatnotes.io",
+    "logo": "https://raw.githubusercontent.com/Dullage/flatnotes/develop/client/assets/favicon-32x32.png",
+    "sha256": "f6484dd606018a1565f628af82c996affdc8e431470abb9b4480c4d30a7c46a3",
+    "release": "https://hub.docker.com/v2/repositories/dullage/flatnotes/tags/latest"
+  },
+  "nocodb": {
+    "website": "https://nocodb.com",
+    "logo": "https://nocodb.com/favicon.ico",
+    "sha256": "ca1055d058ba6b971cba084303a96b91361bb62b8cbdd455c7c15f54257e8d7b",
+    "release": "https://hub.docker.com/v2/repositories/nocodb/nocodb/tags/latest"
+  },
+  "metabase": {
+    "website": "https://www.metabase.com",
+    "logo": "https://www.metabase.com/images/favicon.svg",
+    "sha256": "fa4581966b83b06cc38fa8651dc09fdaf6353c983036bbbf3bb3dbe84e0d5f8e",
+    "release": "https://hub.docker.com/v2/repositories/metabase/metabase/tags/latest"
+  },
+  "whoami": {
+    "website": "https://traefik.io",
+    "logo": "https://traefik.io/favicon.svg",
+    "sha256": "d99f08b7e4616fa19cabe2444989420894d79348fa044aac309af3c9c66e8602",
+    "release": "https://hub.docker.com/v2/repositories/traefik/whoami/tags/latest"
+  },
+  "pocket-id": {
+    "website": "https://pocket-id.org",
+    "logo": "https://pocket-id.org/apple-touch-icon.png",
+    "sha256": "b52f87eb212a4b38f44a3cbc3c2edea06ebf23188e3fa26b6877c4e4836bfeaf",
+    "release": "https://github.com/pocket-id/pocket-id/releases/tag/v3.1.0"
+  },
+  "pairdrop": {
+    "website": "https://pairdrop.net",
+    "logo": "https://pairdrop.net/images/apple-touch-icon.png",
+    "sha256": "5991d0861fb8af3db6b3f94109c10e3c68fddcc03fda7d72056133ee6df324c1",
+    "release": "https://github.com/schlagmichdoch/PairDrop/releases/tag/v1.11.3"
+  },
+  "microbin": {
+    "website": "https://microbin.eu",
+    "logo": "https://microbin.eu/img/favicon.ico",
+    "sha256": "dbc5f557d3e7cd6e9d248175e8c0070489d3e1d044bfacf43962cc084531308e",
+    "release": "https://hub.docker.com/v2/repositories/danielszabo99/microbin/tags/latest"
+  },
+  "wakapi": {
+    "website": "https://wakapi.dev",
+    "logo": "https://wakapi.dev/assets/images/icon.svg",
+    "sha256": "82f2c08052ca0c9ad847b7476e34e9f46bbf9472fb71670d0d83d881170b1b39",
+    "release": "https://github.com/muety/wakapi/releases/tag/2.19.1"
+  },
+  "linkstack": {
+    "website": "https://linkstack.org",
+    "logo": "https://linkstack.org/wp-content/uploads/2023/04/linkstack-1.svg",
+    "sha256": "e37c6b2451adc4ef9864cc45a0bfa614c8667aba490509874b180afce20bc718",
+    "release": "https://github.com/LinkStackOrg/LinkStack/releases/tag/v4.8.8"
+  },
+  "itdog": {
+    "website": "https://omnitools.app",
+    "logo": "https://omnitools.app/apple-touch-icon.png",
+    "sha256": "ed0744ba6e955e96e09ed2da2bb028af8eb0de2242fb510f0ecff4aab36b2c0d",
+    "release": "https://github.com/iib0011/omni-tools/releases/tag/v0.7.0"
+  },
+  "bentopdf": {
+    "website": "https://www.bentopdf.com",
+    "logo": "https://www.bentopdf.com/images/apple-touch-icon.png",
+    "sha256": "18b98424aaa291411d73332c060fde3d79feab44d1481dda19c4cd6b2155892d",
+    "release": "https://hub.docker.com/v2/repositories/bentopdf/bentopdf/tags/latest"
+  },
+  "cyberchef": {
+    "website": "https://gchq.github.io/CyberChef",
+    "logo": "https://gchq.github.io/CyberChef/assets/aecc661b69309290f600.ico",
+    "sha256": "9eeb302edeb3bfeaf0164a9865c2659ba2c0403530fec2b411c1dce2c80350bd",
+    "release": "https://github.com/gchq/CyberChef/releases/tag/v11.7.0"
+  },
+  "shlink": {
+    "website": "https://shlink.io",
+    "logo": "https://getshlink.org/favicon.svg",
+    "sha256": "c4cb6b0251a30859c2b0067242297c4abc0c33420088ab10efd0ce809f45236f",
+    "release": "https://hub.docker.com/v2/repositories/shlinkio/shlink/tags/latest"
+  },
+  "shlink-web": {
+    "website": "https://app.shlink.io",
+    "logo": "https://app.shlink.io/favicon.svg",
+    "sha256": "c4cb6b0251a30859c2b0067242297c4abc0c33420088ab10efd0ce809f45236f",
+    "release": "https://hub.docker.com/v2/repositories/shlinkio/shlink-web-client/tags/latest"
+  },
+  "pgadmin": {
+    "website": "https://www.pgadmin.org",
+    "logo": "https://www.pgadmin.org/static/COMPILED/assets/img/favicon.ico",
+    "sha256": "6afa287fc6721817d9931bd8d7a796646ea535596f8bb038ff048666e19cfd17",
+    "release": "https://hub.docker.com/v2/repositories/dpage/pgadmin4/tags/latest"
+  },
+  "cloudbeaver": {
+    "website": "https://dbeaver.com",
+    "logo": "https://raw.githubusercontent.com/dbeaver/cloudbeaver/devel/webapp/packages/core-app/public/favicon.png",
+    "sha256": "54dc951d05a81340088b29a7b16031437195b31e2a85e05bf0ba98fa306ae571",
+    "release": "https://hub.docker.com/v2/repositories/dbeaver/cloudbeaver/tags/latest"
+  },
+  "redisinsight": {
+    "website": "https://redis.io",
+    "logo": "https://redis.io/apple-icon.png?apple-icon.0oi7qb05iiq_i.png",
+    "sha256": "5bb7f4d969ab288e637d327e6446ac94dbc6ab245ed317355b1edf16e46637d1",
+    "release": "https://hub.docker.com/v2/repositories/redis/redisinsight/tags/latest"
+  },
+  "otel": {
+    "website": "https://opentelemetry.io",
+    "logo": "https://opentelemetry.io/apple-touch-icon.png",
+    "sha256": "18a4f9eca89905ccf806ae4ad2dac62334e316dfd101e70c606b217e82d30f13",
+    "release": "https://hub.docker.com/v2/repositories/otel/opentelemetry-collector/tags/latest"
+  },
+  "statsd": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/statsd-exporter/tags/latest"
+  },
+  "snmp": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/snmp-exporter/tags/latest"
+  },
+  "vlogs": {
+    "website": "https://victoriametrics.com",
+    "logo": "https://victoriametrics.com/icons/safari-pinned-tab.svg",
+    "sha256": "bd425310771d1a9c129ece65c5433e8fb6eaaf138b901447d56af9b16b95aadf",
+    "release": "https://hub.docker.com/v2/repositories/victoriametrics/victoria-logs/tags/latest"
+  },
+  "vtraces": {
+    "website": "https://victoriametrics.com",
+    "logo": "https://victoriametrics.com/icons/safari-pinned-tab.svg",
+    "sha256": "bd425310771d1a9c129ece65c5433e8fb6eaaf138b901447d56af9b16b95aadf",
+    "release": "https://hub.docker.com/v2/repositories/victoriametrics/victoria-traces/tags/latest"
+  },
+  "synesthesia": {
+    "website": "https://gokapi.readthedocs.io",
+    "logo": "https://raw.githubusercontent.com/Forceu/Gokapi/master/internal/webserver/web/static/defaultFavicon.png",
+    "sha256": "4dceb8a3b7bbaf11e90321b9289821fb398a30c649a96ff6a4e9e17cd2dae401",
+    "release": "https://github.com/Forceu/Gokapi/releases/tag/v2.2.4"
+  },
+  "dumbpad": {
+    "website": "https://dumbware.io",
+    "logo": "https://raw.githubusercontent.com/DumbWareio/DumbPad/main/public/Assets/dumbpad.png",
+    "sha256": "9f4aab175d6606b06817b38c8b81ef8ee668d36f2551d9334dfac8bf9f652699",
+    "release": "https://hub.docker.com/v2/repositories/dumbwareio/dumbpad/tags/latest"
+  },
+  "dumbassets": {
+    "website": "https://dumbware.io",
+    "logo": "https://raw.githubusercontent.com/DumbWareio/DumbAssets/main/public/assets/dumbassets.png",
+    "sha256": "07e69c7e60219e1a85b13f024f13c48e5d22641d1a85d837493aafd9390810ba",
+    "release": "https://hub.docker.com/v2/repositories/dumbwareio/dumbassets/tags/latest"
+  },
+  "karakeep": {
+    "website": "https://karakeep.app",
+    "logo": "https://karakeep.com/icons/apple-icon.png",
+    "sha256": "ac9e175481e074f5e79c9964644e3f808141ced942ad3362d714beca8f799ec5",
+    "release": "https://github.com/karakeep-app/karakeep/releases/tag/v0.36.0"
+  },
+  "kitchenowl": {
+    "website": "https://kitchenowl.org",
+    "logo": "https://kitchenowl.org/favicon.png",
+    "sha256": "38ebc7789b4f00edfc13f3cd6288e38ec1ddaa107b91962e762aef7719462c81",
+    "release": "https://hub.docker.com/v2/repositories/tombursch/kitchenowl/tags/latest"
+  },
+  "roundcube": {
+    "website": "https://roundcube.net",
+    "logo": "https://roundcube.net/favicon.ico",
+    "sha256": "7b30e499996ec4631848d3509d803d9311f5d71999212f2f4c1ca7af8f24eb69",
+    "release": "https://hub.docker.com/v2/repositories/roundcube/roundcubemail/tags/latest"
+  },
+  "freshping": {
+    "website": "https://kener.ing",
+    "logo": "https://kener.ing/logo96.png",
+    "sha256": "95da5c3f95b14093c197e2465ebf106d10e80d6cca5f4811267ad7853d015990",
+    "release": "https://hub.docker.com/v2/repositories/rajnandan1/kener/tags/latest"
+  },
+  "uptime-kuma": {
+    "website": "https://uptimekuma.org",
+    "logo": "https://raw.githubusercontent.com/louislam/uptime-kuma/2.5.13/public/icon-192x192.png",
+    "sha256": "f5e68df2d3262938d3d390c21f650d7e150b736328e937fd6b941bc4a5750395",
+    "release": "https://github.com/louislam/uptime-kuma/releases/tag/2.5.13"
+  },
+  "nextcloud": {
+    "website": "https://nextcloud.com",
+    "logo": "https://nextcloud.com/c/uploads/2022/03/favicon.png",
+    "sha256": "12d5c96b94ed276654dfa77383788a7666d11104ad20687a84a76c92377239d0",
+    "release": "https://hub.docker.com/v2/repositories/library/nextcloud/tags/latest"
+  },
+  "jellyfin": {
+    "website": "https://jellyfin.org",
+    "logo": "https://jellyfin.org/images/favicon.ico",
+    "sha256": "2d01a6171b7ef8ffb8d1f6f9c24a9b9dc8c0186c6fbd653760ff7a34b626f8e8",
+    "release": "https://hub.docker.com/v2/repositories/jellyfin/jellyfin/tags/latest"
+  },
+  "nginx-proxy": {
+    "website": "https://nginxproxymanager.com",
+    "logo": "https://nginxproxymanager.com/icon.png",
+    "sha256": "e401ceb9e16729341b108ed2f09276ee780a2438886d6d0565f133de4bcd9c91",
+    "release": "https://hub.docker.com/v2/repositories/jc21/nginx-proxy-manager/tags/latest"
+  },
+  "postgres": {
+    "website": "https://www.postgresql.org",
+    "logo": "https://www.postgresql.org/favicon.ico",
+    "sha256": "0c420c72da07c29fe5aa71d25c99d32905a3a03ed5b0286e35b440aba7a848c5",
+    "release": "https://hub.docker.com/v2/repositories/library/postgres/tags/latest"
+  },
+  "ollama": {
+    "website": "https://ollama.com",
+    "logo": "https://ollama.com/public/apple-touch-icon.png",
+    "sha256": "8a5d4f0444d756d1d64c6615eb163ecd71fba180bd07c4199e88461c921778d1",
+    "release": "https://hub.docker.com/v2/repositories/ollama/ollama/tags/latest"
+  },
+  "vaultwarden": {
+    "website": "https://vaultwarden.discourse.group",
+    "logo": "https://raw.githubusercontent.com/dani-garcia/vaultwarden/1.37.5/src/static/images/vaultwarden-icon.png",
+    "sha256": "2659ad1eb524f5f6667614dc522c31fe5c5fbe11c7952e74362c48c183be8e71",
+    "release": "https://hub.docker.com/v2/repositories/vaultwarden/server/tags/latest"
+  },
+  "n8n": {
+    "website": "https://n8n.io",
+    "logo": "https://n8n.io/favicon.ico",
+    "sha256": "7a4f420377cb45eede306dc18d2ff525fea1a8d0d10e9179a2c8d873815846d2",
+    "release": "https://hub.docker.com/v2/repositories/n8nio/n8n/tags/latest"
+  },
+  "gitea": {
+    "website": "https://about.gitea.com",
+    "logo": "https://about.gitea.com/gitea.svg",
+    "sha256": "46c0b753087e6d687d2ca2d5267d9a635e5d22858e5a99d7673920199c7226f3",
+    "release": "https://hub.docker.com/v2/repositories/gitea/gitea/tags/latest"
+  },
+  "wg-easy": {
+    "website": "https://wg-easy.github.io/wg-easy",
+    "logo": "https://raw.githubusercontent.com/wg-easy/wg-easy/v15.5.0/src/public/apple-touch-icon.png",
+    "sha256": "f7658d117536fea227db3b1bb8889c5c2842d5a0d18e6163e75d968ed84b739c",
+    "release": "https://github.com/wg-easy/wg-easy/releases/tag/v15.5.0"
+  },
+  "gramps": {
+    "website": "https://www.grampsweb.org",
+    "logo": "https://www.grampsweb.org/favicon.ico",
+    "sha256": "442bf371dd7f9992c70fd26585daaa257f24ed7606b1614afe514b524fffb8b9",
+    "release": "https://github.com/gramps-project/gramps-web/releases/tag/v26.12.0"
+  },
+  "forgejo-alt": {
+    "website": "https://gogs.io",
+    "logo": "https://gogs.io/mintlify-assets/_mintlify/favicons/unknwon/QW55vOu9whFz9uXZ/_generated/favicon/apple-touch-icon.png",
+    "sha256": "cf5d9da5cfa4a1807974a5cece1179466e46a8dcf81e7c46fca2d2424b893585",
+    "release": "https://hub.docker.com/v2/repositories/gogs/gogs/tags/latest"
+  },
+  "echo-server": {
+    "website": "https://ealenn.github.io/Echo-Server",
+    "logo": "https://ealenn.github.io/Echo-Server/favicon.ico",
+    "sha256": "c5406f1497caa27a52d05cfe2e280b4ea42618ba343043e15443c48fd19de300",
+    "release": "https://github.com/Ealenn/Echo-Server/releases/tag/0.9.2"
+  },
+  "swagger": {
+    "website": "https://swagger.io",
+    "logo": "https://swagger.io/swagger_fav.png",
+    "sha256": "974139464776b35885c2091c39f4971d6fa998a04b26f604113935e4427ab4d9",
+    "release": "https://hub.docker.com/v2/repositories/swaggerapi/swagger-ui/tags/latest"
+  },
+  "swagger-editor": {
+    "website": "https://swagger.io",
+    "logo": "https://swagger.io/swagger_fav.png",
+    "sha256": "974139464776b35885c2091c39f4971d6fa998a04b26f604113935e4427ab4d9",
+    "release": "https://hub.docker.com/v2/repositories/swaggerapi/swagger-editor/tags/latest"
+  },
+  "redoc": {
+    "website": "https://redocly.com",
+    "logo": "https://redocly.com/content-assets/favicon-ee3a8093b78e05cb.ico",
+    "sha256": "5465de6f2fccf1152f5965257241d831a8917043c85baf743706ae2e57736946",
+    "release": "https://hub.docker.com/v2/repositories/redocly/redoc/tags/latest"
+  },
+  "code-server": {
+    "website": "https://coder.com",
+    "logo": "https://coder.com/favicon.svg",
+    "sha256": "3bb44055474a404f39d962d730e0c21796168b63b6741bd68409bfd5baef5fdf",
+    "release": "https://hub.docker.com/v2/repositories/codercom/code-server/tags/latest"
+  },
+  "influx-chronograf": {
+    "website": "https://www.influxdata.com",
+    "logo": "https://www.influxdata.com/images/logos/cubo.svg",
+    "sha256": "c20713b1df05b172ca2522ab0a7a162a7da71a7de353fa3a1a9f0648fe86759d",
+    "release": "https://hub.docker.com/v2/repositories/library/chronograf/tags/latest"
+  },
+  "kapacitor": {
+    "website": "https://www.influxdata.com",
+    "logo": "https://www.influxdata.com/images/logos/cubo.svg",
+    "sha256": "c20713b1df05b172ca2522ab0a7a162a7da71a7de353fa3a1a9f0648fe86759d",
+    "release": "https://hub.docker.com/v2/repositories/library/kapacitor/tags/latest"
+  },
+  "graphite-exporter": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/graphite-exporter/tags/latest"
+  },
+  "consul-exporter": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/consul-exporter/tags/latest"
+  },
+  "postgres-exporter": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prometheuscommunity/postgres-exporter/tags/latest"
+  },
+  "nginx-exporter": {
+    "website": "https://nginx.org",
+    "logo": "https://nginx.org/favicon.ico",
+    "sha256": "47aaa89c6703eb0dff563584ba86264bfa52c95129aba509d60c44bd200b8d85",
+    "release": "https://hub.docker.com/v2/repositories/nginx/nginx-prometheus-exporter/tags/latest"
+  },
+  "json-exporter": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prometheuscommunity/json-exporter/tags/latest"
+  },
+  "memcached-exporter": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/memcached-exporter/tags/latest"
+  },
+  "influx-exporter": {
+    "website": "https://prometheus.io",
+    "logo": "https://prometheus.io/icon.svg?7aa022e51797bcef",
+    "sha256": "dc02224d9e9ded04bbf105770b558880e8b55c04a5209f822be4cd3d103976bc",
+    "release": "https://hub.docker.com/v2/repositories/prom/influxdb-exporter/tags/latest"
+  },
+  "cadence": {
+    "website": "https://temporal.io",
+    "logo": "https://temporal.io/apple-touch-icon.png",
+    "sha256": "ff5de513673bf5cae99e336b18d6910abe24ddf1b04b43bbdbf87f845d09a05a",
+    "release": "https://hub.docker.com/v2/repositories/temporalio/ui/tags/latest"
+  },
+  "grafana-pyroscope": {
+    "website": "https://grafana.com",
+    "logo": "https://grafana.com/favicon.ico?67f0da79a12facce",
+    "sha256": "3dd0693a7c72b1560f19c56617870bbf789a72aa5be608fd6a48c910238699ec",
+    "release": "https://hub.docker.com/v2/repositories/grafana/pyroscope/tags/latest"
+  },
+  "inbucket": {
+    "website": "https://inbucket.org",
+    "logo": "https://inbucket.org/images/favicon.png",
+    "sha256": "02f77f775ad61f2104198d616c585980be69d9bfb5ae7d7747be6714682cd16a",
+    "release": "https://hub.docker.com/v2/repositories/inbucket/inbucket/tags/latest"
+  },
+  "mailcatcher": {
+    "website": "https://mailcatcher.me",
+    "logo": "https://mailcatcher.me/favicon.png",
+    "sha256": "15059e46ad8a836522b54a2d641cbae9691dceba75eed47fca86c2bee41bfb10",
+    "release": "https://hub.docker.com/v2/repositories/sj26/mailcatcher/tags/latest"
+  },
+  "element": {
+    "website": "https://element.io",
+    "logo": "https://element.io/assets-32bb636196f91ed59d7a49190e26b42c/5ef25c0d30ee3108da4c25e9/5f0e1754953989c7b1ecff5d_favicon.png",
+    "sha256": "b61caed51956fc08d59fc8ad5c2979aaaaeb8f51710d6b19df1c33cdac946c75",
+    "release": "https://hub.docker.com/v2/repositories/vectorim/element-web/tags/latest"
+  },
+  "speedtest-alt": {
+    "website": "https://myspeed.dev",
+    "logo": "https://myspeed.dev/assets/img/favicon.ico",
+    "sha256": "241eeaff90806988ee6b6deccce3e1e365182bdec4d6bc9e32092f344f8f4dd5",
+    "release": "https://hub.docker.com/v2/repositories/germannewsmaker/myspeed/tags/latest"
+  },
+  "music": {
+    "website": "https://www.music-assistant.io",
+    "logo": "https://www.music-assistant.io/favicon.svg",
+    "sha256": "d381e5967114d421581144ec395f633c0ef3db6b0b24fea23bf554f800929f2e",
+    "release": "https://github.com/music-assistant/server/releases/tag/2.10.16"
+  },
+  "metube": {
+    "website": "https://metube.dev",
+    "logo": "https://metube.dev/favicon.png",
+    "sha256": "363e45f5de098a385366f789ecf9a0a50704efc97554a60f1c10dab2b8050b98",
+    "release": "https://hub.docker.com/v2/repositories/alexta69/metube/tags/latest"
+  },
+  "wallos": {
+    "website": "https://wallosapp.com",
+    "logo": "https://wallosapp.com/images/icon/favicon.ico",
+    "sha256": "4f4cefb8ca7b2785b0e823bbe40c1853a850824ab2e9e3e175a6da4398f2669b",
+    "release": "https://hub.docker.com/v2/repositories/bellamy/wallos/tags/latest"
+  },
+  "octoprint": {
+    "website": "https://octoprint.org",
+    "logo": "https://octoprint.org/apple-touch-icon.png",
+    "sha256": "e860727a9a354e108b6d362b668add34633c63628aeb869a8545114ce1401e90",
+    "release": "https://hub.docker.com/v2/repositories/octoprint/octoprint/tags/latest"
+  },
+  "stirling-sign": {
+    "website": "https://www.docuseal.com",
+    "logo": "https://www.docuseal.com/apple-icon-180x180.png",
+    "sha256": "9b9507aaefcbe06b58c464724d418940c610df480e75b4cc1a58d1939d5d2142",
+    "release": "https://hub.docker.com/v2/repositories/docuseal/docuseal/tags/latest"
+  }
+}

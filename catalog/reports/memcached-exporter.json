@@ -1,0 +1,18 @@
+{
+  "image": "prom/memcached-exporter:v0.18.0@sha256:1458b31d4cae1a6618e85c8d31ecc49c4ebdcee3c8530be8d80d93e8792c4a58",
+  "manifest": "9193dc484b6b8adb92376602b62bea3df61104f1ca708768757ba97d9d838162",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-78661"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T17:00:30.447706616+07:00",
+  "response": "200"
+}

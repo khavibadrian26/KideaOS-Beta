@@ -1,0 +1,15 @@
+{
+  "image": "valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
+  "manifest": "55c3cc4be2a699c603b98e7c82b60c41e0511e13a28e3f4ad0b37653bfb6b110",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 13,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:49:09.043420163+07:00",
+  "response": "TCP"
+}

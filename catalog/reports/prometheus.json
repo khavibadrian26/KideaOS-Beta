@@ -1,0 +1,16 @@
+{
+  "image": "prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+  "manifest": "236e9e4da654a72f393d3c4bfc92a74dba381e418ee7ef2fdfd6d8cc7be0e04e",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "advisories": [],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T17:10:01.183842179+07:00",
+  "response": "302"
+}

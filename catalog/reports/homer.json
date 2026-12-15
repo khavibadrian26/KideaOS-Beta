@@ -1,0 +1,20 @@
+{
+  "image": "b4bz/homer:v26.12.1@sha256:4cdfb406693a57bcd5d21b7bd68f0d97e6b0b4b75720346228466aacb0c6181d",
+  "manifest": "029498075d8f07598ea80d7b2e97415c138032de4c2d9b1099c27c7b7598b912",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 3,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-124709",
+    "CVE-2026-140044"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T01:36:52.452473266+07:00",
+  "response": "200"
+}

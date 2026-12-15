@@ -1,0 +1,18 @@
+{
+  "image": "getmeili/meilisearch:v1.60.1@sha256:886ac790377daf1aa13a837c59591bd763c3d4917c22e098fa86d684dfdba9e3",
+  "manifest": "33e7e088a43f1595b89a2174bbe4922da2663a149b7f0b289c92001281dda3ea",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-140044"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T17:06:12.41174681+07:00",
+  "response": "200"
+}

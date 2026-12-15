@@ -1,0 +1,407 @@
+export type ThemeMode = 'dark' | 'light';
+
+export type NavPage =
+  | 'dashboard'
+  | 'setup'
+  | 'my-files'
+  | 'sharing'
+  | 'help'
+  | 'activity'
+  | 'servers'
+  | 'storage'
+  | 'network'
+  | 'containers'
+  | 'applications'
+  | 'backups'
+  | 'monitoring'
+  | 'logs'
+  | 'diagnostics'
+  | 'users'
+  | 'terminal'
+  | 'settings';
+
+export interface DiskInfo {
+  device: string;
+  mountPoint: string;
+  filesystem: string;
+  totalBytes: number;
+  usedBytes: number;
+  freeBytes: number;
+  usedPercent: number;
+  health: string;
+  temperature?: number;
+}
+
+export interface NetInterface {
+  name: string;
+  ipv4: string;
+  mac: string;
+  status: string;
+  rxBytes: number;
+  txBytes: number;
+}
+
+export interface HistoryPoint {
+  time: string;
+  cpuPercent: number;
+  memPercent: number;
+  netRxKBps: number;
+  netTxKBps: number;
+}
+
+export interface LogEntry {
+  id: string;
+  timestamp: string;
+  level: string;
+  source: string;
+  message: string;
+}
+
+export interface SystemMetrics {
+  hostname: string;
+  os: string;
+  arch: string;
+  kernelVersion: string;
+  cpuModel: string;
+  cpuCores: number;
+  cpuPercent: number;
+  cpuTempC?: number;
+  memTotalBytes: number;
+  memUsedBytes: number;
+  memFreeBytes: number;
+  memPercent: number;
+  uptimeSeconds: number;
+  disks: DiskInfo[];
+  netRxKBps: number;
+  netTxKBps: number;
+  netSupported: boolean;
+  netInterfaces?: NetInterface[];
+  dockerAvailable: boolean;
+  healthScore: number;
+  healthStatus: string;
+  version: string;
+  product: string;
+  timestamp: string;
+  history: HistoryPoint[];
+}
+
+export interface FileItem {
+  name: string;
+  path: string;
+  isDir: boolean;
+  sizeBytes: number;
+  modifiedAt: string;
+  extension: string;
+  permissions: string;
+}
+
+export interface ShareConfig {
+  id: string;
+  name: string;
+  path: string;
+  protocol: string;
+  access: string;
+  enabled: boolean;
+  mountWin: string;
+  mountMac: string;
+  mountLinux: string;
+  description: string;
+}
+
+export interface StoragePool {
+  id: string;
+  name: string;
+  raidLevel: string;
+  filesystem: string;
+  status: string;
+  diskCount: number;
+  mountPath: string;
+}
+
+export interface StorageVolume {
+  deviceId: string;
+  mountPoint: string;
+  device: string;
+  filesystem: string;
+  totalBytes: number;
+  freeBytes: number;
+  reserveBytes: number;
+  uploadBytes: number;
+  readOnly: boolean;
+}
+
+export interface BlockDeviceInfo {
+  name: string;
+  type: string;
+  size: number;
+  'maj:min'?: string;
+  fstype?: string;
+  mountpoints?: string[];
+  children?: BlockDeviceInfo[];
+}
+
+export interface PhysicalDrive extends BlockDeviceInfo {
+  model: string;
+  tran: string;
+  rota: boolean;
+}
+
+export interface StorageOverview {
+  nasVolume?: StorageVolume | null;
+  physicalDrives?: PhysicalDrive[] | null;
+  disks: DiskInfo[];
+  pools: StoragePool[];
+  shares: ShareConfig[];
+  rootDir: string;
+}
+
+export interface PortSpec {
+  hostPort: number;
+  containerPort: string;
+  protocol: string;
+  description?: string;
+  raw?: string;
+}
+
+export interface VolumeSpec {
+  hostPath: string;
+  containerPath: string;
+  mode: string;
+  description?: string;
+  raw?: string;
+}
+
+export interface EnvVarSpec {
+  key: string;
+  defaultValue: string;
+  description?: string;
+}
+
+export interface StoreStatus {
+  id: string;
+  name: string;
+  configured: boolean;
+  repoUrl?: string;
+  branch?: string;
+  mode: 'remote' | 'bundled';
+  appCount: number;
+  categories: string[];
+  hostArch: string;
+  appDataDir: string;
+  etag?: string;
+  lastSyncedAt?: string;
+  lastError?: string;
+  cacheHit: boolean;
+}
+
+export interface PortConflict {
+  port: number;
+  protocol: string;
+  conflictWith: string;
+  suggestedPort: number;
+}
+
+export interface PortOverride {
+  containerPort: string;
+  hostPort: number;
+  protocol?: string;
+}
+
+export interface VolumeOverride {
+  containerPath: string;
+  hostPath: string;
+  mode?: string;
+}
+
+export interface PreflightResult {
+  appId: string;
+  hostArch: string;
+  archCompatible: boolean;
+  dockerAvailable: boolean;
+  appDataPath: string;
+  ports: PortSpec[];
+  conflicts: PortConflict[];
+  volumes: VolumeSpec[];
+  defaultEnv: Record<string, string>;
+  envVars?: EnvVarSpec[];
+}
+
+export interface InstallRequest {
+  id: string;
+  composeYaml?: string;
+  autoResolvePorts: boolean;
+  portOverrides?: PortOverride[];
+  volumeOverrides?: VolumeOverride[];
+  env?: Record<string, string>;
+}
+
+export interface CustomAppRequest {
+  id?: string;
+  name: string;
+  category?: string;
+  tagline?: string;
+  description?: string;
+  indexPath?: string;
+  scheme?: string;
+  image?: string;
+  restartPolicy?: string;
+  networkMode?: string;
+  ports?: PortSpec[];
+  volumes?: VolumeSpec[];
+  env?: Record<string, string>;
+  composeYaml?: string;
+  autoResolvePorts: boolean;
+}
+
+export interface AppItem {
+  review?: { scannedAt: string; high: number; critical: number; targets: number };
+  id: string;
+  name: string;
+  category: string;
+  tagline: string;
+  description: string;
+  beginnerTip: string;
+  icon: string;
+  accent: string;
+  image: string;
+  port: number;
+  ramEstimateMB: number;
+  installed: boolean;
+  status: 'available' | 'running' | 'stopped' | 'error' | 'unavailable' | 'unknown';
+  composeYaml: string;
+  recentLogs: string[];
+  updatedAt: string;
+  storeId?: string;
+  trustTier?: 'official' | 'custom';
+  custom?: boolean;
+  composeModified?: boolean;
+  featured?: boolean;
+  developer?: string;
+  author?: string;
+  iconUrl?: string;
+  thumbnailUrl?: string;
+  screenshots?: string[];
+  scheme?: string;
+  indexPath?: string;
+  architectures?: string[];
+  archCompatible?: boolean;
+  tipsBeforeInstall?: string;
+  appDataPath?: string;
+  portMappings?: PortSpec[];
+  volumeMappings?: VolumeSpec[];
+  envVars?: EnvVarSpec[];
+}
+
+export interface AppsResponse {
+  dockerAvailable: boolean;
+  hostArch?: string;
+  appDataDir?: string;
+  store?: StoreStatus;
+  apps: AppItem[];
+}
+
+export interface AppJobEvent {
+  jobId: string;
+  appId: string;
+  action: string;
+  phase: string;
+  percent: number;
+  message: string;
+  line?: string;
+  status: 'running' | 'done' | 'error';
+  resolvedPort?: number;
+  error?: string;
+  app?: AppItem;
+  timestamp: string;
+}
+
+export interface AppJobSnapshot {
+  jobId: string;
+  appId: string;
+  action: string;
+  status: 'running' | 'done' | 'error';
+  phase: string;
+  percent: number;
+  resolvedPort?: number;
+  error?: string;
+  startedAt: string;
+  finishedAt?: string;
+}
+
+export interface ServerNode {
+  id: string;
+  name: string;
+  clientOrg: string;
+  role: string;
+  ipAddress: string;
+  os: string;
+  status: 'online' | 'warning' | 'offline' | 'pending';
+  cpuPercent?: number | null;
+  memPercent?: number | null;
+  diskPercent?: number | null;
+  containers?: number | null;
+  latencyMs?: number | null;
+  isLocal: boolean;
+  agentConnected?: boolean;
+  lastSeen: string;
+  region: string;
+}
+
+export interface AIConfig {
+  provider: 'auto' | 'gemini' | 'openai' | 'ollama';
+  apiKey: string;
+  hasApiKey: boolean;
+  model: string;
+  ollamaUrl: string;
+  openaiUrl: string;
+}
+
+export interface AIFinding {
+  id: string;
+  severity: 'info' | 'warning' | 'critical';
+  category: string;
+  title: string;
+  beginnerExplanation: string;
+  technicalRootCause: string;
+  recommendedFix: string;
+  actionId?: string;
+  actionLabel?: string;
+}
+
+export interface DiagnosisReport {
+  generatedAt: string;
+  engineUsed: string;
+  healthScore: number;
+  summary: string;
+  findings: AIFinding[];
+}
+
+export interface ChatResponse {
+  reply: string;
+  engineUsed: string;
+  timestamp: string;
+}
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'admin' | 'viewer';
+  createdAt: string;
+  hasPassword: boolean;
+}
+
+export interface AuthStatus {
+  setupRequired?: boolean;
+  authEnabled: boolean;
+  authenticated: boolean;
+  currentUser?: UserAccount;
+}
+
+export interface ServerSettings {
+  serverName: string;
+  theme: ThemeMode;
+  sidebarCollapsed: boolean;
+  compactTables: boolean;
+  showOperationalHints: boolean;
+}

@@ -1,0 +1,35 @@
+{
+  "image": "inbucket/inbucket:3.2.0@sha256:48063d73be66889d95c43a6ee18ed5db08e3ad01196d8f7aa1e7f1e6e4625d93",
+  "manifest": "ec422c014e26f2725c0b122d104f4b8e5bfc783087ad01037fe53d2b1d2f7a4d",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 18,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-107891",
+    "CVE-2026-111943",
+    "CVE-2026-124709",
+    "CVE-2026-140044",
+    "CVE-2026-33818",
+    "CVE-2026-39821",
+    "CVE-2026-39822",
+    "CVE-2026-56853",
+    "CVE-2026-56858",
+    "CVE-2026-56859",
+    "CVE-2026-56860",
+    "CVE-2026-56862",
+    "CVE-2026-78661",
+    "CVE-2026-78667",
+    "CVE-2026-78669",
+    "CVE-2026-85091",
+    "CVE-2026-97031"
+  ],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T17:02:21.997005339+07:00",
+  "response": "200"
+}

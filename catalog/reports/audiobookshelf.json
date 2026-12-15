@@ -1,0 +1,20 @@
+{
+  "image": "ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
+  "manifest": "88876ddd672ae991d78655af3ade3927f4225f1b65e5d91a42b66a7cc8adab8e",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 72,
+    "CRITICAL": 4
+  },
+  "fixableCritical": [
+    "CVE-2025-7783",
+    "CVE-2026-59873",
+    "CVE-2026-69240",
+    "CVE-2026-90711"
+  ],
+  "targets": 2,
+  "scannedAt": "2026-12-15T01:02:59.960232993+07:00",
+  "response": "200"
+}

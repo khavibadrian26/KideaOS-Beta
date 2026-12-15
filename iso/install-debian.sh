@@ -1,0 +1,25 @@
+#!/bin/sh
+# Local installer for a freshly installed Debian amd64 host, without repartitioning.
+set -eu
+cd "$(dirname "$0")"
+test "$(id -u)" = 0 || { echo "Run with sudo" >&2; exit 1; }
+test -f /etc/debian_version
+test "$(dpkg --print-architecture)" = amd64
+test -d /run/systemd/system
+test -s web/index.html
+test -s kidead
+if [ -e /var/lib/kidea ] || [ -e /usr/local/bin/kidead ] || [ -e /etc/systemd/system/kidead.service ] || getent passwd kidea-svc >/dev/null; then
+  echo "Existing KIDEA installation or service user detected. Aborting." >&2
+  exit 1
+fi
+useradd --system --user-group --home-dir /var/lib/kidea --shell /usr/sbin/nologin kidea-svc
+install -d -o kidea-svc -g kidea-svc -m 0700 /var/lib/kidea /var/lib/kidea/nas-storage
+install -D -m 0755 kidead /usr/local/bin/kidead
+install -d /opt/kidea/web
+cp -R web/. /opt/kidea/web/
+chmod -R a+rX /opt/kidea/web
+install -m 0644 kidead.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now kidead.service
+echo "Use Ctrl+C to close the QR screen. KIDEA will keep running."
+exec runuser -u kidea-svc -- /usr/local/bin/kidead --console --data-dir /var/lib/kidea

@@ -1,0 +1,16 @@
+{
+  "image": "ghcr.io/muety/wakapi:2.19.1@sha256:4f2a2d0a3cc299e73a9ec2298f43e2beb7a3ff99892c04983d505a98cb6ae7df",
+  "manifest": "d46337b0c48e9ffc1756e14a97240581bcd791b1a449ae4f6e23b399099a973c",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "advisories": [],
+  "fixableCritical": [],
+  "targets": 3,
+  "scannedAt": "2026-12-15T16:49:46.16708542+07:00",
+  "response": "200"
+}

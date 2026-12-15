@@ -1,0 +1,16 @@
+{
+  "image": "vikunja/vikunja:2.8.0@sha256:35d937baf3b5d5803bed6b9e11d007448b7b536df9e4346dc35551e1072636c3",
+  "manifest": "31c0e2f7693d24899af6c94f24ffedf48e6acf94c940a57547adc26a34a04841",
+  "ready": false,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "advisories": [],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T16:48:15.081920197+07:00",
+  "error": "Not ready: restarting 4"
+}

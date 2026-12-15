@@ -1,0 +1,15 @@
+{
+  "image": "axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721",
+  "manifest": "d7f4c466a4b94aa52f27627ee029016863278261e31e6bd687375568ef44cfbe",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T00:55:11.714774478+07:00",
+  "response": "200"
+}

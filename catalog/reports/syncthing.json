@@ -1,0 +1,15 @@
+{
+  "image": "syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078",
+  "manifest": "0d3b0437f2d0b5525e5c74bb49b6da2b1572bda8ce771afe21b1074562a57fcf",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T01:03:17.314411858+07:00",
+  "response": "200"
+}

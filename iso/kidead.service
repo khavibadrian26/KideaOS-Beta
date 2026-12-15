@@ -1,0 +1,25 @@
+[Unit]
+Description=KIDEA OS Control
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=kidea-svc
+Group=kidea-svc
+StateDirectory=kidea
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ExecStart=/usr/local/bin/kidead --https --port 8088 --data-dir /var/lib/kidea --web-dir /opt/kidea/web
+Restart=on-failure
+RestartSec=3
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+{
+  "image": "prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e",
+  "manifest": "6370d0a21f34f2b32346094d643b2459e90c0b0e79e171c825991021cf67b2ae",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:50:42.321956401+07:00",
+  "response": "200"
+}

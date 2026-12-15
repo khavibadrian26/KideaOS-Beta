@@ -1,0 +1,27 @@
+{
+  "image": "swaggerapi/swagger-editor:v5.11.3@sha256:0d161e29fe89302cdb02cec39e509913538fd1f71d446031bf8361b749dfaad0",
+  "manifest": "10e2bd3f475b143e319d90a4b02a7c3b41c5ebdad2ff7526b7861caf58df56a3",
+  "ready": false,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 10,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-11979",
+    "CVE-2026-124709",
+    "CVE-2026-140044",
+    "CVE-2026-86138",
+    "CVE-2026-86139",
+    "CVE-2026-86140",
+    "CVE-2026-86142",
+    "CVE-2026-86143",
+    "CVE-2026-86144"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T16:56:31.76502094+07:00",
+  "error": "Not ready: running 0"
+}

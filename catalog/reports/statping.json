@@ -1,0 +1,22 @@
+{
+  "image": "ghcr.io/statping-ng/statping-ng:0.93.0@sha256:236d8490077decd23213eae50f50ae22db6b6758e8e491e6ab560ac9185c3d75",
+  "manifest": "0b7f3f5043a82b01fc994c1954abf3e5c6a9ec7e558baf7a9b30e283b166755d",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 92,
+    "CRITICAL": 6
+  },
+  "fixableCritical": [
+    "CVE-2023-24538",
+    "CVE-2023-24540",
+    "CVE-2024-24790",
+    "CVE-2025-68121",
+    "CVE-2026-31789",
+    "CVE-2026-33186"
+  ],
+  "targets": 2,
+  "scannedAt": "2026-12-15T00:55:03.544532429+07:00",
+  "response": "303"
+}

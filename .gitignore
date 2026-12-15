@@ -1,0 +1,47 @@
+# Runtime data, credentials, keys, and local state (NEVER commit)
+kidea-data/
+kidea-preview-data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+.env
+.env.*
+activation-code
+ai_config.json
+users.json
+fleet.json
+
+# Dependencies & build outputs
+web/node_modules/
+web/dist/
+dist-linux/kidead
+dist-linux/kidead.candidate
+dist-linux/web/
+kidead/kidead.exe
+kidead/kidead
+
+# ISO build artifacts, large images, VM disks, and bundled external tools
+iso/tools/
+iso/*.iso
+iso/*.iso.sha256
+iso/*.tar.gz
+iso/*.tar.gz.sha256
+iso/dev/*.tar.gz
+iso/dev/*.tar.gz.sha256
+iso/kidead-*
+iso/*.qcow2
+iso/*.log
+iso/remaster-*/
+
+# Python & OS caches
+**/__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

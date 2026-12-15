@@ -1,0 +1,18 @@
+{
+  "image": "rabbitmq:4.4.1@sha256:101603b0ffd8ab0ccd537394aeb96521c5f35bc1ac794114658c430cbcde3fc1",
+  "manifest": "6d9d9322980e34a9f11ab5c9f3e93c33024aa0f266640953b699c7b7e58d1d0c",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-136270"
+  ],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T17:08:46.970115504+07:00",
+  "response": "TCP"
+}

@@ -1,0 +1,18 @@
+{
+  "image": "corentinth/it-tools:2024.10.22-7ca5933@sha256:8b8128748339583ca951af03dfe02a9a4d7363f61a216226fc28030731a5a61f",
+  "manifest": "d1dd1efcdf912c9f7e8bb93dc86651538ce396fe97666c3a1e0f4d0c4e6a7bf4",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 27,
+    "CRITICAL": 2
+  },
+  "fixableCritical": [
+    "CVE-2024-56171",
+    "CVE-2026-31789"
+  ],
+  "targets": 1,
+  "scannedAt": "2026-12-15T00:55:20.215010018+07:00",
+  "response": "200"
+}

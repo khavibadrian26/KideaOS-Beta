@@ -1,0 +1,24 @@
+[Unit]
+Description=KIDEA LAN address and activation on physical console
+After=kidead.service
+Wants=kidead.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=kidea-svc
+Group=kidea-svc
+ExecStart=/usr/local/bin/kidead --console --data-dir /var/lib/kidea --port 8088
+StandardOutput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVTDisallocate=yes
+StandardError=journal
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

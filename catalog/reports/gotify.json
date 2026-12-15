@@ -1,0 +1,16 @@
+{
+  "image": "gotify/server:3.2.0@sha256:0d136716127ca81f2ffd451b9aaf98c3e9e335e50c0c16d5a49180b5a40468eb",
+  "manifest": "20bdb20947b0bb8f6940d5b76b2714ea1de3049709dc8cb6e97bd603cd7d6bf7",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "advisories": [],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T01:35:03.257442871+07:00",
+  "response": "200"
+}

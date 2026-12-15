@@ -1,0 +1,33 @@
+{
+  "image": "prom/graphite-exporter:v0.17.0@sha256:c1a266f63a84fd11048ab6ad1552a4c497b14522d02823925247698e41eeac2b",
+  "manifest": "325db658cd1398a7f3200958e502b92bdfd8287b764f8da4358391b7b64a34ae",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 16,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-111943",
+    "CVE-2026-33818",
+    "CVE-2026-39821",
+    "CVE-2026-46600",
+    "CVE-2026-56851",
+    "CVE-2026-56852",
+    "CVE-2026-56853",
+    "CVE-2026-56854",
+    "CVE-2026-56858",
+    "CVE-2026-56859",
+    "CVE-2026-56860",
+    "CVE-2026-56862",
+    "CVE-2026-78661",
+    "CVE-2026-78667",
+    "CVE-2026-78669",
+    "CVE-2026-97031"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T16:58:07.868237703+07:00",
+  "response": "200"
+}

@@ -1,0 +1,303 @@
+# id|display name|image (library = Docker Official Image)|official repository|official site|port|category|summary|data mount|environment
+redis|Redis|library/redis|redis/redis|redis.io|6379|Database|Penyimpanan struktur data dalam memori untuk cache dan antrean.|/data
+valkey|Valkey|valkey/valkey|valkey-io/valkey|valkey.io|6379|Database|Server data dalam memori dengan protokol RESP.|/data
+memcached|Memcached|library/memcached|memcached/memcached|memcached.org|11211|Database|Cache objek dalam memori untuk aplikasi web.
+mongo|MongoDB|library/mongo|mongodb/mongo|www.mongodb.com|27017|Database|Basis data dokumen untuk aplikasi berbasis JSON.|/data/db
+mariadb|MariaDB|library/mariadb|MariaDB/server|mariadb.org|3306|Database|Server SQL untuk aplikasi dan situs web.|/var/lib/mysql|MARIADB_ROOT_PASSWORD=SECRET
+mysql|MySQL|library/mysql|mysql/mysql-server|www.mysql.com|3306|Database|Basis data relasional untuk layanan web.|/var/lib/mysql|MYSQL_ROOT_PASSWORD=SECRET
+adminer|Adminer|library/adminer|vrana/adminer|www.adminer.org|8080|Database|Kelola tabel dan kueri beberapa jenis database lewat browser.
+phpmyadmin|phpMyAdmin|library/phpmyadmin|phpmyadmin/phpmyadmin|www.phpmyadmin.net|80|Database|Antarmuka administrasi MySQL dan MariaDB.|-|PMA_ARBITRARY=1
+couchdb|Apache CouchDB|library/couchdb|apache/couchdb|couchdb.apache.org|5984|Database|Database dokumen dengan replikasi melalui HTTP.|/opt/couchdb/data|COUCHDB_USER=admin,COUCHDB_PASSWORD=SECRET
+influxdb|InfluxDB|library/influxdb|influxdata/influxdb|www.influxdata.com|8086|Database|Penyimpanan metrik dan data deret waktu.|/var/lib/influxdb2
+clickhouse|ClickHouse|clickhouse/clickhouse-server|ClickHouse/ClickHouse|clickhouse.com|8123|Database|Analisis data kolumnar dengan SQL.|/var/lib/clickhouse|CLICKHOUSE_PASSWORD=SECRET
+neo4j|Neo4j|library/neo4j|neo4j/neo4j|neo4j.com|7474|Database|Jelajahi relasi antardata dalam graf.|/data|NEO4J_AUTH=neo4j/SECRET
+qdrant|Qdrant|qdrant/qdrant|qdrant/qdrant|qdrant.tech|6333|AI|Pencarian kemiripan menggunakan basis data vektor.|/qdrant/storage
+meilisearch|Meilisearch|getmeili/meilisearch|meilisearch/meilisearch|www.meilisearch.com|7700|Database|Pencarian teks dengan toleransi salah ketik.|/meili_data|MEILI_MASTER_KEY=SECRET
+typesense|Typesense|typesense/typesense|typesense/typesense|typesense.org|8108|Database|Mesin pencarian dengan filter dan pengurutan hasil.|/data|TYPESENSE_API_KEY=SECRET,TYPESENSE_DATA_DIR=/data
+dragonfly|Dragonfly|docker.dragonflydb.io/dragonflydb/dragonfly|dragonflydb/dragonfly|www.dragonflydb.io|6379|Database|Penyimpanan data dalam memori kompatibel Redis.|/data
+arangodb|ArangoDB|library/arangodb|arangodb/arangodb|arangodb.com|8529|Database|Kelola dokumen dan graf dalam satu database.|/var/lib/arangodb3|ARANGO_ROOT_PASSWORD=SECRET
+cassandra|Apache Cassandra|library/cassandra|apache/cassandra|cassandra.apache.org|9042|Database|Database terdistribusi untuk data berskala besar.|/var/lib/cassandra|MAX_HEAP_SIZE=512M,HEAP_NEWSIZE=100M
+rabbitmq|RabbitMQ|library/rabbitmq|rabbitmq/rabbitmq-server|www.rabbitmq.com|5672|Developer|Antrean pesan AMQP untuk komunikasi antarlayanan.|/var/lib/rabbitmq|RABBITMQ_DEFAULT_USER=admin,RABBITMQ_DEFAULT_PASS=SECRET
+nats|NATS|library/nats|nats-io/nats-server|nats.io|4222|Developer|Pertukaran pesan publish dan subscribe.
+mosquitto|Eclipse Mosquitto|library/eclipse-mosquitto|eclipse-mosquitto/mosquitto|mosquitto.org|1883|IoT|Broker MQTT untuk sensor dan perangkat rumah.
+emqx|EMQX|emqx/emqx|emqx/emqx|www.emqx.com|18083|IoT|Dashboard pengelolaan broker MQTT.|/opt/emqx/data|EMQX_DASHBOARD__DEFAULT_PASSWORD=SECRET
+zookeeper|Apache ZooKeeper|library/zookeeper|apache/zookeeper|zookeeper.apache.org|2181|Developer|Koordinasi konfigurasi aplikasi terdistribusi.|/data
+registry|Distribution Registry|library/registry|distribution/distribution|distribution.github.io|5000|Developer|Registri lokal untuk menyimpan image OCI.|/var/lib/registry
+nginx|NGINX|library/nginx|nginx/nginx|nginx.org|80|Web|Server HTTP untuk situs statis dan proxy.
+httpd|Apache HTTP Server|library/httpd|apache/httpd|httpd.apache.org|80|Web|Sajikan situs melalui Apache HTTP Server.
+caddy|Caddy|library/caddy|caddyserver/caddy|caddyserver.com|80|Web|Server web dan reverse proxy berbasis Caddyfile.|/data
+haproxy|HAProxy|library/haproxy|haproxy/haproxy|www.haproxy.org|80|Web|Penyeimbang beban TCP dan HTTP.
+traefik|Traefik|library/traefik|traefik/traefik|traefik.io|80|Web|Router HTTP untuk layanan internal.
+varnish|Varnish Cache|library/varnish|varnishcache/varnish-cache|varnish-cache.org|80|Web|Cache HTTP untuk situs dan aplikasi web.
+tomcat|Apache Tomcat|library/tomcat|apache/tomcat|tomcat.apache.org|8080|Web|Server aplikasi Java Servlet.
+jetty|Eclipse Jetty|library/jetty|jetty/jetty.project|jetty.org|8080|Web|Server HTTP dan aplikasi Java.
+lighttpd|Lighttpd|library/lighttpd|lighttpd/lighttpd1.4|www.lighttpd.net|80|Web|Server web ringan untuk perangkat kecil.
+wordpress|WordPress|library/wordpress|WordPress/WordPress|wordpress.org|80|CMS|Publikasikan situs dan blog dengan database MySQL eksternal.|/var/www/html
+drupal|Drupal|library/drupal|drupal/drupal|www.drupal.org|80|CMS|Bangun situs dengan konten terstruktur dan modul.|/var/www/html/sites
+joomla|Joomla|library/joomla|joomla/joomla-cms|www.joomla.org|80|CMS|Kelola situs dan artikel dengan database eksternal.|/var/www/html
+ghost|Ghost|library/ghost|TryGhost/Ghost|ghost.org|2368|CMS|Tulis dan publikasikan artikel untuk anggota.|/var/lib/ghost/content|NODE_ENV=development
+mediawiki|MediaWiki|library/mediawiki|wikimedia/mediawiki|www.mediawiki.org|80|CMS|Wiki kolaboratif untuk dokumentasi internal.|/var/www/html/images
+matomo|Matomo|library/matomo|matomo-org/matomo|matomo.org|80|Monitoring|Statistik pengunjung situs dengan database eksternal.|/var/www/html
+redmine|Redmine|library/redmine|redmine/redmine|www.redmine.org|3000|Produktivitas|Pelacakan proyek, tiket, dan jadwal tim.|/usr/src/redmine/files
+php|PHP FPM|library/php|php/php-src|www.php.net|9000|Developer|Proses permintaan PHP melalui FastCGI.
+grafana|Grafana|grafana/grafana|grafana/grafana|grafana.com|3000|Monitoring|Dashboard visual untuk metrik dan log.|/var/lib/grafana|GF_SECURITY_ADMIN_PASSWORD=SECRET
+prometheus|Prometheus|prom/prometheus|prometheus/prometheus|prometheus.io|9090|Monitoring|Kumpulkan metrik dan jalankan kueri PromQL.|/prometheus
+alertmanager|Alertmanager|prom/alertmanager|prometheus/alertmanager|prometheus.io|9093|Monitoring|Kelompokkan dan teruskan peringatan Prometheus.|/alertmanager
+pushgateway|Pushgateway|prom/pushgateway|prometheus/pushgateway|prometheus.io|9091|Monitoring|Terima metrik dari tugas berdurasi pendek.
+blackbox-exporter|Blackbox Exporter|prom/blackbox-exporter|prometheus/blackbox_exporter|prometheus.io|9115|Monitoring|Pemeriksaan HTTP, TCP, dan DNS untuk Prometheus.
+node-exporter|Node Exporter|prom/node-exporter|prometheus/node_exporter|prometheus.io|9100|Monitoring|Publikasikan metrik Linux yang terlihat dari container.
+victoriametrics|VictoriaMetrics|victoriametrics/victoria-metrics|VictoriaMetrics/VictoriaMetrics|victoriametrics.com|8428|Monitoring|Simpan dan kueri metrik deret waktu.|/victoria-metrics-data
+loki|Grafana Loki|grafana/loki|grafana/loki|grafana.com|3100|Monitoring|Agregasi dan kueri log layanan.|/loki
+jaeger|Jaeger|jaegertracing/jaeger|jaegertracing/jaeger|www.jaegertracing.io|16686|Monitoring|Telusuri perjalanan permintaan antarlayanan.
+zipkin|Zipkin|openzipkin/zipkin|openzipkin/zipkin|zipkin.io|9411|Monitoring|Visualisasi jejak permintaan aplikasi.
+glances|Glances|nicolargo/glances|nicolargo/glances|nicolargo.github.io/glances|61208|Monitoring|Monitor sumber daya yang terlihat dari container.|-|GLANCES_OPT=-w
+beszel|Beszel|henrygd/beszel|henrygd/beszel|beszel.dev|8090|Monitoring|Dashboard pemantauan server melalui agen terpisah.|/beszel_data
+dozzle|Dozzle|amir20/dozzle|amir20/dozzle|dozzle.dev|8080|Monitoring|Antarmuka pemantauan log melalui agen.
+changedetection|Changedetection.io|dgtlmoon/changedetection.io|dgtlmoon/changedetection.io|changedetection.io|5000|Monitoring|Pantau perubahan isi halaman web.|/datastore
+statping|Statping-ng|ghcr.io/statping-ng/statping-ng|statping-ng/statping-ng|statping-ng.github.io|8080|Monitoring|Pantau status situs dan layanan.|/app
+gatus|Gatus|twinproduction/gatus|TwiN/gatus|gatus.io|8080|Monitoring|Pemeriksaan status endpoint dari konfigurasi YAML.
+scrutiny|Scrutiny|ghcr.io/analogj/scrutiny|AnalogJ/scrutiny|scrutiny.dev|8080|Monitoring|Lacak kesehatan disk melalui pengumpul metrik.
+jenkins|Jenkins|jenkins/jenkins|jenkinsci/jenkins|www.jenkins.io|8080|Developer|Otomasi build dan pengujian proyek.|/var/jenkins_home
+woodpecker|Woodpecker CI|woodpeckerci/woodpecker-server|woodpecker-ci/woodpecker|woodpecker-ci.org|8000|Developer|Server otomasi pengujian kode.
+forgejo|Forgejo|codeberg.org/forgejo/forgejo|forgejo/forgejo|forgejo.org|3000|Developer|Hosting repositori Git mandiri.|/data
+sonarqube|SonarQube|library/sonarqube|SonarSource/sonarqube|www.sonarsource.com|9000|Developer|Analisis kualitas kode proyek.|/opt/sonarqube/data
+verdaccio|Verdaccio|verdaccio/verdaccio|verdaccio/verdaccio|verdaccio.org|4873|Developer|Registri npm privat untuk paket tim.|/verdaccio/storage
+mailpit|Mailpit|axllent/mailpit|axllent/mailpit|mailpit.axllent.org|8025|Developer|Kotak surat lokal untuk menguji pengiriman SMTP.
+maildev|MailDev|maildev/maildev|maildev/maildev|maildev.github.io/maildev|1080|Developer|Periksa tampilan email saat pengembangan.
+wiremock|WireMock|wiremock/wiremock|wiremock/wiremock|wiremock.org|8080|Developer|Simulasikan API HTTP untuk pengujian.|/home/wiremock
+mockserver|MockServer|mockserver/mockserver|mock-server/mockserver|www.mock-server.com|1080|Developer|Buat respons API tiruan untuk integrasi.
+plantuml|PlantUML Server|plantuml/plantuml-server|plantuml/plantuml-server|plantuml.com|8080|Developer|Render diagram dari kode PlantUML.
+kroki|Kroki|yuzutech/kroki|yuzutech/kroki|kroki.io|8000|Developer|API untuk mengubah teks menjadi diagram.
+drawio|Draw.io|jgraph/drawio|jgraph/drawio|www.drawio.com|8080|Produktivitas|Editor diagram alur dan arsitektur di browser.
+excalidraw|Excalidraw|excalidraw/excalidraw|excalidraw/excalidraw|excalidraw.com|80|Produktivitas|Papan gambar kolaboratif bergaya sketsa.
+it-tools|IT-Tools|corentinth/it-tools|CorentinTh/it-tools|it-tools.tech|80|Developer|Kumpulan konverter dan utilitas data untuk pengembang.
+stirling-pdf|Stirling PDF|stirlingtools/stirling-pdf|Stirling-Tools/Stirling-PDF|www.stirlingpdf.com|8080|Produktivitas|Gabungkan, pisahkan, dan olah dokumen PDF.|/configs
+gotenberg|Gotenberg|gotenberg/gotenberg|gotenberg/gotenberg|gotenberg.dev|3000|Produktivitas|API konversi dokumen dan halaman web ke PDF.
+pdf-ding|PdfDing|mrmn/pdfding|mrmn2/PdfDing|pdfding.com|8000|Produktivitas|Perpustakaan PDF untuk membaca dan memberi anotasi.|/home/nonroot/pdfding/db|SECRET_KEY=SECRET
+etherpad|Etherpad|etherpad/etherpad|ether/etherpad-lite|etherpad.org|9001|Produktivitas|Sunting dokumen teks bersama secara langsung.|/opt/etherpad-lite/var
+hedgedoc|HedgeDoc|quay.io/hedgedoc/hedgedoc|hedgedoc/hedgedoc|hedgedoc.org|3000|Produktivitas|Editor Markdown untuk tim.
+memos|Memos|neosmemo/memos|usememos/memos|www.usememos.com|5230|Produktivitas|Catatan pribadi dengan tag dan pencarian.|/var/opt/memos
+linkding|Linkding|sissbruecker/linkding|sissbruecker/linkding|linkding.link|9090|Produktivitas|Kelola bookmark dengan tag dan arsip.|/etc/linkding/data
+linkwarden|Linkwarden|ghcr.io/linkwarden/linkwarden|linkwarden/linkwarden|linkwarden.app|3000|Produktivitas|Koleksi tautan dan tangkapan halaman.
+shiori|Shiori|ghcr.io/go-shiori/shiori|go-shiori/shiori|go-shiori.github.io/shiori|8080|Produktivitas|Kelola dan arsipkan tautan web.|/shiori
+wallabag|Wallabag|wallabag/wallabag|wallabag/wallabag|wallabag.org|80|Produktivitas|Simpan artikel untuk dibaca nanti.|/var/www/wallabag/data
+readeck|Readeck|codeberg.org/readeck/readeck|readeck/readeck|readeck.org|8000|Produktivitas|Simpan halaman web menjadi koleksi bacaan.|/readeck
+vikunja|Vikunja|vikunja/vikunja|go-vikunja/vikunja|vikunja.io|3456|Produktivitas|Atur daftar tugas dan papan kanban.|/app/vikunja/files|VIKUNJA_SERVICE_SECRET=SECRET
+kanboard|Kanboard|kanboard/kanboard|kanboard/kanboard|kanboard.org|80|Produktivitas|Papan tugas kanban untuk tim.|/var/www/app/data
+focalboard|Focalboard|mattermost/focalboard|mattermost-community/focalboard|www.focalboard.com|8000|Produktivitas|Manajemen proyek berbasis kartu.
+wekan|Wekan|wekanteam/wekan|wekan/wekan|wekan.github.io|8080|Produktivitas|Kanban kolaboratif.
+actual|Actual Budget|actualbudget/actual-server|actualbudget/actual|actualbudget.org|5006|Keuangan|Anggaran pribadi dan laporan pengeluaran.|/data
+firefly|Firefly III|fireflyiii/core|firefly-iii/firefly-iii|www.firefly-iii.org|8080|Keuangan|Kelola transaksi dan kategori keuangan.
+freshrss|FreshRSS|freshrss/freshrss|FreshRSS/FreshRSS|freshrss.org|80|Media|Agregator RSS dan Atom untuk membaca berita.|/var/www/FreshRSS/data
+miniflux|Miniflux|miniflux/miniflux|miniflux/v2|miniflux.app|8080|Media|Pembaca feed minimalis.
+navidrome|Navidrome|deluan/navidrome|navidrome/navidrome|www.navidrome.org|4533|Media|Server musik untuk koleksi audio pribadi.|/data
+audiobookshelf|Audiobookshelf|ghcr.io/advplyr/audiobookshelf|advplyr/audiobookshelf|www.audiobookshelf.org|80|Media|Perpustakaan buku audio dan podcast.|/config
+kavita|Kavita|jvmilazz0/kavita|Kareadita/Kavita|www.kavitareader.com|5000|Media|Baca komik, manga, dan buku digital.|/kavita/config
+komga|Komga|gotson/komga|gotson/komga|komga.org|25600|Media|Kelola koleksi buku dan komik digital.|/config
+photoprism|PhotoPrism|photoprism/photoprism|photoprism/photoprism|www.photoprism.app|2342|Media|Indeks dan jelajahi galeri foto pribadi.|/photoprism/storage|PHOTOPRISM_ADMIN_PASSWORD=SECRET
+immich|Immich|ghcr.io/immich-app/immich-server|immich-app/immich|immich.app|2283|Media|Penyimpanan foto dan video.
+jellyseerr|Seerr|ghcr.io/seerr-team/seerr|seerr-team/seerr|seerr.dev|5055|Media|Kelola permintaan media tim.|/app/config
+calibre-web|Calibre-Web|ghcr.io/janeczku/calibre-web|janeczku/calibre-web|calibre-web.org|8083|Media|Perpustakaan buku digital.
+filebrowser|File Browser|filebrowser/filebrowser|filebrowser/filebrowser|filebrowser.org|80|Storage|Jelajahi dan unggah berkas menggunakan browser.|/srv
+syncthing|Syncthing|syncthing/syncthing|syncthing/syncthing|syncthing.net|8384|Storage|Sinkronisasi folder antarperangkat.|/var/syncthing
+duplicati|Duplicati|duplicati/duplicati|duplicati/duplicati|duplicati.com|8200|Storage|Jadwalkan cadangan terenkripsi ke berbagai penyimpanan.|/data|SETTINGS_ENCRYPTION_KEY=SECRET,DUPLICATI__WEBSERVICE_PASSWORD=SECRET
+sftpgo|SFTPGo|drakkan/sftpgo|drakkan/sftpgo|sftpgo.com|8080|Storage|Kelola transfer berkas dan akun SFTP.|/var/lib/sftpgo
+garage|Garage|dxflrs/garage|Deuxfleurs/garage|garagehq.deuxfleurs.fr|3900|Storage|Penyimpanan objek untuk aplikasi S3.
+rustfs|RustFS|rustfs/rustfs|rustfs/rustfs|rustfs.com|9001|Storage|Penyimpanan objek dengan API S3.|/data|RUSTFS_ACCESS_KEY=admin,RUSTFS_SECRET_KEY=SECRET
+seaweedfs|SeaweedFS|chrislusf/seaweedfs|seaweedfs/seaweedfs|seaweedfs.com|9333|Storage|Penyimpanan objek dan berkas terdistribusi.|/data
+adguard|AdGuard Home|adguard/adguardhome|AdguardTeam/AdGuardHome|adguard.com|3000|Jaringan|Kelola penyaringan DNS dari panel lokal.|/opt/adguardhome/conf
+pihole|Pi-hole|pihole/pihole|pi-hole/pi-hole|pi-hole.net|80|Jaringan|Dashboard penyaringan DNS untuk jaringan rumah.|/etc/pihole|FTLCONF_webserver_api_password=SECRET
+technitium|Technitium DNS|technitium/dns-server|TechnitiumSoftware/DnsServer|technitium.com|5380|Jaringan|Kelola zona DNS melalui panel web.|/etc/dns|DNS_SERVER_ADMIN_PASSWORD=SECRET
+speedtest|LibreSpeed|librespeed/speedtest|librespeed/speedtest|librespeed.org|8080|Jaringan|Uji kecepatan koneksi antarperangkat.
+openspeedtest|OpenSpeedTest|openspeedtest/latest|openspeedtest/Speed-Test|openspeedtest.com|3000|Jaringan|Ukur kecepatan LAN melalui browser.
+ntfy|ntfy|binwiederhier/ntfy|binwiederhier/ntfy|ntfy.sh|80|Jaringan|Terima dan kirim notifikasi melalui HTTP.|/var/cache/ntfy
+gotify|Gotify|gotify/server|gotify/server|gotify.net|80|Jaringan|Server notifikasi mandiri untuk aplikasi.|/app/data|GOTIFY_DEFAULTUSER_PASS=SECRET
+apprise|Apprise API|caronc/apprise|caronc/apprise-api|appriseit.com|8000|Jaringan|Kirim notifikasi melalui banyak layanan.|/config
+headscale|Headscale|headscale/headscale|juanfont/headscale|headscale.net|8080|Jaringan|Kelola jaringan privat.
+homepage|Homepage|ghcr.io/gethomepage/homepage|gethomepage/homepage|gethomepage.dev|3000|Dashboard|Dasbor pintasan aplikasi untuk server rumah.|/app/config|HOMEPAGE_ALLOWED_HOSTS=localhost:3000
+homarr|Homarr|ghcr.io/homarr-labs/homarr|homarr-labs/homarr|homarr.dev|7575|Dashboard|Susun panel layanan dan widget pribadi.|/appdata|SECRET_ENCRYPTION_KEY=SECRET
+dashy|Dashy|lissy93/dashy|Lissy93/dashy|dashy.to|8080|Dashboard|Halaman awal dengan pintasan dan status layanan.
+homer|Homer|b4bz/homer|bastienwirtz/homer|homer-demo.netlify.app|8080|Dashboard|Halaman awal berisi tautan layanan.|/www/assets
+flame|Flame|pawelmalak/flame|pawelmalak/flame|flame-dashboard.netlify.app|5005|Dashboard|Susun tautan dan bookmark.
+glance|Glance|glanceapp/glance|glanceapp/glance|glanceapp.github.io|8080|Dashboard|Dashboard pribadi dengan widget kalender dan feed.
+homeassistant|Home Assistant|ghcr.io/home-assistant/home-assistant|home-assistant/core|www.home-assistant.io|8123|IoT|Otomasi perangkat pintar tanpa akses host istimewa.|/config
+nodered|Node-RED|nodered/node-red|node-red/node-red|nodered.org|1880|IoT|Rancang alur otomasi berbasis node.|/data
+esphome|ESPHome|ghcr.io/esphome/esphome|esphome/esphome|esphome.io|6052|IoT|Dashboard konfigurasi sensor ESP melalui jaringan.|/config
+openhab|openHAB|openhab/openhab|openhab/openhab-distro|www.openhab.org|8080|IoT|Kelola perangkat rumah pintar lintas vendor.|/openhab/userdata
+zigbee2mqtt|Zigbee2MQTT|ghcr.io/koenkk/zigbee2mqtt|Koenkk/zigbee2mqtt|www.zigbee2mqtt.io|8080|IoT|Pengaturan awal gateway Zigbee menggunakan koordinator jaringan.|/app/data
+open-webui|Open WebUI|ghcr.io/open-webui/open-webui|open-webui/open-webui|openwebui.com|8080|AI|Antarmuka percakapan untuk model bahasa lokal.|/app/backend/data|WEBUI_SECRET_KEY=SECRET
+flowise|Flowise|flowiseai/flowise|FlowiseAI/Flowise|flowiseai.com|3000|AI|Bangun alur aplikasi AI secara visual.|/root/.flowise
+anythingllm|AnythingLLM|mintplexlabs/anythingllm|Mintplex-Labs/anything-llm|anythingllm.com|3001|AI|Ruang kerja tanya jawab untuk dokumen.|/app/server/storage|STORAGE_DIR=/app/server/storage,JWT_SECRET=SECRET
+localai|LocalAI|localai/localai|mudler/LocalAI|localai.io|8080|AI|Jalankan API model lokal.|/models
+chromadb|Chroma|chromadb/chroma|chroma-core/chroma|www.trychroma.com|8000|AI|Database embedding untuk pencarian dokumen.|/data
+weaviate|Weaviate|semitechnologies/weaviate|weaviate/weaviate|weaviate.io|8080|AI|Basis data vektor dengan pencarian semantik.|/var/lib/weaviate
+homebox|Homebox|ghcr.io/sysadminsmedia/homebox|sysadminsmedia/homebox|homebox.software|7745|Produktivitas|Inventaris barang dan lokasi penyimpanan di rumah.|/data
+mealie|Mealie|ghcr.io/mealie-recipes/mealie|mealie-recipes/mealie|mealie.io|9000|Produktivitas|Simpan resep dan rencanakan menu mingguan.|/app/data
+tandoor|Tandoor Recipes|vabene1111/recipes|TandoorRecipes/recipes|docs.tandoor.dev|8080|Produktivitas|Kelola resep keluarga.
+grocy|Grocy|grocy/grocy|grocy/grocy|grocy.info|80|Produktivitas|Catat stok bahan makanan rumah.
+monica|Monica|library/monica|monicahq/monica|www.monicahq.com|80|Produktivitas|Kelola hubungan kontak pribadi.
+trilium|Trilium Notes|triliumnext/trilium|TriliumNext/Trilium|triliumnotes.org|8080|Produktivitas|Catatan bertingkat dan basis pengetahuan pribadi.|/home/node/trilium-data
+joplin|Joplin Server|joplin/server|laurent22/joplin|joplinapp.org|22300|Produktivitas|Sinkronisasi catatan klien Joplin.|/home/joplin/packages/server/data
+silverbullet|SilverBullet|ghcr.io/silverbulletmd/silverbullet|silverbulletmd/silverbullet|silverbullet.md|3000|Produktivitas|Ruang catatan Markdown dengan tautan antardokumen.|/space
+flatnotes|Flatnotes|dullage/flatnotes|Dullage/flatnotes|flatnotes.io|8080|Produktivitas|Catatan teks berbasis berkas Markdown.|/data|FLATNOTES_AUTH_TYPE=password,FLATNOTES_USERNAME=admin,FLATNOTES_PASSWORD=SECRET,FLATNOTES_SECRET_KEY=SECRET
+nocodb|NocoDB|nocodb/nocodb|nocodb/nocodb|nocodb.com|8080|Produktivitas|Antarmuka spreadsheet untuk basis data.|/usr/app/data
+baserow|Baserow|baserow/baserow|bram2w/baserow|baserow.io|80|Produktivitas|Buat database visual tanpa menulis kode.|/baserow/data
+grist|Grist|gristlabs/grist-core|gristlabs/grist-core|getgrist.com|8484|Produktivitas|Spreadsheet relasional untuk data tim.|/persist
+metabase|Metabase|metabase/metabase|metabase/metabase|www.metabase.com|3000|Analitik|Buat dasbor dan kueri visual untuk sumber data.|/metabase-data|MB_DB_FILE=/metabase-data/metabase.db
+plausible|Plausible|ghcr.io/plausible/community-edition|plausible/community-edition|plausible.io|8000|Analitik|Statistik kunjungan situs.
+umami|Umami|ghcr.io/umami-software/umami|umami-software/umami|umami.is|3000|Analitik|Dashboard analitik web.
+searxng|SearXNG|searxng/searxng|searxng/searxng|searxng.org|8080|Web|Mesin pencari gabungan dari beberapa sumber.|/etc/searxng
+whoami|Traefik Whoami|traefik/whoami|traefik/whoami|traefik.io|80|Developer|Tampilkan informasi permintaan HTTP untuk menguji proxy.
+httpbin|go-httpbin|mccutchen/go-httpbin|mccutchen/go-httpbin|httpbingo.org|8080|Developer|Uji klien HTTP dengan berbagai format respons.
+pocket-id|Pocket ID|ghcr.io/pocket-id/pocket-id|pocket-id/pocket-id|pocket-id.org|1411|Identitas|Penyedia identitas berbasis passkey.|/app/data|ENCRYPTION_KEY=SECRET
+authentik|Authentik|ghcr.io/goauthentik/server|goauthentik/authentik|goauthentik.io|9000|Identitas|Identitas terpusat.
+keycloak|Keycloak|quay.io/keycloak/keycloak|keycloak/keycloak|www.keycloak.org|8080|Identitas|Kelola identitas aplikasi.
+privatebin|PrivateBin|privatebin/nginx-fpm-alpine|PrivateBin/docker-nginx-fpm-alpine|privatebin.info|8080|Produktivitas|Bagikan teks terenkripsi melalui tautan.|/srv/data
+pairdrop|PairDrop|ghcr.io/schlagmichdoch/pairdrop|schlagmichdoch/PairDrop|pairdrop.net|3000|Storage|Transfer berkas langsung antarperangkat dari browser.
+filegator|FileGator|filegator/filegator|filegator/filegator|filegator.io|8080|Storage|Pengelola berkas bersama berbasis web.|/var/www/filegator/repository
+pingvin|Pingvin Share|stonith404/pingvin-share|stonith404/pingvin-share|pingvin-share.dev|3000|Storage|Berbagi berkas melalui tautan.
+zipline|Zipline|ghcr.io/diced/zipline|diced/zipline|zipline.diced.sh|3000|Storage|Simpan tangkapan layar.
+microbin|MicroBin|danielszabo99/microbin|szabodanika/microbin|microbin.eu|8080|Produktivitas|Berbagi teks dan berkas sementara.|/app/microbin_data
+wakapi|Wakapi|ghcr.io/muety/wakapi|muety/wakapi|wakapi.dev|3000|Developer|Analisis waktu pemrograman dari editor.|/data|WAKAPI_PASSWORD_SALT=SECRET
+linkstack|LinkStack|linkstackorg/linkstack|LinkStackOrg/LinkStack|linkstack.org|80|Web|Bangun halaman profil untuk tautan pribadi.
+planka|Planka|ghcr.io/plankanban/planka|plankanban/planka|planka.app|1337|Produktivitas|Kelola papan dan tugas tim.
+dufs|Dufs|svenstaro/dufs|sigoden/dufs|dufs.org|5000|Storage|Sajikan berkas lokal melalui HTTP.|/data
+webcheck|Web-Check|lissy93/web-check|Lissy93/web-check|web-check.xyz|3000|Web|Informasi situs.
+stacks|Dockge|louislam/dockge|louislam/dockge|dockge.kuma.pet|5001|Developer|Kelola stack Compose.
+itdog|OmniTools|iib0011/omni-tools|iib0011/omni-tools|omnitools.app|80|Produktivitas|Konverter lokal untuk berkas, gambar, dan teks.
+bentopdf|BentoPDF|bentopdf/bentopdf|bentopdf/bentopdf|www.bentopdf.com|8080|Produktivitas|Olah PDF sepenuhnya dalam browser.
+cyberchef|CyberChef|ghcr.io/gchq/cyberchef|gchq/CyberChef|gchq.github.io/CyberChef|80|Developer|Transformasi data dan pengodean teks lokal.
+openproject|OpenProject|openproject/openproject|opf/openproject|www.openproject.org|80|Produktivitas|Perencanaan proyek tim.
+outline|Outline|outlinewiki/outline|outline/outline|www.getoutline.com|3000|Produktivitas|Wiki organisasi.
+freshrss-bridge|RSS-Bridge|rssbridge/rss-bridge|RSS-Bridge/rss-bridge|rss-bridge.org|80|Media|Ubah halaman web menjadi feed RSS.
+rsshub|RSSHub|diygod/rsshub|DIYgod/RSSHub|docs.rsshub.app|1200|Media|Bangun feed RSS dari sumber berita.
+libretranslate|LibreTranslate|libretranslate/libretranslate|LibreTranslate/LibreTranslate|libretranslate.com|5000|Produktivitas|Terjemahkan teks.
+semaphore|Semaphore UI|semaphoreui/semaphore|semaphoreui/semaphore|semaphoreui.com|3000|Developer|Dasbor otomasi tugas.
+synapse|Matrix Synapse|matrixdotorg/synapse|element-hq/synapse|matrix.org|8008|Komunikasi|Server perpesanan.
+shlink|Shlink|shlinkio/shlink|shlinkio/shlink|shlink.io|8080|Web|Kelola tautan pendek melalui REST API.|/etc/shlink/data|DEFAULT_DOMAIN=localhost,IS_HTTPS_ENABLED=false
+shlink-web|Shlink Web Client|shlinkio/shlink-web-client|shlinkio/shlink-web-client|app.shlink.io|8080|Web|Antarmuka pengelolaan server Shlink yang sudah tersedia.
+yourls|YOURLS|library/yourls|YOURLS/YOURLS|yourls.org|80|Web|Tautan pendek dengan database MySQL.
+silverpeas|Silverpeas|library/silverpeas|Silverpeas/Silverpeas-Core|www.silverpeas.org|8080|Produktivitas|Ruang kerja tim.
+mongo-express|Mongo Express|library/mongo-express|mongo-express/mongo-express|mongo-express.js.org|8081|Database|Antarmuka untuk MongoDB.
+pgadmin|pgAdmin|dpage/pgadmin4|pgadmin-org/pgadmin4|www.pgadmin.org|80|Database|Kelola server PostgreSQL lewat browser.|/var/lib/pgadmin|PGADMIN_DEFAULT_EMAIL=admin@kidea.localhost,PGADMIN_DEFAULT_PASSWORD=SECRET
+cloudbeaver|CloudBeaver|dbeaver/cloudbeaver|dbeaver/cloudbeaver|dbeaver.com|8978|Database|Antarmuka SQL untuk beberapa server database.|/opt/cloudbeaver/workspace
+redisinsight|Redis Insight|redis/redisinsight|RedisInsight/RedisInsight|redis.io|5540|Database|Telusuri kunci dan data pada server Redis.|/data
+kestra|Kestra|kestra/kestra|kestra-io/kestra|kestra.io|8080|Developer|Pengaturan alur kerja.
+otel|OpenTelemetry Collector|otel/opentelemetry-collector|open-telemetry/opentelemetry-collector|opentelemetry.io|4318|Monitoring|Terima telemetri aplikasi dengan protokol OTLP.
+graphite|Graphite|graphiteapp/graphite-statsd|graphite-project/docker-graphite-statsd|graphiteapp.org|80|Monitoring|Grafik data deret waktu.|/opt/graphite/storage
+statsd|StatsD Exporter|prom/statsd-exporter|prometheus/statsd_exporter|prometheus.io|9102|Monitoring|Ubah metrik StatsD ke format Prometheus.
+snmp|SNMP Exporter|prom/snmp-exporter|prometheus/snmp_exporter|prometheus.io|9116|Monitoring|Kumpulkan metrik perangkat melalui SNMP.
+mysqld-exporter|MySQL Exporter|prom/mysqld-exporter|prometheus/mysqld_exporter|prometheus.io|9104|Monitoring|Sajikan metrik database MySQL.
+prometheus-agent|VictoriaMetrics Agent|victoriametrics/vmagent|VictoriaMetrics/VictoriaMetrics|victoriametrics.com|8429|Monitoring|Kumpulkan metrik untuk VictoriaMetrics.
+vlogs|VictoriaLogs|victoriametrics/victoria-logs|VictoriaMetrics/VictoriaLogs|victoriametrics.com|9428|Monitoring|Penyimpanan dan pencarian log terstruktur.|/victoria-logs-data
+vtraces|VictoriaTraces|victoriametrics/victoria-traces|VictoriaMetrics/VictoriaTraces|victoriametrics.com|10428|Monitoring|Simpan jejak permintaan OpenTelemetry.|/victoria-traces-data
+cadvisor|cAdvisor|ghcr.io/google/cadvisor|google/cadvisor|github.com/google/cadvisor|8080|Monitoring|Pantau sumber daya container.
+telegraf|Telegraf|library/telegraf|influxdata/telegraf|www.influxdata.com|9273|Monitoring|Kumpulkan metrik.
+openobserve|OpenObserve|public.ecr.aws/zinclabs/openobserve|openobserve/openobserve|openobserve.ai|5080|Monitoring|Pantau log.
+speedtest-tracker|Speedtest Tracker|ghcr.io/alexjustesen/speedtest-tracker|alexjustesen/speedtest-tracker|speedtest-tracker.dev|80|Jaringan|Lacak kecepatan internet.
+dnscrypt|Blocky|spx01/blocky|0xERR0R/blocky|0xerr0r.github.io/blocky|4000|Jaringan|Kelola filter permintaan DNS.
+miniserve|Miniserve|svenstaro/miniserve|svenstaro/miniserve|github.com/svenstaro/miniserve|8080|Storage|Sajikan folder melalui HTTP.|/data
+copyparty|Copyparty|copyparty/ac|9001/copyparty|copyparty.eu|3923|Storage|Berbagi berkas di server pribadi.|/w
+garage-ui|Garage WebUI|khairul169/garage-webui|khairul169/garage-webui|garagewebui.org|3909|Storage|Panel untuk server Garage.
+synesthesia|Gokapi|f0rc3/gokapi|Forceu/Gokapi|gokapi.readthedocs.io|53842|Storage|Berbagi berkas dengan masa berlaku terbatas.|/app/data
+dumbpad|DumbPad|dumbwareio/dumbpad|DumbWareio/DumbPad|dumbware.io|3000|Produktivitas|Catatan teks sederhana di browser.|/app/data
+dumbdrop|DumbDrop|dumbwareio/dumbdrop|DumbWareio/DumbDrop|dumbware.io|3000|Storage|Terima unggahan ke folder lokal.|/app/uploads
+dumbassets|DumbAssets|dumbwareio/dumbassets|DumbWareio/DumbAssets|dumbware.io|3000|Produktivitas|Inventaris aset dan catatan garansi.|/app/data
+paperless|Paperless-ngx|ghcr.io/paperless-ngx/paperless-ngx|paperless-ngx/paperless-ngx|docs.paperless-ngx.com|8000|Produktivitas|Arsip dokumen.
+karakeep|Karakeep|ghcr.io/karakeep-app/karakeep|karakeep-app/karakeep|karakeep.app|3000|Produktivitas|Kelola tautan, gambar, dan catatan.|/data|NEXTAUTH_SECRET=SECRET,DATA_DIR=/data
+dawarich|Dawarich|freikin/dawarich|Freika/dawarich|dawarich.app|3000|Produktivitas|Riwayat lokasi.
+stump|Stump|aaronleopold/stump|stumpapp/stump|www.stumpapp.dev|10801|Media|Kelola perpustakaan digital.|/config
+kitchenowl|KitchenOwl|tombursch/kitchenowl|TomBursch/kitchenowl|kitchenowl.org|8080|Produktivitas|Daftar belanja dan koleksi resep.|/data|JWT_SECRET_KEY=SECRET
+mosparo|Mosparo|mosparo/mosparo|mosparo/mosparo|mosparo.io|80|Web|Kelola formulir kontak.
+roundcube|Roundcube|roundcube/roundcubemail|roundcube/roundcubemail|roundcube.net|80|Komunikasi|Klien web untuk kotak surat IMAP.|/var/roundcube/db
+jellystat|Jellystat|cyfershepard/jellystat|CyferShepard/Jellystat|jellystat.com|3000|Media|Analisis Jellyfin.
+pinchflat|Pinchflat|ghcr.io/kieraneglin/pinchflat|kieraneglin/pinchflat|pinchflat.kieran.sh|8945|Media|Kelola arsip video pribadi.|/config
+freshping|Kener|rajnandan1/kener|rajnandan1/kener|kener.ing|3000|Monitoring|Halaman status layanan dan insiden.|/app/database|KENER_SECRET_KEY=SECRET
+uptime-kuma|Uptime Kuma|louislam/uptime-kuma|louislam/uptime-kuma|uptimekuma.org|3001|Existing|Monitor.
+nextcloud|Nextcloud|library/nextcloud|nextcloud/server|nextcloud.com|8081|Existing|Storage.
+jellyfin|Jellyfin|jellyfin/jellyfin|jellyfin/jellyfin|jellyfin.org|8096|Existing|Media.
+nginx-proxy|Nginx Proxy Manager|jc21/nginx-proxy-manager|NginxProxyManager/nginx-proxy-manager|nginxproxymanager.com|81|Existing|Proxy.
+postgres|PostgreSQL|library/postgres|postgres/postgres|www.postgresql.org|5432|Existing|Database.
+ollama|Ollama|ollama/ollama|ollama/ollama|ollama.com|11434|Existing|AI.
+vaultwarden|Vaultwarden|vaultwarden/server|dani-garcia/vaultwarden|vaultwarden.discourse.group|8222|Existing|Password.
+n8n|n8n|n8nio/n8n|n8n-io/n8n|n8n.io|5678|Existing|Automation.
+gitea|Gitea|gitea/gitea|go-gitea/gitea|about.gitea.com|3000|Existing|Git.
+wg-easy|WireGuard|ghcr.io/wg-easy/wg-easy|wg-easy/wg-easy|wg-easy.github.io/wg-easy|51821|Existing|VPN.
+dozzle-agent|Dozzle Agent|amir20/dozzle|amir20/dozzle|dozzle.dev|7007|Monitoring|Agen pemantauan log.
+linkace|LinkAce|linkace/linkace|Kovah/LinkAce|www.linkace.org|80|Produktivitas|Kelola tautan web.
+linkora|Linkora|ghcr.io/linkoraapp/linkora-sync-server|LinkoraApp/sync-server|linkora.app|8080|Produktivitas|Sinkronisasi tautan.
+linkwarden-lite|Linkwarden Worker|ghcr.io/linkwarden/linkwarden|linkwarden/linkwarden|linkwarden.app|3000|Produktivitas|Tautan web.
+karakeep-search|Typesense Search|typesense/typesense|typesense/typesense|typesense.org|8108|Database|Pencarian situs.
+gramps|Gramps Web|ghcr.io/gramps-project/grampsweb|gramps-project/gramps-web|www.grampsweb.org|5000|Produktivitas|Dokumentasikan silsilah dan sejarah keluarga.|/root/.gramps
+wastebin|Wastebin|qux/restic|matze/wastebin|bin.bloerg.net|8088|Produktivitas|Bagikan teks.
+your-spotify|Your Spotify|yooooomi/your_spotify_server|Yooooomi/your_spotify|your-spotify.com|8080|Media|Statistik musik.
+plausible-lite|GoatCounter|arp242/goatcounter|arp242/goatcounter|www.goatcounter.com|8080|Analitik|Analitik situs.
+ryot|Ryot|ghcr.io/ignisda/ryot|IgnisDa/ryot|ryot.io|8000|Media|Koleksi media.
+forgejo-alt|Gogs|gogs/gogs|gogs/gogs|gogs.io|3000|Developer|Repositori Git dan tiket untuk tim kecil.|/data
+webhook|Webhook.site|webhooksite/webhook.site|webhooksite/webhook.site|webhook.site|8080|Developer|Periksa webhook.
+mockoon|Mockoon CLI|mockoon/cli|mockoon/mockoon|mockoon.com|3000|Developer|Pengujian REST.
+echo-server|Echo Server|ealen/echo-server|Ealenn/Echo-Server|ealenn.github.io/Echo-Server|80|Developer|Periksa header dan isi permintaan HTTP.
+swagger|Swagger UI|swaggerapi/swagger-ui|swagger-api/swagger-ui|swagger.io|8080|Developer|Jelajahi dan coba endpoint dalam spesifikasi OpenAPI.
+swagger-editor|Swagger Editor|swaggerapi/swagger-editor|swagger-api/swagger-editor|swagger.io|8080|Developer|Tulis dan validasi spesifikasi OpenAPI di browser.
+redoc|Redoc|redocly/redoc|Redocly/redoc|redocly.com|80|Developer|Tampilkan dokumentasi API interaktif.
+asciinema|Asciinema|ghcr.io/asciinema/asciinema|asciinema/asciinema-server|asciinema.org|4000|Developer|Kelola rekaman terminal.
+devdocs|DevDocs|ghcr.io/freecodecamp/devdocs|freeCodeCamp/devdocs|devdocs.io|9292|Developer|Baca dokumentasi pemrograman dari satu tempat.
+code-server|Code Server|codercom/code-server|coder/code-server|coder.com|8080|Developer|Editor kode berbasis browser di lingkungan terisolasi.|/home/coder/project|PASSWORD=SECRET
+openvscode|OpenVSCode Server|gitpod/openvscode-server|gitpod-io/openvscode-server|www.gitpod.io|3000|Developer|Editor kode mandiri.
+gitlab-runner|GitLab Runner|gitlab/gitlab-runner|gitlabhq/gitlab-runner|about.gitlab.com|8093|Developer|Runner tugas CI.
+teamcity|TeamCity|jetbrains/teamcity-server|JetBrains/teamcity-docker-images|www.jetbrains.com|8111|Developer|Integrasi dan build proyek.|/data/teamcity_server/datadir
+nexus|Nexus Repository|sonatype/nexus3|sonatype/nexus-public|www.sonatype.com|8081|Developer|Repositori artefak.|/nexus-data
+erlang|Erlang|library/erlang|erlang/otp|www.erlang.org|4369|Developer|Aplikasi Erlang.
+eclipse-mqtt|Eclipse Hono|eclipse/hono|eclipse-hono/hono|eclipse.dev/hono|8080|IoT|Koneksi sensor.
+influx-chronograf|Chronograf|library/chronograf|influxdata/chronograf|www.influxdata.com|8888|Monitoring|Panel visual untuk data InfluxDB.|/var/lib/chronograf
+kapacitor|Kapacitor|library/kapacitor|influxdata/kapacitor|www.influxdata.com|9092|Monitoring|Pemrosesan dan peringatan metrik deret waktu.|/var/lib/kapacitor
+graphite-exporter|Graphite Exporter|prom/graphite-exporter|prometheus/graphite_exporter|prometheus.io|9108|Monitoring|Sajikan metrik Graphite dalam format Prometheus.
+consul-exporter|Consul Exporter|prom/consul-exporter|prometheus/consul_exporter|prometheus.io|9107|Monitoring|Ekspor statistik Consul untuk dikumpulkan Prometheus.
+redis-exporter|Redis Exporter|oliver006/redis_exporter|oliver006/redis_exporter|redis.io|9121|Monitoring|Jembatan metrik Redis untuk Prometheus.
+postgres-exporter|Postgres Exporter|prometheuscommunity/postgres-exporter|prometheus-community/postgres_exporter|prometheus.io|9187|Monitoring|Sajikan statistik PostgreSQL untuk Prometheus.
+nginx-exporter|NGINX Exporter|nginx/nginx-prometheus-exporter|nginx/nginx-prometheus-exporter|nginx.org|9113|Monitoring|Jembatan statistik NGINX ke Prometheus.
+json-exporter|JSON Exporter|prometheuscommunity/json-exporter|prometheus-community/json_exporter|prometheus.io|7979|Monitoring|Konversi respons JSON menjadi metrik Prometheus.
+memcached-exporter|Memcached Exporter|prom/memcached-exporter|prometheus/memcached_exporter|prometheus.io|9150|Monitoring|Publikasikan statistik Memcached untuk Prometheus.
+influx-exporter|InfluxDB Exporter|prom/influxdb-exporter|prometheus/influxdb_exporter|prometheus.io|9122|Monitoring|Konversi data InfluxDB ke metrik Prometheus.
+cadence|Temporal UI|temporalio/ui|temporalio/ui|temporal.io|8080|Developer|Panel alur kerja untuk server Temporal.
+consul|Consul|hashicorp/consul|hashicorp/consul|developer.hashicorp.com/consul|8500|Jaringan|Direktori penemuan layanan.
+vault|Vault|hashicorp/vault|hashicorp/vault|developer.hashicorp.com/vault|8200|Identitas|Kelola rahasia.
+grafana-tempo|Grafana Tempo|grafana/tempo|grafana/tempo|grafana.com|3200|Monitoring|Simpan jejak aplikasi.
+grafana-pyroscope|Grafana Pyroscope|grafana/pyroscope|grafana/pyroscope|grafana.com|4040|Monitoring|Analisis profil performa aplikasi secara kontinu.|/data
+inbucket|Inbucket|inbucket/inbucket|inbucket/inbucket|inbucket.org|9000|Developer|Periksa email percobaan tanpa meneruskannya ke internet.
+mailcrab|MailCrab|marcopas/docker-mailcrab|tweedegolf/mailcrab|mailcrab.com|1080|Developer|Uji email.
+mailcatcher|MailCatcher|sj26/mailcatcher|sj26/mailcatcher|mailcatcher.me|1080|Developer|Tinjau pesan SMTP selama pengembangan aplikasi.
+unbound|Unbound|mvance/unbound|NLnetLabs/unbound|nlnetlabs.nl|53|Jaringan|DNS.
+synapse-admin|Synapse Admin|awesometechnologies/synapse-admin|Awesome-Technologies/synapse-admin|awesome-technologies.de|80|Komunikasi|Antarmuka untuk server Matrix Synapse.
+element|Element Web|vectorim/element-web|element-hq/element-web|element.io|80|Komunikasi|Klien browser untuk layanan perpesanan Matrix.
+conduit|Conduit|matrixconduit/matrix-conduit|matrix-conduit/conduit|conduit.rs|6167|Komunikasi|Layanan Matrix.
+moscow|HedgeDoc|hedgedoc/hedgedoc|hedgedoc/hedgedoc|hedgedoc.org|3000|Produktivitas|Editor Markdown bersama.
+hedgedoc-alt|CodiMD|hackmdio/hackmd|hackmdio/codimd|hackmd.io|3000|Produktivitas|Catatan Markdown.
+outline-alt|Wiki.js|requarks/wiki|requarks/wiki|js.wiki|3000|Produktivitas|Wiki tim.
+bookstack|BookStack|bookstackapp/bookstack|BookStackApp/BookStack|www.bookstackapp.com|80|Produktivitas|Dokumentasi tim.
+umami-alt|GoAccess|allinurl/goaccess|allinurl/goaccess|goaccess.io|7890|Monitoring|Analisis log.
+it-tools-alt|ToolJet|tooljet/tooljet|ToolJet/ToolJet|www.tooljet.com|80|Developer|Pengembangan aplikasi.
+jsoncrack|JSON Crack|ghcr.io/aykutkardas/jsoncrack.com|Aykutkardas/jsoncrack.com|jsoncrack.com|8080|Developer|Visualisasikan data JSON sebagai diagram.
+stirling-alt|PDFMathTranslate|byaidu/pdf2zh|Byaidu/PDFMathTranslate|pdf2zh.com|7860|Produktivitas|Terjemahan dokumen.
+docmost|Docmost|docmost/docmost|docmost/docmost|docmost.com|3000|Produktivitas|Pengetahuan tim.
+speedtest-alt|MySpeed|germannewsmaker/myspeed|gnmyt/myspeed|myspeed.dev|5216|Jaringan|Jadwalkan pencatatan performa sambungan internet.|/myspeed/data
+scraper|SearXNG|searxng/searxng|searxng/searxng|docs.searxng.org|8080|Web|Mesin pencarian.
+paperless-alt|Papermerge|papermerge/papermerge|papermerge/papermerge-core|www.papermerge.com|80|Produktivitas|Kelola arsip.
+immich-alt|Photoview|photoview/photoview|photoview/photoview|photoview.github.io|80|Media|Galeri foto.
+music|Music Assistant|ghcr.io/music-assistant/server|music-assistant/server|www.music-assistant.io|8095|Media|Pengaturan pemutar musik jaringan.|/data
+metube|MeTube|alexta69/metube|alexta69/metube|metube.dev|8081|Media|Arsip video pribadi.|/downloads
+filezilla|Filestash|machines/filestash|mickael-kerjean/filestash|www.filestash.app|8334|Storage|Antarmuka web untuk penyimpanan berkas jarak jauh.|/app/data/state
+minio-client|MinIO Console|aminueza/mc|MinIO/minio|www.min.io|9001|Storage|Klien S3.
+copyparty-alt|File Browser Quantum|gtstef/filebrowser|gtsteffaniak/filebrowser|filebrowserquantum.com|80|Storage|Kelola berkas melalui browser.|/folder
+paperless-post|Paperless AI|clusterzx/paperless-ai|clusterzx/paperless-ai|clusterzx.github.io/paperless-ai|3000|Produktivitas|Panel klasifikasi untuk server Paperless yang sudah tersedia.|/app/data
+dagu|Dagu|ghcr.io/dagu-org/dagu|dagu-org/dagu|dagu.cloud|8080|Developer|Jadwalkan alur kerja YAML dalam container.|/var/lib/dagu
+portainer-alt|Komodo|ghcr.io/moghtech/komodo-core|moghtech/komodo|komo.do|9120|Developer|Kelola layanan.
+gotosocial|GoToSocial|superseriousbusiness/gotosocial|superseriousbusiness/gotosocial|gotosocial.org|8080|Komunikasi|Jejaring sosial.
+wallos|Wallos|bellamy/wallos|ellite/Wallos|wallosapp.com|80|Keuangan|Pantau biaya langganan bulanan dan tahunannya.|/var/www/html/db
+maybe|Sure|ghcr.io/we-promise/sure|we-promise/sure|sure.am|3000|Keuangan|Keuangan rumah.
+pelican|Plik|rootgg/plik|root-gg/plik|plik.root.gg|8080|Storage|Bagikan berkas dengan batas waktu unduh.|/data
+chibisafe|Chibisafe|chibisafe/chibisafe|chibisafe/chibisafe|chibisafe.app|8000|Storage|Unggah berkas.
+spoolman|Spoolman|ghcr.io/donkie/spoolman|Donkie/Spoolman|donkie.github.io/Spoolman|8000|Produktivitas|Inventaris persediaan filamen pencetak 3D.|/home/app/.local/share/spoolman
+octoprint|OctoPrint|octoprint/octoprint|OctoPrint/OctoPrint|octoprint.org|80|IoT|Dashboard printer 3D untuk perangkat jaringan.|/octoprint
+stirling-sign|DocuSeal|docuseal/docuseal|docusealco/docuseal|www.docuseal.com|3000|Produktivitas|Susun formulir dan alur dokumen mandiri.|/data|SECRET_KEY_BASE=SECRET
+syncthing-discovery|Syncthing Discovery|syncthing/discosrv|syncthing/syncthing|syncthing.net|8443|Storage|Temukan perangkat Syncthing.

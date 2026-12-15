@@ -1,0 +1,18 @@
+{
+  "image": "prom/snmp-exporter:v0.31.0@sha256:e5f1aba929145cea2a3bad89c29959efaec0dc26fb87e3761414616a1a392c1c",
+  "manifest": "b27658adeffeac64b8420e31e635dccd253fd9f552c7f18150a9a38da7b7deb8",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-78661"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T16:53:31.740378587+07:00",
+  "response": "200"
+}

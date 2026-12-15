@@ -1,0 +1,16 @@
+{
+  "image": "grafana/pyroscope:2.5.1@sha256:ffa320ec820b7d0b3c4f043d50c322172a7efad3c66a2eb3e2b3d18b9f58ecbd",
+  "manifest": "68fd5419a33c3cdb53574e289e3da51c062198bb8563547a7d8f25feea182448",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "advisories": [],
+  "fixableCritical": [],
+  "targets": 3,
+  "scannedAt": "2026-12-15T17:01:07.04153173+07:00",
+  "response": "200"
+}

@@ -1,0 +1,15 @@
+{
+  "image": "adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152",
+  "manifest": "3d532de6669fa51a1e5e4baf75b611486e8e3042c67a4d0e3cbb648dfc52d86f",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 3,
+    "CRITICAL": 0
+  },
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T01:04:44.595878691+07:00",
+  "response": "302"
+}

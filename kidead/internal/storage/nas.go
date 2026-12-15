@@ -1,0 +1,384 @@
+package storage
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+type FileItem struct {
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	IsDir       bool   `json:"isDir"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	ModifiedAt  string `json:"modifiedAt"`
+	Extension   string `json:"extension"`
+	Permissions string `json:"permissions"`
+}
+
+type ShareConfig struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	Protocol    string `json:"protocol"` // SMB, NFS, SMB + NFS
+	Access      string `json:"access"`   // Read/Write, Read-Only
+	Enabled     bool   `json:"enabled"`
+	MountWin    string `json:"mountWin"`
+	MountMac    string `json:"mountMac"`
+	MountLinux  string `json:"mountLinux"`
+	Description string `json:"description"`
+}
+
+type StoragePool struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	RaidLevel  string `json:"raidLevel"`
+	Filesystem string `json:"filesystem"`
+	Status     string `json:"status"`
+	DiskCount  int    `json:"diskCount"`
+	MountPath  string `json:"mountPath"`
+}
+
+type Manager struct {
+	mu         sync.RWMutex
+	spaceMu    sync.Mutex
+	reserved   map[string]uint64
+	probe      func(*os.File) (Volume, error)
+	dataDir    string
+	rootDir    string
+	sharesFile string
+	shares     []ShareConfig
+	pools      []StoragePool
+}
+
+func NewManager(dataDir string) *Manager {
+	nasRoot := filepath.Join(dataDir, "nas-storage")
+	defaultFolders := []string{
+		"Media",
+		"Backups",
+		"Documents",
+		"Docker-Volumes",
+		"Client-Archives",
+	}
+	for _, f := range defaultFolders {
+		_ = os.MkdirAll(filepath.Join(nasRoot, f), 0o755)
+	}
+
+	readmePath := filepath.Join(nasRoot, "Documents", "Welcome-to-KIDEA-Storage.txt")
+	if _, err := os.Stat(readmePath); os.IsNotExist(err) {
+		_ = os.WriteFile(readmePath, []byte(
+			"Welcome to KIDEA Server Storage & NAS.\n\n"+
+				"This directory maps directly to host storage.\n"+
+				"You can organize directories, edit configuration files, configure SMB/NFS shares,\n"+
+				"and attach persistent volumes for containerized workloads.\n",
+		), 0o644)
+	}
+	backupNote := filepath.Join(nasRoot, "Backups", "backup-policy.yaml")
+	if _, err := os.Stat(backupNote); os.IsNotExist(err) {
+		_ = os.WriteFile(backupNote, []byte(
+			"schedule: \"0 2 * * *\"\nretention_days: 30\ncompression: zstd\ntarget: /nas/Backups\n",
+		), 0o644)
+	}
+
+	m := &Manager{
+		reserved:   make(map[string]uint64),
+		probe:      probeVolume,
+		dataDir:    dataDir,
+		rootDir:    nasRoot,
+		sharesFile: filepath.Join(dataDir, "shares.json"),
+		shares: []ShareConfig{
+			{
+				ID:          "share-media",
+				Name:        "Media",
+				Path:        "/Media",
+				Protocol:    "SMB + NFS",
+				Access:      "Read/Write",
+				Enabled:     true,
+				MountWin:    `\\kidea.local\Media`,
+				MountMac:    "smb://kidea.local/Media",
+				MountLinux:  "sudo mount -t nfs kidea.local:/nas/Media /mnt/media",
+				Description: "Media library & streaming assets",
+			},
+			{
+				ID:          "share-backups",
+				Name:        "Backups",
+				Path:        "/Backups",
+				Protocol:    "SMB",
+				Access:      "Read/Write",
+				Enabled:     true,
+				MountWin:    `\\kidea.local\Backups`,
+				MountMac:    "smb://kidea.local/Backups",
+				MountLinux:  "sudo mount -t cifs //kidea.local/Backups /mnt/backups",
+				Description: "Automated snapshots & archive storage",
+			},
+			{
+				ID:          "share-clients",
+				Name:        "Client-Archives",
+				Path:        "/Client-Archives",
+				Protocol:    "NFS",
+				Access:      "Read-Only",
+				Enabled:     true,
+				MountWin:    `\\kidea.local\Client-Archives`,
+				MountMac:    "smb://kidea.local/Client-Archives",
+				MountLinux:  "sudo mount -t nfs kidea.local:/nas/Client-Archives /mnt/clients",
+				Description: "Project archives & team documentation",
+			},
+		},
+		pools: []StoragePool{},
+	}
+	m.loadShares()
+	return m
+}
+
+func (m *Manager) loadShares() {
+	data, err := os.ReadFile(m.sharesFile)
+	if err != nil {
+		m.saveSharesLocked()
+		return
+	}
+	var saved []ShareConfig
+	if err := json.Unmarshal(data, &saved); err == nil {
+		m.shares = saved
+	}
+}
+
+func (m *Manager) saveSharesLocked() {
+	data, err := json.MarshalIndent(m.shares, "", "  ")
+	if err == nil {
+		_ = os.WriteFile(m.sharesFile, data, 0o644)
+	}
+}
+
+func (m *Manager) safePath(rel string) (string, string, error) {
+	// Jalur API selalu memakai '/', termasuk saat daemon berjalan di Windows.
+	if !utf8.ValidString(rel) || strings.ContainsAny(rel, "\\:") || strings.IndexFunc(rel, unicode.IsControl) >= 0 {
+		return "", "", ErrInvalidPath
+	}
+	full, err := filepath.Abs(m.rootDir)
+	if err != nil {
+		return "", "", err
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if part == "" {
+			continue
+		}
+		if part == "." || part == ".." || !filepath.IsLocal(part) || isStaging(part) ||
+			(runtime.GOOS == "windows" && strings.TrimRight(part, " .") != part) {
+			return "", "", ErrInvalidPath
+		}
+		full = filepath.Join(full, part)
+		info, err := os.Lstat(full)
+		if err != nil && !os.IsNotExist(err) {
+			return "", "", err
+		}
+		if err == nil && !info.IsDir() && !info.Mode().IsRegular() {
+			return "", "", ErrInvalidPath
+		}
+	}
+	return full, path.Clean("/" + rel), nil
+}
+
+func (m *Manager) ListDir(relPath string) (string, []FileItem, error) {
+	full, norm, err := m.safePath(relPath)
+	if err != nil {
+		return "", nil, err
+	}
+	entries, err := os.ReadDir(full)
+	if err != nil {
+		return norm, nil, err
+	}
+	items := make([]FileItem, 0, len(entries))
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || isStaging(e.Name()) || (!info.IsDir() && !info.Mode().IsRegular()) {
+			continue
+		}
+		itemRel := strings.TrimSuffix(norm, "/") + "/" + e.Name()
+		ext := ""
+		if !e.IsDir() {
+			ext = strings.TrimPrefix(strings.ToLower(filepath.Ext(e.Name())), ".")
+		}
+		items = append(items, FileItem{
+			Name:        e.Name(),
+			Path:        itemRel,
+			IsDir:       e.IsDir(),
+			SizeBytes:   info.Size(),
+			ModifiedAt:  info.ModTime().Format("2006-01-02 15:04"),
+			Extension:   ext,
+			Permissions: info.Mode().String(),
+		})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].IsDir != items[j].IsDir {
+			return items[i].IsDir
+		}
+		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+	})
+	return norm, items, nil
+}
+
+func (m *Manager) CreateFolder(relPath string) error {
+	full, _, err := m.safePath(relPath)
+	if err != nil {
+		return err
+	}
+	return os.MkdirAll(full, 0o755)
+}
+
+const MaxTextBytes = 128 << 10
+
+var ErrNotText = errors.New("Editor hanya mendukung teks UTF-8 hingga 128 KiB. Gunakan tombol Unduh untuk mengambil berkas asli.")
+
+func (m *Manager) WriteFile(relPath, content string) error {
+	if len(content) > MaxTextBytes || strings.ContainsRune(content, 0) || !utf8.ValidString(content) {
+		return ErrNotText
+	}
+	full, _, err := m.safePath(relPath)
+	if err != nil {
+		return err
+	}
+	// Jangan biarkan editor mengganti berkas biner atau berkas yang terlalu besar.
+	_, err = m.ReadFile(relPath)
+	if err == nil {
+		return os.WriteFile(full, []byte(content), 0o600)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return err
+	}
+	// Berkas bisa muncul sesudah pengecekan, misalnya dari unggahan bersamaan.
+	f, err := os.OpenFile(full, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(content); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func (m *Manager) ReadFile(relPath string) (string, error) {
+	f, info, err := m.OpenFile(relPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if info.Size() > MaxTextBytes {
+		return "", ErrNotText
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxTextBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > MaxTextBytes || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return "", ErrNotText
+	}
+	return string(data), nil
+}
+
+func (m *Manager) DeletePath(relPath string) error {
+	full, norm, err := m.safePath(relPath)
+	if err != nil {
+		return err
+	}
+	if norm == "/" || norm == "" {
+		return fmt.Errorf("cannot delete NAS root")
+	}
+	return os.RemoveAll(full)
+}
+
+func (m *Manager) GetShares() []ShareConfig {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]ShareConfig, len(m.shares))
+	copy(out, m.shares)
+	return out
+}
+
+func (m *Manager) ToggleShare(id string) (*ShareConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.shares {
+		if m.shares[i].ID == id {
+			m.shares[i].Enabled = !m.shares[i].Enabled
+			cp := m.shares[i]
+			m.saveSharesLocked()
+			return &cp, nil
+		}
+	}
+	return nil, fmt.Errorf("share not found")
+}
+
+func (m *Manager) AddShare(name, path, protocol, access, desc string) ShareConfig {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cleanName := strings.TrimSpace(name)
+	if cleanName == "" {
+		cleanName = fmt.Sprintf("Share-%d", time.Now().Unix()%1000)
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	_ = m.CreateFolder(path)
+	if protocol == "" {
+		protocol = "SMB + NFS"
+	}
+	if access == "" {
+		access = "Read/Write"
+	}
+	s := ShareConfig{
+		ID:          fmt.Sprintf("share-%d", time.Now().UnixNano()),
+		Name:        cleanName,
+		Path:        path,
+		Protocol:    protocol,
+		Access:      access,
+		Enabled:     true,
+		MountWin:    fmt.Sprintf(`\\kidea.local\%s`, cleanName),
+		MountMac:    fmt.Sprintf("smb://kidea.local/%s", cleanName),
+		MountLinux:  fmt.Sprintf("sudo mount -t nfs kidea.local:/nas%s /mnt/%s", path, strings.ToLower(cleanName)),
+		Description: desc,
+	}
+	m.shares = append(m.shares, s)
+	m.saveSharesLocked()
+	return s
+}
+
+func (m *Manager) DeleteShare(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.shares {
+		if m.shares[i].ID == id {
+			m.shares = append(m.shares[:i], m.shares[i+1:]...)
+			m.saveSharesLocked()
+			return nil
+		}
+	}
+	return fmt.Errorf("share not found")
+}
+
+func (m *Manager) GetPools() []StoragePool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]StoragePool, len(m.pools))
+	copy(out, m.pools)
+	return out
+}
+
+func (m *Manager) RootDir() string {
+	return m.rootDir
+}

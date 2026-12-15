@@ -1,0 +1,27 @@
+{
+  "image": "shlinkio/shlink-web-client:4.9.1@sha256:732c291bcc099d6ff51038bcfba374be87494fa2916683a44d3135ea57cbe935",
+  "manifest": "fc9ce526abee9d3fa654ce3d2c2c17274bac9ae00bd6852ede633e66a13b11c7",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 10,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-107494",
+    "CVE-2026-11979",
+    "CVE-2026-124709",
+    "CVE-2026-140044",
+    "CVE-2026-86138",
+    "CVE-2026-86139",
+    "CVE-2026-86140",
+    "CVE-2026-86142",
+    "CVE-2026-86143",
+    "CVE-2026-86144"
+  ],
+  "fixableCritical": [],
+  "targets": 1,
+  "scannedAt": "2026-12-15T16:52:55.344500929+07:00",
+  "response": "200"
+}

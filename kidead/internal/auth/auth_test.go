@@ -1,0 +1,121 @@
+package auth
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestAuthLifecycle(t *testing.T) {
+	tmp := t.TempDir()
+	mgr, err := Open(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/system/metrics", nil)
+	if mgr.IsAuthorizedRequest(req) {
+		t.Fatalf("anonymous request accepted")
+	}
+
+	if err := mgr.SetAuthEnabled(true); err == nil {
+		t.Fatalf("expected error enabling auth without admin password")
+	}
+
+	if err := mgr.Activate(mgr.SetupCode(), "khavi", "secret123"); err != nil {
+		t.Fatalf("set password failed: %v", err)
+	}
+	if err := mgr.SetAuthEnabled(true); err != nil {
+		t.Fatalf("enable auth failed: %v", err)
+	}
+
+	if mgr.IsAuthorizedRequest(req) {
+		t.Fatalf("expected unauthorized request when authEnabled=true and no cookie")
+	}
+
+	if _, _, err := mgr.Login("khavi", "wrong"); err == nil {
+		t.Fatalf("expected login failure with wrong password")
+	}
+
+	token, user, err := mgr.Login("khavi", "secret123")
+	if err != nil || user.Username != "khavi" || token == "" {
+		t.Fatalf("expected successful login, got err=%v", err)
+	}
+
+	authedReq := httptest.NewRequest(http.MethodGet, "/api/system/metrics", nil)
+	authedReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	if !mgr.IsAuthorizedRequest(authedReq) {
+		t.Fatalf("expected authorized request with valid session cookie")
+	}
+
+	u2, err := mgr.CreateUser("operator", "Operator", "viewer", "pass1234")
+	if err != nil {
+		t.Fatalf("create user failed: %v", err)
+	}
+	if len(mgr.ListUsers()) != 2 {
+		t.Fatalf("expected 2 users")
+	}
+	if err := mgr.DeleteUser(u2.ID); err != nil {
+		t.Fatalf("delete viewer failed: %v", err)
+	}
+	if err := mgr.DeleteUser(mgr.ListUsers()[0].ID); err == nil {
+		t.Fatalf("expected error deleting sole admin")
+	}
+
+	mgr.db.Close()
+	mgr2, err := Open(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr2.db.Close()
+	st := mgr2.Status(req)
+	if !st.AuthEnabled || st.Authenticated {
+		t.Fatalf("expected persisted AuthEnabled=true and Authenticated=false for anonymous req")
+	}
+}
+
+func TestLegacyMigration(t *testing.T) {
+	dir := t.TempDir()
+	data, _ := json.Marshal(persistedState{Users: []User{{Username: "owner", Role: "admin", Salt: "s", PasswordHash: legacyHash("s", "Password1")}}})
+	path := filepath.Join(dir, "users.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.db.Close()
+	if m.SetupCode() != "" {
+		t.Fatal("existing owner reset")
+	}
+	if _, _, err = m.Login("owner", "Password1"); err != nil {
+		t.Fatal(err)
+	}
+	if m.state.Users[0].PasswordHash == legacyHash("s", "Password1") {
+		t.Fatal("legacy password not upgraded")
+	}
+	if m.SetAuthEnabled(false) == nil {
+		t.Fatal("disabled authentication")
+	}
+}
+func TestActivationOnce(t *testing.T) {
+	m, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.db.Close()
+	code := m.SetupCode()
+	if m.Activate("bad", "owner", "Password1") == nil {
+		t.Fatal("bad code accepted")
+	}
+	if err = m.Activate(code, "owner", "Password1"); err != nil {
+		t.Fatal(err)
+	}
+	if m.Activate(code, "other", "Password1") == nil {
+		t.Fatal("reused code accepted")
+	}
+}

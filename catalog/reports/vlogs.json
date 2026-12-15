@@ -1,0 +1,16 @@
+{
+  "image": "victoriametrics/victoria-logs:v1.56.0@sha256:66f069eca6c23ac2480e4344df62e70875834d90659d54897ab8ab46380ab673",
+  "manifest": "71861937a6f18ef696711e9caeece42e874504549d2ea9ea4f5f10262ca696de",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "advisories": [],
+  "fixableCritical": [],
+  "targets": 2,
+  "scannedAt": "2026-12-15T16:53:40.657013536+07:00",
+  "response": "200"
+}

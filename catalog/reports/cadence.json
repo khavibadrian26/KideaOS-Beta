@@ -1,0 +1,18 @@
+{
+  "image": "temporalio/ui:2.60.1@sha256:f062bec6eee6cda24a485ebeb36ae89f0927370f92b4c9df84b3c15be9fc338e",
+  "manifest": "fdff995d8ca04e975673af6d596339d487e408bb9202276974a3b07bda1d1cb5",
+  "ready": true,
+  "compose": true,
+  "pulled": true,
+  "scan": {
+    "HIGH": 1,
+    "CRITICAL": 0
+  },
+  "advisories": [
+    "CVE-2026-78661"
+  ],
+  "fixableCritical": [],
+  "targets": 3,
+  "scannedAt": "2026-12-15T17:00:44.319385203+07:00",
+  "response": "200"
+}
