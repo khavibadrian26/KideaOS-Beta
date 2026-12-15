@@ -1,4 +1,5 @@
-tools/
+tools/*
+!tools/README.md
 *.iso
 *.iso.sha256
 *.qcow2
