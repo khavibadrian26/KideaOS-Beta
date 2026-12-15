@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"fmt"
+	"kidead/internal/buildinfo"
 	"math"
 	"net"
 	"os"
@@ -49,7 +50,7 @@ func NewCollector() *Collector {
 		subs:     make(map[chan SystemMetrics]struct{}),
 	}
 
-	c.AddLog("INFO", "kidead", fmt.Sprintf("KIDEA Server 0.3.0 initialized on %s (%s/%s)", host, runtime.GOOS, runtime.GOARCH))
+	c.AddLog("INFO", "kidead", fmt.Sprintf("KIDEA Server %s (%s) initialized on %s (%s/%s)", buildinfo.Version, buildinfo.Commit, host, runtime.GOOS, runtime.GOARCH))
 	c.AddLog("INFO", "storage-nas", "Storage telemetry initialized")
 	if c.dockerOK {
 		c.AddLog("INFO", "docker-engine", "Docker Engine detected — live container management active")
@@ -250,7 +251,8 @@ func (c *Collector) sample() {
 		DockerAvailable: c.dockerOK,
 		HealthScore:     score,
 		HealthStatus:    status,
-		Version:         "0.3.0",
+		Version:         buildinfo.Version,
+		BuildCommit:     buildinfo.Commit,
 		Product:         "KIDEA Server",
 		Timestamp:       now,
 		History:         histCopy,
