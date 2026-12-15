@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package helper
+
+import (
+	"context"
+	"fmt"
+	"kidead/internal/helperproto"
+	"net"
+	"time"
+)
+
+// HandlerConfig configures peer authorization, bounds, concurrency, and execution.
+type HandlerConfig struct {
+	AllowedUIDs   map[uint32]bool
+	CredGetter    PeerCredGetter
+	Executor      Executor
+	Audit         AuditLogger
+	MaxConcurrent int
+	IOTimeout     time.Duration
+	ActionTimeout time.Duration
+	RateLimiter   *RateLimiter
+	DryRun        bool
+}
+
+// Handler authenticates Unix peers, enforces limits, validates requests, and runs actions.
+type Handler struct {
+	allowedUIDs   map[uint32]bool
+	credGetter    PeerCredGetter
+	executor      Executor
+	audit         AuditLogger
+	sem           chan struct{}
+	ioTimeout     time.Duration
+	actionTimeout time.Duration
+	rateLimiter   *RateLimiter
+	dryRun        bool
+}
+
+func NewHandler(cfg HandlerConfig) *Handler {
+	maxConc := cfg.MaxConcurrent
+	if maxConc <= 0 {
+		maxConc = 4
+	}
+	ioTO := cfg.IOTimeout
+	if ioTO <= 0 {
+		ioTO = 5 * time.Second
+	}
+	actTO := cfg.ActionTimeout
+	if actTO <= 0 {
+		actTO = 15 * time.Second
+	}
+	audit := cfg.Audit
+	if audit == nil {
+		audit = NewStderrAuditLogger(nil)
+	}
+	allowed := make(map[uint32]bool, len(cfg.AllowedUIDs))
+	for k, v := range cfg.AllowedUIDs {
+		if v {
+			allowed[k] = true
+		}
+	}
+	rl := cfg.RateLimiter
+	if rl == nil {
+		rl = NewRateLimiter(20, 10*time.Second)
+	}
+	return &Handler{
+		allowedUIDs:   allowed,
+		credGetter:    cfg.CredGetter,
+		executor:      cfg.Executor,
+		audit:         audit,
+		sem:           make(chan struct{}, maxConc),
+		ioTimeout:     ioTO,
+		actionTimeout: actTO,
+		rateLimiter:   rl,
+		dryRun:        cfg.DryRun,
+	}
+}
+
+func (h *Handler) writeResponse(conn net.Conn, ok bool, data any, errMsg string) {
+	raw, err := helperproto.EncodeResponse(ok, data, errMsg)
+	if err != nil {
+		return
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(h.ioTimeout))
+	_, _ = conn.Write(raw)
+	if cw, canCloseWrite := conn.(interface{ CloseWrite() error }); canCloseWrite {
+		_ = cw.CloseWrite()
+	}
+}
+
+func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
+	start := time.Now()
+	defer conn.Close()
+
+	// Step 1: verify peer identity before allocating concurrency slots or reading body.
+	if h.credGetter == nil {
+		h.audit.Log(AuditEntry{
+			Timestamp:    time.Now().UTC(),
+			Action:       "auth.reject",
+			ParamSummary: "-",
+			OK:           false,
+			Error:        "pengambil kredensial peer tidak tersedia",
+			DryRun:       h.dryRun,
+			DurationMS:   time.Since(start).Milliseconds(),
+		})
+		return
+	}
+
+	cred, err := h.credGetter.GetPeerCred(conn)
+	if err != nil {
+		h.audit.Log(AuditEntry{
+			Timestamp:    time.Now().UTC(),
+			Action:       "auth.reject",
+			ParamSummary: "-",
+			OK:           false,
+			Error:        fmt.Sprintf("gagal membaca SO_PEERCRED: %v", err),
+			DryRun:       h.dryRun,
+			DurationMS:   time.Since(start).Milliseconds(),
+		})
+		return
+	}
+
+	if !h.allowedUIDs[cred.UID] {
+		h.audit.Log(AuditEntry{
+			Timestamp:    time.Now().UTC(),
+			PeerUID:      cred.UID,
+			PeerPID:      cred.PID,
+			Action:       "auth.reject",
+			ParamSummary: "-",
+			OK:           false,
+			Error:        fmt.Sprintf("uid %d tidak diizinkan", cred.UID),
+			DryRun:       h.dryRun,
+			DurationMS:   time.Since(start).Milliseconds(),
+		})
+		// Close immediately without reading or responding.
+		return
+	}
+
+	// Step 2: enforce concurrency limit (default 4).
+	select {
+	case h.sem <- struct{}{}:
+		defer func() { <-h.sem }()
+	default:
+		msg := "helper sedang sibuk (batas konkurensi tercapai)"
+		h.audit.Log(AuditEntry{
+			Timestamp:    time.Now().UTC(),
+			PeerUID:      cred.UID,
+			PeerPID:      cred.PID,
+			Action:       "concurrency.limit",
+			ParamSummary: "-",
+			OK:           false,
+			Error:        msg,
+			DryRun:       h.dryRun,
+			DurationMS:   time.Since(start).Milliseconds(),
+		})
+		h.writeResponse(conn, false, nil, msg)
+		return
+	}
+
+	// Step 3: enforce simple per-UID rate limit.
+	if !h.rateLimiter.Allow(cred.UID) {
+		msg := "terlalu banyak permintaan ke helper, coba sebentar lagi"
+		h.audit.Log(AuditEntry{
+			Timestamp:    time.Now().UTC(),
+			PeerUID:      cred.UID,
+			PeerPID:      cred.PID,
+			Action:       "rate.limit",
+			ParamSummary: "-",
+			OK:           false,
+			Error:        msg,
+			DryRun:       h.dryRun,
+			DurationMS:   time.Since(start).Milliseconds(),
+		})
+		h.writeResponse(conn, false, nil, msg)
+		return
+	}
+
+	// Step 4: bounded read + strict JSON schema validation.
+	_ = conn.SetReadDeadline(time.Now().Add(h.ioTimeout))
+	req, err := helperproto.DecodeAndValidateRequest(conn)
+	if err != nil {
+		h.audit.Log(AuditEntry{
+			Timestamp:    time.Now().UTC(),
+			PeerUID:      cred.UID,
+			PeerPID:      cred.PID,
+			Action:       "request.invalid",
+			ParamSummary: "-",
+			OK:           false,
+			Error:        err.Error(),
+			DryRun:       h.dryRun,
+			DurationMS:   time.Since(start).Milliseconds(),
+		})
+		h.writeResponse(conn, false, nil, err.Error())
+		return
+	}
+
+	// Step 5: execute allowlisted action with bounded timeout.
+	actCtx, cancel := context.WithTimeout(ctx, h.actionTimeout)
+	defer cancel()
+
+	var result any
+	switch req.Action {
+	case helperproto.ActionHelperPing:
+		result, err = h.executor.Ping(actCtx)
+	case helperproto.ActionSystemInfoPrivileged:
+		result, err = h.executor.PrivilegedInfo(actCtx)
+	case helperproto.ActionPowerReboot:
+		result, err = h.executor.Reboot(actCtx)
+	case helperproto.ActionPowerShutdown:
+		result, err = h.executor.Shutdown(actCtx)
+	case helperproto.ActionServiceRestart:
+		result, err = h.executor.RestartService(actCtx, req.Unit)
+	default:
+		err = fmt.Errorf("aksi tidak dikenal: %s", req.Action)
+	}
+
+	if err != nil {
+		h.audit.Log(AuditEntry{
+			Timestamp:    time.Now().UTC(),
+			PeerUID:      cred.UID,
+			PeerPID:      cred.PID,
+			Action:       req.Action,
+			ParamSummary: helperproto.SummarizeParams(req),
+			OK:           false,
+			Error:        err.Error(),
+			DryRun:       h.dryRun,
+			DurationMS:   time.Since(start).Milliseconds(),
+		})
+		h.writeResponse(conn, false, nil, err.Error())
+		return
+	}
+
+	h.audit.Log(AuditEntry{
+		Timestamp:    time.Now().UTC(),
+		PeerUID:      cred.UID,
+		PeerPID:      cred.PID,
+		Action:       req.Action,
+		ParamSummary: helperproto.SummarizeParams(req),
+		OK:           true,
+		DryRun:       h.dryRun,
+		DurationMS:   time.Since(start).Milliseconds(),
+	})
+	h.writeResponse(conn, true, result, "")
+}
