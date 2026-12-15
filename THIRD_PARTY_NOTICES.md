@@ -1,31 +1,40 @@
 # THIRD-PARTY NOTICES — KIDEA OS
 
-Dokumen ini dihasilkan otomatis oleh `scripts/generate-notices.py` sebagai inventaris komponen pihak ketiga dalam proyek **KIDEA OS** (`kidead/` dan `web/`).
+Dokumen ini dihasilkan otomatis oleh `scripts/generate-notices.py` sebagai inventaris komponen pihak ketiga beserta status **kompatibilitasnya terhadap lisensi proyek Apache-2.0** (Hak Cipta © 2026 Mhd. Khavi Badrian).
 Modul atau paket yang lisensinya belum dapat diverifikasi dari berkas lisensi lokal/lockfile ditandai secara eksplisit sebagai **`TIDAK PASTI`**.
+
+## Ringkasan Kompatibilitas Apache-2.0
+
+| Lapisan Dependensi | Total | Kompatibel Penuh | Kompatibel (Dengan Catatan) | TIDAK KOMPATIBEL | TIDAK PASTI |
+|---|---:|---:|---:|---:|---:|
+| Backend Go (`kidead/`) | 15 | 15 | 0 | 0 | 0 |
+| Frontend npm (`web/`) | 163 | 149 | 14 | 0 | 0 |
+
+> **Catatan Upstream `NOTICE`:** Modul Go berlisensi Apache-2.0 (`github.com/tetratelabs/wazero` — Copyright 2020-2023 wazero authors, dan `gopkg.in/yaml.v3` — Copyright 2011-2016 Canonical Ltd.) membawa berkas `NOTICE` upstream yang wajib dipertahankan pemberitahuannya saat redistribusi biner/sumber sesuai Klausul 4(d) Apache-2.0.
 
 ---
 
 ## 1. Dependensi Backend Go (`kidead/go.mod` & `go list -m all`)
 
-Total modul terdeteksi oleh `go list -m all`: **15** (`9` ditandai `TIDAK PASTI` karena modul transitif tidak terunduh di cache lokal `GOPATH`).
+Total modul terdeteksi oleh `go list -m all`: **15** (`0` berstatus `TIDAK PASTI`).
 
-| Modul Go | Versi | Status `go.mod` | Lisensi | Sumber Verifikasi |
-|---|---|---|---|---|
-| `github.com/ncruces/go-sqlite3` | `v0.25.2` | direct | **MIT** | `LICENSE` |
-| `github.com/skip2/go-qrcode` | `v0.0.0-20200617195104-da1b6568686e` | direct | **MIT** | `LICENSE` |
-| `golang.org/x/sys` | `v0.33.0` | direct | **BSD-3-Clause** | `LICENSE` |
-| `github.com/dchest/siphash` | `v1.2.3` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
-| `github.com/google/uuid` | `v1.6.0` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
-| `github.com/ncruces/julianday` | `v1.0.0` | indirect / transitif | **MIT** | `LICENSE` |
-| `github.com/ncruces/sort` | `v0.1.5` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
-| `github.com/psanford/httpreadat` | `v0.1.0` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
-| `github.com/tetratelabs/wazero` | `v1.9.0` | indirect / transitif | **Apache-2.0** | `LICENSE` |
-| `golang.org/x/crypto` | `v0.38.0` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
-| `golang.org/x/sync` | `v0.14.0` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
-| `golang.org/x/text` | `v0.25.0` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
-| `gopkg.in/check.v1` | `v0.0.0-20161208181325-20d25e280405` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
-| `gopkg.in/yaml.v3` | `v3.0.1` | indirect / transitif | **MIT AND Apache-2.0** | `LICENSE` |
-| `lukechampine.com/adiantum` | `v1.1.1` | indirect / transitif | **TIDAK PASTI** | `Modul tidak terunduh di cache Go lokal` |
+| Modul Go | Versi | Status `go.mod` | Lisensi | Kompatibilitas Apache-2.0 | Sumber Verifikasi |
+|---|---|---|---|---|---|
+| `github.com/ncruces/go-sqlite3` | `v0.25.2` | direct | **MIT** | Kompatibel | `LICENSE` |
+| `github.com/skip2/go-qrcode` | `v0.0.0-20200617195104-da1b6568686e` | direct | **MIT** | Kompatibel | `LICENSE` |
+| `golang.org/x/sys` | `v0.33.0` | direct | **BSD-3-Clause** | Kompatibel | `LICENSE` |
+| `github.com/dchest/siphash` | `v1.2.3` | indirect / transitif | **CC0-1.0** | Kompatibel | `LICENSE` |
+| `github.com/google/uuid` | `v1.6.0` | indirect / transitif | **BSD-3-Clause** | Kompatibel | `LICENSE` |
+| `github.com/ncruces/julianday` | `v1.0.0` | indirect / transitif | **MIT** | Kompatibel | `LICENSE` |
+| `github.com/ncruces/sort` | `v0.1.5` | indirect / transitif | **MIT-0** | Kompatibel | `LICENSE` |
+| `github.com/psanford/httpreadat` | `v0.1.0` | indirect / transitif | **MIT** | Kompatibel | `LICENSE` |
+| `github.com/tetratelabs/wazero` | `v1.9.0` | indirect / transitif | **Apache-2.0** | Kompatibel | `LICENSE + NOTICE` |
+| `golang.org/x/crypto` | `v0.38.0` | indirect / transitif | **BSD-3-Clause** | Kompatibel | `LICENSE` |
+| `golang.org/x/sync` | `v0.14.0` | indirect / transitif | **BSD-3-Clause** | Kompatibel | `LICENSE` |
+| `golang.org/x/text` | `v0.25.0` | indirect / transitif | **BSD-3-Clause** | Kompatibel | `LICENSE` |
+| `gopkg.in/check.v1` | `v0.0.0-20161208181325-20d25e280405` | indirect / transitif | **BSD-2-Clause** | Kompatibel | `LICENSE` |
+| `gopkg.in/yaml.v3` | `v3.0.1` | indirect / transitif | **MIT AND Apache-2.0** | Kompatibel | `LICENSE + NOTICE` |
+| `lukechampine.com/adiantum` | `v1.1.1` | indirect / transitif | **MIT** | Kompatibel | `LICENSE` |
 
 ---
 
@@ -36,190 +45,190 @@ Total modul terdeteksi oleh `go list -m all`: **15** (`9` ditandai `TIDAK PASTI`
 
 ### 2.1 Dependensi Langsung (`dependencies` & `devDependencies`)
 
-| Paket npm | Versi Terkunci | Kategori | Lisensi SPDX |
-|---|---|---|---|
-| `@fontsource/roboto` | `5.3.1` | dependencies | **OFL-1.1** |
-| `@tailwindcss/vite` | `4.3.5` | devDependencies | **MIT** |
-| `@types/react` | `18.3.32` | devDependencies | **MIT** |
-| `@types/react-dom` | `18.3.7` | devDependencies | **MIT** |
-| `@vitejs/plugin-react` | `4.7.0` | devDependencies | **MIT** |
-| `lucide-react` | `0.469.0` | dependencies | **ISC** |
-| `react` | `18.3.1` | dependencies | **MIT** |
-| `react-dom` | `18.3.1` | dependencies | **MIT** |
-| `tailwindcss` | `4.3.5` | devDependencies | **MIT** |
-| `typescript` | `5.9.3` | devDependencies | **Apache-2.0** |
-| `vite` | `6.4.6` | devDependencies | **MIT** |
+| Paket npm | Versi Terkunci | Kategori | Lisensi SPDX | Kompatibilitas Apache-2.0 |
+|---|---|---|---|---|
+| `@fontsource/roboto` | `5.3.1` | dependencies | **OFL-1.1** | Kompatibel (Catatan: lisensi font; boleh dibundel sebagai web font, tidak boleh menjual font terpisah) |
+| `@tailwindcss/vite` | `4.3.5` | devDependencies | **MIT** | Kompatibel |
+| `@types/react` | `18.3.32` | devDependencies | **MIT** | Kompatibel |
+| `@types/react-dom` | `18.3.7` | devDependencies | **MIT** | Kompatibel |
+| `@vitejs/plugin-react` | `4.7.0` | devDependencies | **MIT** | Kompatibel |
+| `lucide-react` | `0.469.0` | dependencies | **ISC** | Kompatibel |
+| `react` | `18.3.1` | dependencies | **MIT** | Kompatibel |
+| `react-dom` | `18.3.1` | dependencies | **MIT** | Kompatibel |
+| `tailwindcss` | `4.3.5` | devDependencies | **MIT** | Kompatibel |
+| `typescript` | `5.9.3` | devDependencies | **Apache-2.0** | Kompatibel |
+| `vite` | `6.4.6` | devDependencies | **MIT** | Kompatibel |
 
 ### 2.2 Seluruh Paket npm Terkunci (`web/package-lock.json`)
 
 <details>
-<summary>Lihat daftar lengkap 163 paket npm beserta lisensinya</summary>
+<summary>Lihat daftar lengkap 163 paket npm beserta lisensi dan kompatibilitas Apache-2.0</summary>
 
-| Paket npm | Versi | Lingkup | Lisensi SPDX |
-|---|---|---|---|
-| `@fontsource/roboto` | `5.3.1` | dependencies | OFL-1.1 |
-| `@tailwindcss/vite` | `4.3.5` | devDependencies | MIT |
-| `@types/react` | `18.3.32` | devDependencies | MIT |
-| `@types/react-dom` | `18.3.7` | devDependencies | MIT |
-| `@vitejs/plugin-react` | `4.7.0` | devDependencies | MIT |
-| `lucide-react` | `0.469.0` | dependencies | ISC |
-| `react` | `18.3.1` | dependencies | MIT |
-| `react-dom` | `18.3.1` | dependencies | MIT |
-| `tailwindcss` | `4.3.5` | devDependencies | MIT |
-| `typescript` | `5.9.3` | devDependencies | Apache-2.0 |
-| `vite` | `6.4.6` | devDependencies | MIT |
-| `@babel/code-frame` | `7.29.17` | transitive | MIT |
-| `@babel/compat-data` | `7.29.17` | transitive | MIT |
-| `@babel/core` | `7.29.19` | transitive | MIT |
-| `@babel/generator` | `7.29.19` | transitive | MIT |
-| `@babel/helper-compilation-targets` | `7.29.17` | transitive | MIT |
-| `@babel/helper-globals` | `7.29.17` | transitive | MIT |
-| `@babel/helper-module-imports` | `7.29.17` | transitive | MIT |
-| `@babel/helper-module-transforms` | `7.29.17` | transitive | MIT |
-| `@babel/helper-plugin-utils` | `7.29.17` | transitive | MIT |
-| `@babel/helper-string-parser` | `7.29.17` | transitive | MIT |
-| `@babel/helper-validator-identifier` | `7.29.17` | transitive | MIT |
-| `@babel/helper-validator-option` | `7.29.17` | transitive | MIT |
-| `@babel/helpers` | `7.29.19` | transitive | MIT |
-| `@babel/parser` | `7.29.19` | transitive | MIT |
-| `@babel/plugin-transform-react-jsx-self` | `7.29.7` | transitive | MIT |
-| `@babel/plugin-transform-react-jsx-source` | `7.29.7` | transitive | MIT |
-| `@babel/template` | `7.29.17` | transitive | MIT |
-| `@babel/traverse` | `7.29.18` | transitive | MIT |
-| `@babel/types` | `7.29.18` | transitive | MIT |
-| `@emnapi/core` | `1.11.3` | transitive | MIT |
-| `@emnapi/runtime` | `1.11.3` | transitive | MIT |
-| `@emnapi/wasi-threads` | `1.2.3` | transitive | MIT |
-| `@esbuild/aix-ppc64` | `0.25.12` | transitive | MIT |
-| `@esbuild/android-arm` | `0.25.12` | transitive | MIT |
-| `@esbuild/android-arm64` | `0.25.12` | transitive | MIT |
-| `@esbuild/android-x64` | `0.25.12` | transitive | MIT |
-| `@esbuild/darwin-arm64` | `0.25.12` | transitive | MIT |
-| `@esbuild/darwin-x64` | `0.25.12` | transitive | MIT |
-| `@esbuild/freebsd-arm64` | `0.25.12` | transitive | MIT |
-| `@esbuild/freebsd-x64` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-arm` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-arm64` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-ia32` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-loong64` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-mips64el` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-ppc64` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-riscv64` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-s390x` | `0.25.12` | transitive | MIT |
-| `@esbuild/linux-x64` | `0.25.12` | transitive | MIT |
-| `@esbuild/netbsd-arm64` | `0.25.12` | transitive | MIT |
-| `@esbuild/netbsd-x64` | `0.25.12` | transitive | MIT |
-| `@esbuild/openbsd-arm64` | `0.25.12` | transitive | MIT |
-| `@esbuild/openbsd-x64` | `0.25.12` | transitive | MIT |
-| `@esbuild/openharmony-arm64` | `0.25.12` | transitive | MIT |
-| `@esbuild/sunos-x64` | `0.25.12` | transitive | MIT |
-| `@esbuild/win32-arm64` | `0.25.12` | transitive | MIT |
-| `@esbuild/win32-ia32` | `0.25.12` | transitive | MIT |
-| `@esbuild/win32-x64` | `0.25.12` | transitive | MIT |
-| `@jridgewell/gen-mapping` | `0.3.13` | transitive | MIT |
-| `@jridgewell/remapping` | `2.3.5` | transitive | MIT |
-| `@jridgewell/resolve-uri` | `3.1.3` | transitive | MIT |
-| `@jridgewell/sourcemap-codec` | `1.6.0` | transitive | MIT |
-| `@jridgewell/trace-mapping` | `0.3.31` | transitive | MIT |
-| `@napi-rs/wasm-runtime` | `1.2.2` | transitive | MIT |
-| `@rolldown/pluginutils` | `1.0.0-beta.27` | transitive | MIT |
-| `@rollup/rollup-android-arm-eabi` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-android-arm64` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-android-x64` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-darwin-arm64` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-darwin-x64` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-freebsd-arm64` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-freebsd-x64` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-arm-gnueabihf` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-arm-musleabihf` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-arm64-gnu` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-arm64-musl` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-loong64-gnu` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-loong64-musl` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-ppc64-gnu` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-ppc64-musl` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-riscv64-gnu` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-riscv64-musl` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-s390x-gnu` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-x64-gnu` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-linux-x64-musl` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-openbsd-x64` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-openharmony-arm64` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-win32-arm64-msvc` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-win32-ia32-msvc` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-win32-x64-gnu` | `4.70.2` | transitive | MIT |
-| `@rollup/rollup-win32-x64-msvc` | `4.70.2` | transitive | MIT |
-| `@tailwindcss/node` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-android-arm64` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-darwin-arm64` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-darwin-x64` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-freebsd-x64` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-linux-arm-gnueabihf` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-linux-arm64-gnu` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-linux-arm64-musl` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-linux-x64-gnu` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-linux-x64-musl` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-wasm32-wasi` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-win32-arm64-msvc` | `4.3.5` | transitive | MIT |
-| `@tailwindcss/oxide-win32-x64-msvc` | `4.3.5` | transitive | MIT |
-| `@tybys/wasm-util` | `0.10.3` | transitive | MIT |
-| `@types/babel__core` | `7.20.5` | transitive | MIT |
-| `@types/babel__generator` | `7.27.1` | transitive | MIT |
-| `@types/babel__template` | `7.4.4` | transitive | MIT |
-| `@types/babel__traverse` | `7.28.0` | transitive | MIT |
-| `@types/estree` | `1.0.11` | transitive | MIT |
-| `@types/prop-types` | `15.7.15` | transitive | MIT |
-| `baseline-browser-mapping` | `2.11.44` | transitive | Apache-2.0 |
-| `browserslist` | `4.29.6` | transitive | MIT |
-| `caniuse-lite` | `1.0.30001832` | transitive | CC-BY-4.0 |
-| `convert-source-map` | `2.0.0` | transitive | MIT |
-| `csstype` | `3.2.4` | transitive | MIT |
-| `debug` | `4.4.3` | transitive | MIT |
-| `detect-libc` | `2.1.2` | transitive | Apache-2.0 |
-| `electron-to-chromium` | `1.5.506` | transitive | ISC |
-| `enhanced-resolve` | `5.27.2` | transitive | MIT |
-| `esbuild` | `0.25.12` | transitive | MIT |
-| `escalade` | `3.2.0` | transitive | MIT |
-| `fdir` | `6.5.0` | transitive | MIT |
-| `fsevents` | `2.3.3` | transitive | MIT |
-| `gensync` | `1.0.0-beta.2` | transitive | MIT |
-| `graceful-fs` | `4.2.12` | transitive | BlueOak-1.0.0 |
-| `jiti` | `2.7.0` | transitive | MIT |
-| `js-tokens` | `4.0.0` | transitive | MIT |
-| `jsesc` | `3.1.0` | transitive | MIT |
-| `json5` | `2.2.3` | transitive | MIT |
-| `lightningcss` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-android-arm64` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-darwin-arm64` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-darwin-x64` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-freebsd-x64` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-linux-arm-gnueabihf` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-linux-arm64-gnu` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-linux-arm64-musl` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-linux-x64-gnu` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-linux-x64-musl` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-win32-arm64-msvc` | `1.33.0` | transitive | MPL-2.0 |
-| `lightningcss-win32-x64-msvc` | `1.33.0` | transitive | MPL-2.0 |
-| `loose-envify` | `1.4.0` | transitive | MIT |
-| `lru-cache` | `5.1.1` | transitive | ISC |
-| `magic-string` | `1.4.5` | transitive | MIT |
-| `ms` | `2.1.3` | transitive | MIT |
-| `nanoid` | `3.3.20` | transitive | MIT |
-| `node-releases` | `2.0.69` | transitive | MIT |
-| `picocolors` | `1.1.1` | transitive | ISC |
-| `picomatch` | `4.0.7` | transitive | MIT |
-| `postcss` | `8.5.35` | transitive | MIT |
-| `react-refresh` | `0.17.0` | transitive | MIT |
-| `rollup` | `4.70.2` | transitive | MIT |
-| `scheduler` | `0.23.2` | transitive | MIT |
-| `semver` | `6.3.2` | transitive | ISC |
-| `source-map-js` | `1.3.0` | transitive | BSD-3-Clause |
-| `tapable` | `2.3.6` | transitive | MIT |
-| `tinyglobby` | `0.2.17` | transitive | MIT |
-| `tslib` | `2.8.1` | transitive | 0BSD |
-| `update-browserslist-db` | `1.4.0` | transitive | MIT |
-| `yallist` | `3.1.1` | transitive | ISC |
+| Paket npm | Versi | Lingkup | Lisensi SPDX | Kompatibilitas Apache-2.0 |
+|---|---|---|---|---|
+| `@fontsource/roboto` | `5.3.1` | dependencies | OFL-1.1 | Kompatibel (Catatan: lisensi font; boleh dibundel sebagai web font, tidak boleh menjual font terpisah) |
+| `@tailwindcss/vite` | `4.3.5` | devDependencies | MIT | Kompatibel |
+| `@types/react` | `18.3.32` | devDependencies | MIT | Kompatibel |
+| `@types/react-dom` | `18.3.7` | devDependencies | MIT | Kompatibel |
+| `@vitejs/plugin-react` | `4.7.0` | devDependencies | MIT | Kompatibel |
+| `lucide-react` | `0.469.0` | dependencies | ISC | Kompatibel |
+| `react` | `18.3.1` | dependencies | MIT | Kompatibel |
+| `react-dom` | `18.3.1` | dependencies | MIT | Kompatibel |
+| `tailwindcss` | `4.3.5` | devDependencies | MIT | Kompatibel |
+| `typescript` | `5.9.3` | devDependencies | Apache-2.0 | Kompatibel |
+| `vite` | `6.4.6` | devDependencies | MIT | Kompatibel |
+| `@babel/code-frame` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/compat-data` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/core` | `7.29.19` | dev/transitive | MIT | Kompatibel |
+| `@babel/generator` | `7.29.19` | dev/transitive | MIT | Kompatibel |
+| `@babel/helper-compilation-targets` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/helper-globals` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/helper-module-imports` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/helper-module-transforms` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/helper-plugin-utils` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/helper-string-parser` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/helper-validator-identifier` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/helper-validator-option` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/helpers` | `7.29.19` | dev/transitive | MIT | Kompatibel |
+| `@babel/parser` | `7.29.19` | dev/transitive | MIT | Kompatibel |
+| `@babel/plugin-transform-react-jsx-self` | `7.29.7` | dev/transitive | MIT | Kompatibel |
+| `@babel/plugin-transform-react-jsx-source` | `7.29.7` | dev/transitive | MIT | Kompatibel |
+| `@babel/template` | `7.29.17` | dev/transitive | MIT | Kompatibel |
+| `@babel/traverse` | `7.29.18` | dev/transitive | MIT | Kompatibel |
+| `@babel/types` | `7.29.18` | dev/transitive | MIT | Kompatibel |
+| `@emnapi/core` | `1.11.3` | dev/transitive | MIT | Kompatibel |
+| `@emnapi/runtime` | `1.11.3` | dev/transitive | MIT | Kompatibel |
+| `@emnapi/wasi-threads` | `1.2.3` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/aix-ppc64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/android-arm` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/android-arm64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/android-x64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/darwin-arm64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/darwin-x64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/freebsd-arm64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/freebsd-x64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-arm` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-arm64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-ia32` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-loong64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-mips64el` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-ppc64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-riscv64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-s390x` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/linux-x64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/netbsd-arm64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/netbsd-x64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/openbsd-arm64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/openbsd-x64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/openharmony-arm64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/sunos-x64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/win32-arm64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/win32-ia32` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@esbuild/win32-x64` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `@jridgewell/gen-mapping` | `0.3.13` | dev/transitive | MIT | Kompatibel |
+| `@jridgewell/remapping` | `2.3.5` | dev/transitive | MIT | Kompatibel |
+| `@jridgewell/resolve-uri` | `3.1.3` | dev/transitive | MIT | Kompatibel |
+| `@jridgewell/sourcemap-codec` | `1.6.0` | dev/transitive | MIT | Kompatibel |
+| `@jridgewell/trace-mapping` | `0.3.31` | dev/transitive | MIT | Kompatibel |
+| `@napi-rs/wasm-runtime` | `1.2.2` | dev/transitive | MIT | Kompatibel |
+| `@rolldown/pluginutils` | `1.0.0-beta.27` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-android-arm-eabi` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-android-arm64` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-android-x64` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-darwin-arm64` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-darwin-x64` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-freebsd-arm64` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-freebsd-x64` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-arm-gnueabihf` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-arm-musleabihf` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-arm64-gnu` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-arm64-musl` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-loong64-gnu` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-loong64-musl` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-ppc64-gnu` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-ppc64-musl` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-riscv64-gnu` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-riscv64-musl` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-s390x-gnu` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-x64-gnu` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-linux-x64-musl` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-openbsd-x64` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-openharmony-arm64` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-win32-arm64-msvc` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-win32-ia32-msvc` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-win32-x64-gnu` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@rollup/rollup-win32-x64-msvc` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/node` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-android-arm64` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-darwin-arm64` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-darwin-x64` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-freebsd-x64` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-linux-arm-gnueabihf` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-linux-arm64-gnu` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-linux-arm64-musl` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-linux-x64-gnu` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-linux-x64-musl` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-wasm32-wasi` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-win32-arm64-msvc` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tailwindcss/oxide-win32-x64-msvc` | `4.3.5` | dev/transitive | MIT | Kompatibel |
+| `@tybys/wasm-util` | `0.10.3` | dev/transitive | MIT | Kompatibel |
+| `@types/babel__core` | `7.20.5` | dev/transitive | MIT | Kompatibel |
+| `@types/babel__generator` | `7.27.1` | dev/transitive | MIT | Kompatibel |
+| `@types/babel__template` | `7.4.4` | dev/transitive | MIT | Kompatibel |
+| `@types/babel__traverse` | `7.28.0` | dev/transitive | MIT | Kompatibel |
+| `@types/estree` | `1.0.11` | dev/transitive | MIT | Kompatibel |
+| `@types/prop-types` | `15.7.15` | dev/transitive | MIT | Kompatibel |
+| `baseline-browser-mapping` | `2.11.44` | dev/transitive | Apache-2.0 | Kompatibel |
+| `browserslist` | `4.29.6` | dev/transitive | MIT | Kompatibel |
+| `caniuse-lite` | `1.0.30001832` | dev/transitive | CC-BY-4.0 | Kompatibel (Catatan: wajib atribusi; dev/transitive/data build-time) |
+| `convert-source-map` | `2.0.0` | dev/transitive | MIT | Kompatibel |
+| `csstype` | `3.2.4` | dev/transitive | MIT | Kompatibel |
+| `debug` | `4.4.3` | dev/transitive | MIT | Kompatibel |
+| `detect-libc` | `2.1.2` | dev/transitive | Apache-2.0 | Kompatibel |
+| `electron-to-chromium` | `1.5.506` | dev/transitive | ISC | Kompatibel |
+| `enhanced-resolve` | `5.27.2` | dev/transitive | MIT | Kompatibel |
+| `esbuild` | `0.25.12` | dev/transitive | MIT | Kompatibel |
+| `escalade` | `3.2.0` | dev/transitive | MIT | Kompatibel |
+| `fdir` | `6.5.0` | dev/transitive | MIT | Kompatibel |
+| `fsevents` | `2.3.3` | dev/transitive | MIT | Kompatibel |
+| `gensync` | `1.0.0-beta.2` | dev/transitive | MIT | Kompatibel |
+| `graceful-fs` | `4.2.12` | dev/transitive | BlueOak-1.0.0 | Kompatibel |
+| `jiti` | `2.7.0` | dev/transitive | MIT | Kompatibel |
+| `js-tokens` | `4.0.0` | runtime/transitive | MIT | Kompatibel |
+| `jsesc` | `3.1.0` | dev/transitive | MIT | Kompatibel |
+| `json5` | `2.2.3` | dev/transitive | MIT | Kompatibel |
+| `lightningcss` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-android-arm64` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-darwin-arm64` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-darwin-x64` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-freebsd-x64` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-linux-arm-gnueabihf` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-linux-arm64-gnu` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-linux-arm64-musl` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-linux-x64-gnu` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-linux-x64-musl` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-win32-arm64-msvc` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `lightningcss-win32-x64-msvc` | `1.33.0` | dev/transitive | MPL-2.0 | Kompatibel (Catatan: weak copyleft per-berkas; dev/transitive/build-time) |
+| `loose-envify` | `1.4.0` | runtime/transitive | MIT | Kompatibel |
+| `lru-cache` | `5.1.1` | dev/transitive | ISC | Kompatibel |
+| `magic-string` | `1.4.5` | dev/transitive | MIT | Kompatibel |
+| `ms` | `2.1.3` | dev/transitive | MIT | Kompatibel |
+| `nanoid` | `3.3.20` | dev/transitive | MIT | Kompatibel |
+| `node-releases` | `2.0.69` | dev/transitive | MIT | Kompatibel |
+| `picocolors` | `1.1.1` | dev/transitive | ISC | Kompatibel |
+| `picomatch` | `4.0.7` | dev/transitive | MIT | Kompatibel |
+| `postcss` | `8.5.35` | dev/transitive | MIT | Kompatibel |
+| `react-refresh` | `0.17.0` | dev/transitive | MIT | Kompatibel |
+| `rollup` | `4.70.2` | dev/transitive | MIT | Kompatibel |
+| `scheduler` | `0.23.2` | runtime/transitive | MIT | Kompatibel |
+| `semver` | `6.3.2` | dev/transitive | ISC | Kompatibel |
+| `source-map-js` | `1.3.0` | dev/transitive | BSD-3-Clause | Kompatibel |
+| `tapable` | `2.3.6` | dev/transitive | MIT | Kompatibel |
+| `tinyglobby` | `0.2.17` | dev/transitive | MIT | Kompatibel |
+| `tslib` | `2.8.1` | dev/transitive | 0BSD | Kompatibel |
+| `update-browserslist-db` | `1.4.0` | dev/transitive | MIT | Kompatibel |
+| `yallist` | `3.1.1` | dev/transitive | ISC | Kompatibel |
 
 </details>
 
@@ -243,7 +252,7 @@ Seluruh foto wallpaper bawaan berasal dari Pexels dan disimpan lokal agar berfun
 
 > **Peringatan Risiko Merek Dagang (Trademark & Brand Assets):**
 > Direktori `kidead/internal/apps/bundled/` meng-embed ikon/logo resmi aplikasi pihak ketiga ke dalam binary `kidead` via `//go:embed bundled/*` (`kidead/internal/apps/bundled.go`).
-> Logo dan nama produk umumnya dilindungi hak merek dagang (*trademark*) masing-masing pemilik proyek/perusahaan dan **tidak otomatis tercakup** oleh lisensi kode open-source (MIT/Apache/GPL). Sebelum rilis komersial atau distribusi ISO publik secara luas, pemilik proyek harus memverifikasi pedoman penggunaan merek tiap penerbit atau menyediakan mekanisme unduh ikon langsung dari sumber resmi / penggantian ikon generik bila diperlukan.
+> Logo dan nama produk umumnya dilindungi hak merek dagang (*trademark*) masing-masing pemilik proyek/perusahaan dan **tidak otomatis tercakup** oleh lisensi Apache-2.0 maupun lisensi kode aplikasi terkait. Analisis risiko dan opsi penanganannya didokumentasikan di `docs/logo-policy.md` serta `TRADEMARKS.md` Bagian 3.
 
 Total entri sumber logo di `catalog/sources.json`: **153** aplikasi.
 
@@ -412,11 +421,11 @@ Total entri sumber logo di `catalog/sources.json`: **153** aplikasi.
 
 ## 5. Alat Build Eksternal & Basis ISO (Tidak Di-commit ke Git)
 
-Alat berikut dipakai secara lokal saat membangun dan menguji ISO Debian (lihat `iso/tools/README.md`), dan sengaja dikecualikan dari repositori Git:
+Alat berikut dipakai secara lokal saat membangun dan menguji ISO Debian (lihat `iso/tools/README.md` serta catatan teknis kewajiban distribusi di `docs/distribution-notes.md`), dan sengaja dikecualikan dari repositori Git:
 
 | Komponen | Versi Terpasang Lokal | Lisensi | Catatan Kepatuhan |
 |---|---|---|---|
-| **Debian 13.8.0 amd64 netinst ISO** | `13.8.0` | Debian Free Software Guidelines (GPL, LGPL, MIT, BSD, dll.) | Jika ISO turunan didistribusikan ke publik, kewajiban *Corresponding Source* paket GPL/LGPL Debian berlaku. |
+| **Debian 13.8.0 amd64 netinst ISO** | `13.8.0` | Debian Free Software Guidelines (GPL, LGPL, MIT, BSD, dll.) | Jika ISO turunan didistribusikan ke publik, kewajiban *Corresponding Source* paket GPL/LGPL Debian berlaku (lihat `docs/distribution-notes.md`). |
 | **QEMU** (`iso/tools/qemu/`) | `11.1.93` | GPL-2.0-or-later / LGPL (lihat `iso/tools/qemu/COPYING`) | Hanya alat uji lokal; jangan dibundel ke produk komersial tertutup tanpa kepatuhan GPL/LGPL. |
 | **xorriso** (`iso/tools/usr/bin/xorriso.exe`) | `1.5.8.2-1` (MSYS2) | **GPL-3.0-or-later** | Hanya alat build ISO; jangan didistribusikan ulang tanpa sumber padanan GPLv3. |
 | **7-Zip** (`iso/tools/7zip/`) | `26.06` | GNU LGPL + pembatasan kode unRAR | Alat bantu ekstraksi lokal di Windows. |
