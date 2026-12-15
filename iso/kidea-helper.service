@@ -1,0 +1,40 @@
+[Unit]
+Description=KIDEA OS Privileged Helper
+After=systemd-journald.service
+Before=kidead.service
+
+[Service]
+User=root
+Group=kidea-svc
+RuntimeDirectory=kidea
+RuntimeDirectoryMode=0750
+UMask=0017
+ExecStart=/usr/local/bin/kidea-helper --socket /run/kidea/helper.sock --group kidea-svc
+Restart=on-failure
+RestartSec=3
+MemoryMax=64M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER
+AmbientCapabilities=
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

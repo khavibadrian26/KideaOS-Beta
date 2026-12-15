@@ -1,7 +1,7 @@
 [Unit]
 Description=KIDEA OS Control
-After=network-online.target docker.service
-Wants=network-online.target
+After=network-online.target docker.service kidea-helper.service
+Wants=network-online.target kidea-helper.service
 
 [Service]
 User=kidea-svc

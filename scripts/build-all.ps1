@@ -54,13 +54,14 @@ try {
         Pop-Location
     }
 
-    # 2. Cross-compile kidead for linux/amd64 with embedded VERSION + Commit + BuildTime
+    # 2. Cross-compile kidead and kidea-helper for linux/amd64 with embedded VERSION + Commit + BuildTime
     $distDir = Join-Path $Root 'dist-linux'
     New-Item -ItemType Directory -Force -Path $distDir | Out-Null
     $kideadOut = Join-Path $distDir 'kidead'
+    $helperOut = Join-Path $distDir 'kidea-helper'
     $ldflags = "-s -w -X kidead/internal/buildinfo.Version=$version -X kidead/internal/buildinfo.Commit=$commitShort -X kidead/internal/buildinfo.BuildTime=$builtAt"
 
-    Write-Host '==> Building dist-linux/kidead (linux/amd64, CGO_ENABLED=0)...'
+    Write-Host '==> Building dist-linux/kidead and dist-linux/kidea-helper (linux/amd64, CGO_ENABLED=0)...'
     $kideadDir = Join-Path $Root 'kidead'
     Push-Location $kideadDir
     $prevCgo = $env:CGO_ENABLED
@@ -71,6 +72,8 @@ try {
         $env:GOOS = 'linux'
         $env:GOARCH = 'amd64'
         & go build -trimpath -ldflags $ldflags -o $kideadOut .
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & go build -trimpath -ldflags $ldflags -o $helperOut ./cmd/kidea-helper
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } finally {
         $env:CGO_ENABLED = $prevCgo
@@ -90,7 +93,7 @@ try {
 
     # 4. Generate deterministic SHA256SUMS + manifest.json
     $targets = @()
-    foreach ($fixed in @('kidead', 'README.md', 'test-kidea-linux.sh')) {
+    foreach ($fixed in @('kidead', 'kidea-helper', 'README.md', 'test-kidea-linux.sh')) {
         $p = Join-Path $distDir $fixed
         if (Test-Path $p) {
             $targets += Get-Item $p
@@ -127,7 +130,7 @@ try {
     $manifestJson = $manifestObj | ConvertTo-Json -Depth 5
     [System.IO.File]::WriteAllText((Join-Path $distDir 'manifest.json'), ($manifestJson -replace "`r`n", "`n") + "`n", $utf8NoBom)
 
-    Write-Host "==> Done: dist-linux/kidead + $($records.Count) checksummed files written to dist-linux/manifest.json & SHA256SUMS" -ForegroundColor Green
+    Write-Host "==> Done: dist-linux/kidead + dist-linux/kidea-helper + $($records.Count) checksummed files written to dist-linux/manifest.json & SHA256SUMS" -ForegroundColor Green
 } finally {
     Pop-Location
 }

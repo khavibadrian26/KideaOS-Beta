@@ -13,6 +13,7 @@ expected = "3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e"
 parser = argparse.ArgumentParser()
 parser.add_argument("--output", type=Path, default=Path("KIDEA-OS-0.3.0-amd64.iso"))
 parser.add_argument("--daemon", type=Path, default=Path("kidead-v0.3.0-amd64"))
+parser.add_argument("--helper", type=Path, default=Path("kidea-helper-v0.3.0-amd64"))
 args = parser.parse_args()
 out = args.output
 if os.name == "nt":
@@ -34,9 +35,10 @@ with tempfile.TemporaryDirectory(prefix="remaster-",dir=".") as d:
     tmp=Path(d).resolve().relative_to(Path.cwd())
     payload=tmp/"kidea"
     payload.mkdir()
-    for name in ("preseed.cfg","install.sh","kidead.service","kidea-console.service"):
+    for name in ("preseed.cfg","install.sh","kidea-helper.service","kidead.service","kidea-console.service"):
         shutil.copyfile(name,payload/name)
     shutil.copyfile(args.daemon,payload/"kidead")
+    shutil.copyfile(args.helper,payload/"kidea-helper")
     shutil.copytree("../web/dist",payload/"web")
     for p in [payload,*payload.rglob("*")]:
         p.chmod(0o755 if p.is_dir() else 0o644)
