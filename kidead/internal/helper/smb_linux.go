@@ -47,6 +47,23 @@ func (e *LinuxExecutor) smbSharesPath() string {
 	return DefaultSMBSharesPath
 }
 
+func (e *LinuxExecutor) smbUsersMapPath() string {
+	if strings.TrimSpace(e.SMBUsersMapPath) != "" {
+		return e.SMBUsersMapPath
+	}
+	return DefaultSMBUsersMapPath
+}
+
+func (e *LinuxExecutor) syncUsersMap(ctx context.Context, extraUsers []string) error {
+	combined := append([]string(nil), e.listManagedSMBUsers(ctx)...)
+	combined = append(combined, extraUsers...)
+	rendered, err := RenderSMBUsersMap(combined)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(e.smbUsersMapPath(), []byte(rendered), 0o644)
+}
+
 func checkExecBinary(configured, fallback string) (string, error) {
 	p := strings.TrimSpace(configured)
 	if p == "" {
@@ -208,6 +225,17 @@ func (e *LinuxExecutor) SMBSync(ctx context.Context, params helperproto.SMBSyncP
 
 	mainConfPath := e.smbConfPath()
 	sharesConfPath := e.smbSharesPath()
+	usersMapPath := e.smbUsersMapPath()
+
+	var shareUsers []string
+	for _, s := range params.Shares {
+		if s.Enabled {
+			shareUsers = append(shareUsers, s.AllowedUsers...)
+		}
+	}
+	if err := e.syncUsersMap(ctx, shareUsers); err != nil {
+		return helperproto.SMBSyncResult{}, fmt.Errorf("gagal menulis %s: %w", usersMapPath, err)
+	}
 
 	prevMainBytes, err := os.ReadFile(mainConfPath)
 	hadPrevMain := err == nil
@@ -220,7 +248,7 @@ func (e *LinuxExecutor) SMBSync(ctx context.Context, params helperproto.SMBSyncP
 		return helperproto.SMBSyncResult{}, fmt.Errorf("gagal membaca %s: %w", sharesConfPath, err)
 	}
 
-	nextMain := MergeMainSMBConf(string(prevMainBytes), hadPrevMain, sharesConfPath)
+	nextMain := MergeMainSMBConf(string(prevMainBytes), hadPrevMain, sharesConfPath, usersMapPath)
 	if !hadPrevMain || nextMain != string(prevMainBytes) {
 		if err := writeFileAtomic(mainConfPath, []byte(nextMain), 0o644); err != nil {
 			return helperproto.SMBSyncResult{}, fmt.Errorf("gagal menulis %s: %w", mainConfPath, err)
@@ -290,6 +318,9 @@ func (e *LinuxExecutor) SMBSetUser(ctx context.Context, params helperproto.SMBUs
 	if out, eerr := runFixedCommand(ctx, smbpasswdBin, "", "-e", sysUser); eerr != nil {
 		return helperproto.SMBUserResult{}, fmt.Errorf("gagal mengaktifkan akun SMB untuk %s: %v (%s)", params.Username, eerr, out)
 	}
+	if err := e.syncUsersMap(ctx, []string{params.Username}); err != nil {
+		return helperproto.SMBUserResult{}, fmt.Errorf("akun SMB diaktifkan tetapi gagal memperbarui peta pengguna Samba: %w", err)
+	}
 
 	return helperproto.SMBUserResult{
 		Username: params.Username,
@@ -317,6 +348,11 @@ func (e *LinuxExecutor) SMBRemoveUser(ctx context.Context, params helperproto.SM
 			if out, uerr := runFixedCommand(ctx, userdelBin, "", sysUser); uerr != nil {
 				return helperproto.SMBUserResult{}, fmt.Errorf("gagal menghapus akun sistem SMB %s: %v (%s)", params.Username, uerr, out)
 			}
+		}
+	}
+	if _, err := checkExecBinary(e.SmbdPath, defaultSmbdPath); err == nil {
+		if merr := e.syncUsersMap(ctx, nil); merr != nil {
+			return helperproto.SMBUserResult{}, fmt.Errorf("akun SMB dihapus tetapi gagal memperbarui peta pengguna Samba: %w", merr)
 		}
 	}
 

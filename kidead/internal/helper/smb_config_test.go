@@ -92,26 +92,40 @@ func TestRenderSMBConfigSecurityDefaults(t *testing.T) {
 }
 
 func TestMergeMainSMBConfAndParseShares(t *testing.T) {
-	fresh := MergeMainSMBConf("", false, "/etc/samba/kidea-shares.conf")
-	for _, must := range []string{"map to guest = never", "disable netbios = yes", "include = /etc/samba/kidea-shares.conf"} {
+	fresh := MergeMainSMBConf("", false, "/etc/samba/kidea-shares.conf", "/etc/samba/kidea-users.map")
+	for _, must := range []string{
+		"map to guest = never",
+		"disable netbios = yes",
+		"username map = /etc/samba/kidea-users.map",
+		"include = /etc/samba/kidea-shares.conf",
+	} {
 		if !strings.Contains(fresh, must) {
 			t.Fatalf("expected %q in fresh smb.conf:\n%s", must, fresh)
 		}
 	}
 
-	// Idempotent when include is already present.
-	again := MergeMainSMBConf(fresh, true, "/etc/samba/kidea-shares.conf")
+	// Idempotent when both directives are already present.
+	again := MergeMainSMBConf(fresh, true, "/etc/samba/kidea-shares.conf", "/etc/samba/kidea-users.map")
 	if again != fresh {
 		t.Fatalf("expected idempotent merge:\ngot:\n%s\nwant:\n%s", again, fresh)
 	}
 
-	// Existing smb.conf with [global] and another section inserts include inside [global].
+	// Existing smb.conf with [global] and another section inserts missing directives inside [global].
 	existing := "[global]\n   workgroup = MYNAS\n\n[homes]\n   browseable = no\n"
-	merged := MergeMainSMBConf(existing, true, "/etc/samba/kidea-shares.conf")
+	merged := MergeMainSMBConf(existing, true, "/etc/samba/kidea-shares.conf", "/etc/samba/kidea-users.map")
+	idxMap := strings.Index(merged, "username map = /etc/samba/kidea-users.map")
 	idxInclude := strings.Index(merged, "include = /etc/samba/kidea-shares.conf")
 	idxHomes := strings.Index(merged, "[homes]")
-	if idxInclude < 0 || idxInclude > idxHomes {
-		t.Fatalf("expected include inside [global] before [homes]:\n%s", merged)
+	if idxMap < 0 || idxInclude < 0 || idxMap > idxHomes || idxInclude > idxHomes {
+		t.Fatalf("expected username map and include inside [global] before [homes]:\n%s", merged)
+	}
+
+	usersMap, err := RenderSMBUsersMap([]string{"budi", "admin", "budi"})
+	if err != nil {
+		t.Fatalf("RenderSMBUsersMap failed: %v", err)
+	}
+	if !strings.Contains(usersMap, "kidea-smb-admin = admin\n") || !strings.Contains(usersMap, "kidea-smb-budi = budi\n") {
+		t.Fatalf("unexpected users map:\n%s", usersMap)
 	}
 
 	parsed := ParseActiveSMBShares("# comment\n[Keluarga]\npath=/x\n; [Ignored]\n[Arsip]\n")

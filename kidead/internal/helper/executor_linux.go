@@ -30,6 +30,7 @@ type LinuxExecutor struct {
 	NASRoot          string
 	SMBConfPath      string
 	SMBSharesPath    string
+	SMBUsersMapPath  string
 	SmbdPath         string
 	SMBPasswdPath    string
 	PDBEditPath      string
@@ -56,6 +57,7 @@ func NewLinuxExecutorWithNASRoot(nasRoot string) *LinuxExecutor {
 		NASRoot:          nasRoot,
 		SMBConfPath:      DefaultSMBConfPath,
 		SMBSharesPath:    DefaultSMBSharesPath,
+		SMBUsersMapPath:  DefaultSMBUsersMapPath,
 		SmbdPath:         defaultSmbdPath,
 		SMBPasswdPath:    defaultSMBPasswdPath,
 		PDBEditPath:      defaultPDBEditPath,

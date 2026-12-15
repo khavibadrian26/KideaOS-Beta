@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	DefaultNASRoot       = "/var/lib/kidea/nas-storage"
-	DefaultSMBConfPath   = "/etc/samba/smb.conf"
-	DefaultSMBSharesPath = "/etc/samba/kidea-shares.conf"
-	SMBSystemUserPrefix  = "kidea-smb-"
+	DefaultNASRoot         = "/var/lib/kidea/nas-storage"
+	DefaultSMBConfPath     = "/etc/samba/smb.conf"
+	DefaultSMBSharesPath   = "/etc/samba/kidea-shares.conf"
+	DefaultSMBUsersMapPath = "/etc/samba/kidea-users.map"
+	SMBSystemUserPrefix    = "kidea-smb-"
 )
 
 // SMBSystemUser maps a validated KIDEA username to an isolated nologin SMB system user.
@@ -190,9 +191,44 @@ func ParseActiveSMBShares(content string) []string {
 	return shares
 }
 
-// MergeMainSMBConf ensures smb.conf loads sharesIncludePath safely without duplicate includes.
-func MergeMainSMBConf(existing string, hasExisting bool, sharesIncludePath string) string {
+// RenderSMBUsersMap maps isolated kidea-smb-<user> accounts back to KIDEA usernames
+// so users can sign in from Windows/macOS with their normal KIDEA username.
+func RenderSMBUsersMap(usernames []string) (string, error) {
+	seen := make(map[string]struct{}, len(usernames))
+	clean := make([]string, 0, len(usernames))
+	for _, u := range usernames {
+		trimmed := strings.TrimSpace(u)
+		if trimmed == "" {
+			continue
+		}
+		if err := helperproto.ValidateSMBUsername(trimmed); err != nil {
+			return "", err
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		clean = append(clean, trimmed)
+	}
+	sort.Strings(clean)
+
+	var sb strings.Builder
+	sb.WriteString("# Managed by kidea-helper (KIDEA OS). Do not edit manually.\n")
+	for _, u := range clean {
+		sb.WriteString(SMBSystemUserPrefix)
+		sb.WriteString(u)
+		sb.WriteString(" = ")
+		sb.WriteString(u)
+		sb.WriteByte('\n')
+	}
+	return sb.String(), nil
+}
+
+// MergeMainSMBConf ensures smb.conf loads sharesIncludePath and usersMapPath safely
+// inside [global] without duplicating directives.
+func MergeMainSMBConf(existing string, hasExisting bool, sharesIncludePath, usersMapPath string) string {
 	includeLine := "   include = " + sharesIncludePath
+	usersMapLine := "   username map = " + usersMapPath
 	if !hasExisting || strings.TrimSpace(existing) == "" {
 		return strings.Join([]string{
 			"# Managed base Samba configuration by kidea-helper (KIDEA OS)",
@@ -208,22 +244,39 @@ func MergeMainSMBConf(existing string, hasExisting bool, sharesIncludePath strin
 			"   load printers = no",
 			"   printing = bsd",
 			"   printcap name = /dev/null",
+			usersMapLine,
 			includeLine,
 			"",
 		}, "\n")
 	}
 
 	lines := strings.Split(strings.ReplaceAll(existing, "\r\n", "\n"), "\n")
-	targetNorm := strings.ToLower(strings.TrimSpace("include = " + sharesIncludePath))
+	includeNorm := strings.ToLower(strings.TrimSpace("include = " + sharesIncludePath))
+	mapNorm := strings.ToLower(strings.TrimSpace("username map = " + usersMapPath))
+	var hasInclude, hasUsersMap bool
 	for _, raw := range lines {
 		trimmed := strings.TrimSpace(raw)
 		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
 			continue
 		}
 		normalized := strings.Join(strings.Fields(strings.ToLower(trimmed)), " ")
-		if normalized == targetNorm {
-			return existing
+		if normalized == includeNorm {
+			hasInclude = true
 		}
+		if normalized == mapNorm {
+			hasUsersMap = true
+		}
+	}
+	if hasInclude && hasUsersMap {
+		return existing
+	}
+
+	var missing []string
+	if !hasUsersMap {
+		missing = append(missing, usersMapLine)
+	}
+	if !hasInclude {
+		missing = append(missing, includeLine)
 	}
 
 	inGlobal := false
@@ -243,13 +296,13 @@ func MergeMainSMBConf(existing string, hasExisting bool, sharesIncludePath strin
 	}
 
 	if insertIdx >= 0 {
-		out := make([]string, 0, len(lines)+1)
+		out := make([]string, 0, len(lines)+len(missing))
 		out = append(out, lines[:insertIdx]...)
-		out = append(out, includeLine)
+		out = append(out, missing...)
 		out = append(out, lines[insertIdx:]...)
 		return strings.Join(out, "\n")
 	}
 
 	trimmedEnd := strings.TrimRight(strings.ReplaceAll(existing, "\r\n", "\n"), "\n")
-	return trimmedEnd + "\n\n[global]\n" + includeLine + "\n"
+	return trimmedEnd + "\n\n[global]\n" + strings.Join(missing, "\n") + "\n"
 }
