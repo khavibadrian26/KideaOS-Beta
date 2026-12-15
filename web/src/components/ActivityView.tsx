@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useMemo, useState } from 'react';
 import { Activity, AlertCircle, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { LogEntry } from '../types';

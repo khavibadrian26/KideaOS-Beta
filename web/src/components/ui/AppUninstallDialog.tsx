@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
 import type { AppItem } from '../../types';

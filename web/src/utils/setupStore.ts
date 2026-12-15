@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 export type UiMode = 'simple' | 'advanced';
 export type InstallPath = 'diy' | 'kidea-nas' | 'it-partner';
 export type SetupGoal = 'share-folder' | 'photos' | 'computer-backup';

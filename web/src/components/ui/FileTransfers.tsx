@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Upload, X } from 'lucide-react';
 import { api, formatBytes } from '../../api';

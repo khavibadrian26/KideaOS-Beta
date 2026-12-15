@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useEffect, useMemo, useState } from 'react';
 import { UserPlus, Trash2, KeyRound, Lock, Shield, User as UserIcon } from 'lucide-react';
 import { api } from '../api';

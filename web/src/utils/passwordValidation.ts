@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 export const PASSWORD_POLICY_MESSAGE =
   'Kata sandi minimal 8 karakter dan harus berisi kombinasi huruf dan angka.';
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React from 'react';
 import { formatBytes, formatUptime } from '../api';
 import type { SystemMetrics } from '../types';

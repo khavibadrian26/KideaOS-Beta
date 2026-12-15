@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useEffect, useId, useState } from 'react';
 import {
   AlertCircle, AlertTriangle, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight,

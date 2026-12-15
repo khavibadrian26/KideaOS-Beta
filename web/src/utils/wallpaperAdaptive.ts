@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 export interface WallpaperSample {
   luminance: number; // 0..1 average WCAG relative luminance
   topLuminance: number; // 0..1 average relative luminance of top 30% (TopBar zone)

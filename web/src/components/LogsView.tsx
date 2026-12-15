@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { LogEntry } from '../types';

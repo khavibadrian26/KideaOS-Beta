@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React from 'react';
 import { ArrowRight, BookOpen, CheckCircle2, HelpCircle, Info, ShieldAlert } from 'lucide-react';
 import type { NavPage, SystemMetrics } from '../types';

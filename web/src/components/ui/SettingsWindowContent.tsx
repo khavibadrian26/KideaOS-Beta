@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useEffect, useState } from 'react';
 import { HardDrive, Lock, Moon, Network, Palette, Sun } from 'lucide-react';
 import { api, formatBytes } from '../../api';
