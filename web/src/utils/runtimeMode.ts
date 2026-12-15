@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import type { SystemMetrics } from '../types';
 
 export type RuntimeMode = 'live' | 'preview' | 'offline';

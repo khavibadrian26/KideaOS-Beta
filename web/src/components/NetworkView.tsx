@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useMemo } from 'react';
 import { formatBytes } from '../api';
 import type { AppItem, NetInterface, SystemMetrics } from '../types';

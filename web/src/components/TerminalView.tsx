@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useRef, useState } from 'react';
 import { Terminal, Play, Trash2, Copy } from 'lucide-react';
 import { api } from '../api';

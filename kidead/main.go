@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package main
 
 import (
@@ -10,6 +12,7 @@ import (
 	"kidead/internal/ai"
 	"kidead/internal/apps"
 	"kidead/internal/auth"
+	"kidead/internal/buildinfo"
 	"kidead/internal/fleet"
 	"kidead/internal/settings"
 	"kidead/internal/storage"
@@ -94,7 +97,13 @@ func main() {
 	webDir := flag.String("web-dir", "../web/dist", "Path to built KIDEA Control web frontend")
 	https := flag.Bool("https", false, "Use per-device HTTPS certificate")
 	showConsole := flag.Bool("console", false, "Display LAN address and owner activation on local console")
+	showVersion := flag.Bool("version", false, "Print KIDEA daemon version and commit hash")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("kidead %s (commit %s)\n", buildinfo.Version, buildinfo.Commit)
+		return
+	}
 
 	if *dataDir == "" {
 		cwd, _ := os.Getwd()
@@ -1026,7 +1035,7 @@ func main() {
 	addr := fmt.Sprintf("%s:%d", *bind, *port)
 
 	fmt.Println("============================================================")
-	fmt.Println("  KIDEA Server Daemon v0.3.0 — KIDEA Control")
+	fmt.Printf("  KIDEA Server Daemon v%s (%s) — KIDEA Control\n", buildinfo.Version, buildinfo.Commit)
 	scheme := "http"
 	if *https {
 		scheme = "https"

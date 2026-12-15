@@ -18,17 +18,29 @@ ai_config.json
 users.json
 fleet.json
 
+*.secret
+*.jks
+id_rsa*
+id_ed25519*
+
 # Dependencies & build outputs
 web/node_modules/
 web/dist/
 dist-linux/kidead
 dist-linux/kidead.candidate
 dist-linux/web/
+dist-linux/SHA256SUMS
+dist-linux/manifest.json
+dist-linux/*.tar.gz
+dist-linux/*.tar.gz.sha256
 kidead/kidead.exe
 kidead/kidead
+*.test
+coverage.out
 
 # ISO build artifacts, large images, VM disks, and bundled external tools
-iso/tools/
+iso/tools/*
+!iso/tools/README.md
 iso/*.iso
 iso/*.iso.sha256
 iso/*.tar.gz

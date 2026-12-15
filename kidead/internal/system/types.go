@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package system
 
 import "time"
@@ -62,6 +64,7 @@ type SystemMetrics struct {
 	HealthScore     int            `json:"healthScore"`
 	HealthStatus    string         `json:"healthStatus"`
 	Version         string         `json:"version"`
+	BuildCommit     string         `json:"buildCommit,omitempty"`
 	Product         string         `json:"product"`
 	Timestamp       time.Time      `json:"timestamp"`
 	History         []HistoryPoint `json:"history"`

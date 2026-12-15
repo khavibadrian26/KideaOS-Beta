@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useEffect, useId, useRef } from 'react';
 import { ChevronDown, Image as ImageIcon, RotateCcw, Upload, X } from 'lucide-react';
 import {

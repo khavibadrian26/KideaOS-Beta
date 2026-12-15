@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package main
 
 import (
@@ -10,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"kidead/internal/buildinfo"
 	"math/big"
 	"net"
 	"os"
@@ -80,7 +83,7 @@ func console(dir string, port int) {
 	var last string
 	for {
 		var b strings.Builder
-		fmt.Fprintln(&b, "KIDEA OS 0.3.0   |   Ctrl+Alt+F2: login Linux")
+		fmt.Fprintf(&b, "KIDEA OS %s   |   Ctrl+Alt+F2: login Linux\n", buildinfo.Version)
 		ips := lanAddresses()
 		pair, err := tls.LoadX509KeyPair(filepath.Join(dir, "server.pem"), filepath.Join(dir, "server.pem"))
 		conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)

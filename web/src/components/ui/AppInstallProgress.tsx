@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useEffect, useRef } from 'react';
 import { CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import type { AppJobEvent } from '../../types';

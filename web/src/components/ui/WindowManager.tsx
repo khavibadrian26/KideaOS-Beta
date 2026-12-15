@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Minus, X } from 'lucide-react';
 
