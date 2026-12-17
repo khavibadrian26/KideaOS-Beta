@@ -22,7 +22,12 @@ func TestBundledCatalogImagesAndLaunchPorts(t *testing.T) {
 		t.Fatal("expected over 100 additions")
 	}
 	seen := map[string]bool{}
+	usedPorts := map[int]string{}
 	for _, app := range catalog {
+		if prev, dup := usedPorts[app.Port]; dup {
+			t.Fatalf("duplicate launch port %d shared by %s and %s", app.Port, prev, app.ID)
+		}
+		usedPorts[app.Port] = app.ID
 		t.Run(app.ID, func(t *testing.T) {
 			if seen[app.ID] {
 				t.Fatal("duplicate ID")
@@ -77,6 +82,62 @@ func TestPostgresPasswordPersistence(t *testing.T) {
 	}
 	if first := write(dir); first != write(dir) || first == write(filepath.Join(t.TempDir(), "postgres")) {
 		t.Fatal("password must persist per install and differ between installations")
+	}
+}
+
+func TestSecret32Persistence(t *testing.T) {
+	env1 := map[string]string{"KIDEA_SECRET_32": "caller-supplied-must-be-ignored"}
+	if err := ensurePersistedHexSecret(env1, "", "KIDEA_SECRET_32", 16); err != nil {
+		t.Fatal(err)
+	}
+	val1 := env1["KIDEA_SECRET_32"]
+	if len(val1) != 32 {
+		t.Fatalf("expected 32-char hex secret, got %d (%q)", len(val1), val1)
+	}
+	envReused := map[string]string{}
+	if err := ensurePersistedHexSecret(envReused, "KIDEA_SECRET_32="+val1+"\n", "KIDEA_SECRET_32", 16); err != nil {
+		t.Fatal(err)
+	}
+	if envReused["KIDEA_SECRET_32"] != val1 {
+		t.Fatalf("expected existing 32-char secret to persist: got %q want %q", envReused["KIDEA_SECRET_32"], val1)
+	}
+	env2 := map[string]string{}
+	if err := ensurePersistedHexSecret(env2, "", "KIDEA_SECRET_32", 16); err != nil {
+		t.Fatal(err)
+	}
+	if len(env2["KIDEA_SECRET_32"]) != 32 || env2["KIDEA_SECRET_32"] == val1 {
+		t.Fatalf("expected distinct 32-char secret per installation")
+	}
+
+	for _, app := range local.Apps {
+		if needsSecret32(app.ID) {
+			stackDir := filepath.Join(t.TempDir(), app.ID)
+			path1, err := writeStackEnvFile(stackDir, map[string]string{})
+			if err != nil {
+				t.Fatalf("writeStackEnvFile(%s): %v", app.ID, err)
+			}
+			raw1, err := os.ReadFile(path1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			for _, line := range strings.Split(string(raw1), "\n") {
+				if v, ok := strings.CutPrefix(strings.TrimSpace(line), "KIDEA_SECRET_32="); ok {
+					got = v
+				}
+			}
+			if len(got) != 32 {
+				t.Fatalf("%s: expected 32-char KIDEA_SECRET_32 in .env, got %q", app.ID, string(raw1))
+			}
+			path2, err := writeStackEnvFile(stackDir, map[string]string{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw2, _ := os.ReadFile(path2)
+			if string(raw1) != string(raw2) {
+				t.Fatalf("%s: .env changed on second write", app.ID)
+			}
+		}
 	}
 }
 

@@ -60,3 +60,12 @@ func needsSecret(id string) bool {
 	}
 	return false
 }
+
+func needsSecret32(id string) bool {
+	for _, app := range local.Apps {
+		if app.ID == id {
+			return strings.Contains(app.ComposeYAML, "${KIDEA_SECRET_32:")
+		}
+	}
+	return false
+}

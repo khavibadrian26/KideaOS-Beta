@@ -136,35 +136,54 @@ func detectHostIPv4() string {
 	return "127.0.0.1"
 }
 
+func ensurePersistedHexSecret(env map[string]string, existingEnvText, key string, numBytes int) error {
+	delete(env, key)
+	for _, line := range strings.Split(existingEnvText, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if value, ok := strings.CutPrefix(line, key+"="); ok && value != "" {
+			env[key] = value
+			return nil
+		}
+	}
+	secret := make([]byte, numBytes)
+	if _, err := rand.Read(secret); err != nil {
+		return err
+	}
+	env[key] = hex.EncodeToString(secret)
+	return nil
+}
+
 func writeStackEnvFile(stackDir string, env map[string]string) (string, error) {
 	if err := os.MkdirAll(stackDir, 0o755); err != nil {
 		return "", err
 	}
 	envPath := filepath.Join(stackDir, ".env")
-	// Keep the initial database password out of the catalog and API responses.
+	// Keep initial database and application secrets out of the catalog and API responses.
 	// Compose reads this file on install, update and subsequent starts.
-	key := "KIDEA_SECRET"
-	if filepath.Base(stackDir) == "postgres" {
-		key = "KIDEA_POSTGRES_PASSWORD"
-	}
-	if key == "KIDEA_POSTGRES_PASSWORD" || needsSecret(filepath.Base(stackDir)) {
-		delete(env, key)
+	appID := filepath.Base(stackDir)
+	needPostgres := appID == "postgres"
+	need64 := !needPostgres && needsSecret(appID)
+	need32 := needsSecret32(appID)
+	if needPostgres || need64 || need32 {
 		old, err := os.ReadFile(envPath)
 		if err != nil && !os.IsNotExist(err) {
 			return "", err
 		}
-		for _, line := range strings.Split(string(old), "\n") {
-			if value, ok := strings.CutPrefix(line, key+"="); ok && value != "" {
-				env[key] = value
-				break
-			}
-		}
-		if env[key] == "" {
-			var secret [32]byte
-			if _, err := rand.Read(secret[:]); err != nil {
+		existing := string(old)
+		if needPostgres {
+			if err := ensurePersistedHexSecret(env, existing, "KIDEA_POSTGRES_PASSWORD", 32); err != nil {
 				return "", err
 			}
-			env[key] = hex.EncodeToString(secret[:])
+		}
+		if need64 {
+			if err := ensurePersistedHexSecret(env, existing, "KIDEA_SECRET", 32); err != nil {
+				return "", err
+			}
+		}
+		if need32 {
+			if err := ensurePersistedHexSecret(env, existing, "KIDEA_SECRET_32", 16); err != nil {
+				return "", err
+			}
 		}
 	}
 	keys := make([]string, 0, len(env))
