@@ -41,6 +41,7 @@ type LinuxExecutor struct {
 	LsblkPath        string
 	MountPath        string
 	UmountPath       string
+	TailscalePath    string
 
 	mu             sync.Mutex
 	powerScheduled bool

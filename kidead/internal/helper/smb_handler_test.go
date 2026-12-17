@@ -81,6 +81,40 @@ func (f *fakeExecutor) USBUnmount(ctx context.Context, params helperproto.USBUnm
 	}, nil
 }
 
+func (f *fakeExecutor) TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error) {
+	f.record(helperproto.ActionTailscaleStatus)
+	return helperproto.TailscaleStatusData{
+		Installed:    true,
+		Running:      true,
+		LoggedIn:     true,
+		BackendState: "Running",
+		SelfIP:       "100.64.0.12",
+		SelfIPs:      []string{"100.64.0.12"},
+		DNSName:      "kidea-nas.tail0001.ts.net",
+		TailnetName:  "demo.ts.net",
+	}, nil
+}
+
+func (f *fakeExecutor) TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error) {
+	f.record(helperproto.ActionTailscaleUp)
+	return helperproto.TailscaleActionResult{
+		Connected:    true,
+		BackendState: "Running",
+		SelfIP:       "100.64.0.12",
+		DNSName:      "kidea-nas.tail0001.ts.net",
+		Detail:       "Terhubung (fakeExecutor)",
+	}, nil
+}
+
+func (f *fakeExecutor) TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error) {
+	f.record(helperproto.ActionTailscaleDown)
+	return helperproto.TailscaleActionResult{
+		Connected:    false,
+		BackendState: "Stopped",
+		Detail:       "Terputus (fakeExecutor)",
+	}, nil
+}
+
 func runHandlerRoundTrip(t *testing.T, exec Executor, dryRun bool, payload string) (helperproto.Response, []AuditEntry) {
 	t.Helper()
 	audit := &fakeAuditLogger{}

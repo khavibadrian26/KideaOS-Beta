@@ -1,11 +1,68 @@
 {
-  "name": "KideaOS",
+  "id": "/",
+  "name": "KideaOS — Server & NAS Rumah",
   "short_name": "KideaOS",
+  "description": "Kelola file NAS, backup otomatis, aplikasi Docker, dan pantau CCTV langsung dari browser atau HP.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0b111e",
+  "background_color": "#0b111e",
   "icons": [
-    { "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/android-chrome-512x512.png", "sizes": "512x512", "type": "image/png" }
+    {
+      "src": "/android-chrome-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/android-chrome-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/android-chrome-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/android-chrome-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
-  "theme_color": "#ffffff",
-  "background_color": "#ffffff",
-  "display": "standalone"
+  "shortcuts": [
+    {
+      "name": "File Saya",
+      "short_name": "File Saya",
+      "description": "Buka folder penyimpanan NAS",
+      "url": "/?open=files",
+      "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "App Store",
+      "short_name": "Aplikasi",
+      "description": "Kelola dan pasang aplikasi server",
+      "url": "/?open=apps",
+      "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Cadangan",
+      "short_name": "Cadangan",
+      "description": "Periksa snapshot dan pemulihan backup",
+      "url": "/?open=backups",
+      "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Akses HP & Jaringan",
+      "short_name": "Jaringan",
+      "description": "Akses jarak jauh, QR HP, dan status jaringan",
+      "url": "/?open=network",
+      "icons": [{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
 }

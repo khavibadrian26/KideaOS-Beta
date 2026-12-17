@@ -34,6 +34,8 @@ const API_ENDPOINTS = [
   { method: 'POST', path: '/api/storage/usb/*', desc: 'Mount or safely unmount removable USB backup drives under /mnt/kidea-usb' },
   { method: 'GET/POST/DEL', path: '/api/backups/*', desc: 'Scheduled backup policies, snapshots (native AES-256/Restic/Rclone) & verified restore' },
   { method: 'GET/POST', path: '/api/notifications/*', desc: 'Proactive alert rules & Telegram/ntfy/Webhook/SMTP test delivery' },
+  { method: 'GET/POST', path: '/api/remote/*', desc: 'Anti-CGNAT remote access status (LAN/Tailscale/Cloudflare), config & mobile QR PNG' },
+  { method: 'ANY', path: '/app-proxy/*', desc: 'Authenticated reverse proxy for installed HTTP/HTTPS & loopback containers' },
   { method: 'GET/POST', path: '/api/setup/state', desc: 'Beginner onboarding wizard state persisted in SQLite' },
   { method: 'GET/POST', path: '/api/apps/*', desc: 'Container actions (install/start/stop/restart/uninstall), logs & Compose' },
   { method: 'GET/POST/DEL', path: '/api/fleet/nodes', desc: 'Multi-server Hub node registration & agent enrollment command' },

@@ -71,7 +71,7 @@ Respons gagal:
 
 ## 4. Daftar Allowlist Aksi
 
-Hanya 9 nama aksi berikut yang diterima (di luar daftar ini otomatis ditolak):
+Hanya aksi terstruktur berikut yang diterima (di luar daftar ini otomatis ditolak):
 
 | Aksi (`action`) | Parameter (`params`) | Perilaku & Eksekusi Nyata Linux |
 |---|---|---|
@@ -87,12 +87,15 @@ Hanya 9 nama aksi berikut yang diterima (di luar daftar ini otomatis ditolak):
 | `disk.smart` | `{"device":"sda"}` | Memeriksa kesehatan disk (S.M.A.R.T) secara read-only melalui `/usr/sbin/smartctl --json=c -i -A -H /dev/<device>`. Nama perangkat divalidasi ketat (`^[a-z0-9]{2,16}$`). Jika disk virtual / perangkat tidak mendukung S.M.A.R.T, mengembalikan `status: "unsupported"` / `"unavailable"` (tidak pernah memalsukan sehat). |
 | `disk.usb.mount` | `{"device":"sdb1","label":"..."}` | Memverifikasi lewat `lsblk --json` bahwa perangkat adalah partisi USB/lepas-pasang ber-filesystem aman (`ext4`, `exfat`, `vfat`, `ntfs`, `ntfs3`, `btrfs`, `xfs`) dan **bukan** disk sistem (`/`, `/boot`, `/usr`, `/var`, dll.), lalu memasang dengan `nosuid,nodev,noexec` ke `/mnt/kidea-usb/<label>`. |
 | `disk.usb.unmount` | `{"mountPoint":"/mnt/kidea-usb/..."}` | Memverifikasi `mountPoint` berada tepat satu level di bawah `/mnt/kidea-usb` tanpa traversal/symlink lalu menjalankan `/usr/bin/umount` dan membersihkan direktori kosong. |
+| `remote.tailscale.status` | Kosong / `{}` | Membaca status Tailscale secara read-only melalui `/usr/bin/tailscale status --json` (status terpasang, berjalan, IP Tailnet, MagicDNS, atau `authUrl` bila butuh login). |
+| `remote.tailscale.up` | `{"authKey":"tskey-auth-...","hostname":"...","acceptDns":true}` (opsional) | Memvalidasi `authKey` & `hostname` ketat tanpa karakter shell, lalu menjalankan `/usr/bin/tailscale up --timeout=8s`. `authKey` tidak pernah dicatat di audit log maupun error. |
+| `remote.tailscale.down` | Kosong / `{}` | Memutuskan koneksi node Tailscale melalui `/usr/bin/tailscale down`. |
 
 Semua pemanggilan proses luar di `LinuxExecutor`:
-- Menggunakan `exec.CommandContext` dengan path absolut (`/usr/bin/systemctl`, `/usr/bin/testparm`, `/usr/bin/smbpasswd`, `/usr/bin/pdbedit`, `/usr/sbin/useradd`, `/usr/sbin/userdel`, `/usr/sbin/smartctl`, `/usr/bin/lsblk`, `/usr/bin/mount`, `/usr/bin/umount`) dan larik argumen terpisah.
+- Menggunakan `exec.CommandContext` dengan path absolut (`/usr/bin/systemctl`, `/usr/bin/testparm`, `/usr/bin/smbpasswd`, `/usr/bin/pdbedit`, `/usr/sbin/useradd`, `/usr/sbin/userdel`, `/usr/sbin/smartctl`, `/usr/bin/lsblk`, `/usr/bin/mount`, `/usr/bin/umount`, `/usr/bin/tailscale`) dan larik argumen terpisah.
 - **Tidak pernah** memanggil shell (`/bin/sh -c`) dan **tidak pernah** melakukan interpolasi string perintah.
 - Menetapkan environment bersih (`PATH=/usr/sbin:/usr/bin:/sbin:/bin`, `LANG=C.UTF-8`, `LC_ALL=C.UTF-8`).
-- Kata sandi SMB **tidak pernah** dicatat di `AuditEntry.ParamSummary` maupun pesan error.
+- Kata sandi SMB dan `authKey` Tailscale **tidak pernah** dicatat di `AuditEntry.ParamSummary` maupun pesan error.
 
 ---
 

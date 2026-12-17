@@ -258,7 +258,31 @@ export function App() {
 
   useEffect(() => {
     if (!sessionReady) return;
+    const openShortcut = (): Exclude<NavPage, 'dashboard'> | null => {
+      const raw = new URLSearchParams(window.location.search).get('open');
+      if (!raw) return null;
+      const map: Record<string, Exclude<NavPage, 'dashboard'>> = {
+        files: 'my-files',
+        'my-files': 'my-files',
+        apps: 'applications',
+        applications: 'applications',
+        backups: 'backups',
+        network: 'network',
+      };
+      const mapped = map[raw.toLowerCase()];
+      return mapped && canVisit(mapped, isAdmin) ? mapped : null;
+    };
     const restore = () => {
+      const shortcut = openShortcut();
+      if (shortcut) {
+        const mode: UiMode = loadUiMode() === 'advanced' && isAdmin ? 'advanced' : 'simple';
+        setPreferredMode(mode);
+        setMobileOpen(false);
+        setPaletteOpen(false);
+        setActiveWindow(shortcut);
+        history.replaceState(null, '', window.location.pathname + '#' + mode + '/' + shortcut);
+        return;
+      }
       const route = readLocation(location.hash, loadUiMode(), isAdmin);
       setPreferredMode(route.mode);
       setMobileOpen(false);
@@ -978,7 +1002,16 @@ export function App() {
           title: 'Jaringan',
           icon: Network,
           size: 'medium',
-          content: wrap(<NetworkView metrics={metrics} apps={apps} compact={settings.compactTables} />),
+          content: wrap(
+            <NetworkView
+              metrics={metrics}
+              apps={apps}
+              compact={settings.compactTables}
+              onToast={pushToast}
+              onNavigate={handleNavigate}
+              readOnly={isViewerOnly}
+            />
+          ),
         };
       case 'containers':
         return {

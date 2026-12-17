@@ -10,6 +10,10 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import './index.css';
 import './components/AdvancedLayout.css';
 import './components/ui/FloatingDock.css';
+import { initPwaPromptCapture, registerServiceWorker } from './utils/pwa';
+
+initPwaPromptCapture();
+registerServiceWorker();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

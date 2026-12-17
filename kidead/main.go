@@ -19,6 +19,7 @@ import (
 	"kidead/internal/helperclient"
 	"kidead/internal/helperproto"
 	"kidead/internal/notify"
+	"kidead/internal/remote"
 	"kidead/internal/settings"
 	"kidead/internal/storage"
 	"kidead/internal/system"
@@ -148,6 +149,7 @@ func main() {
 	}
 	settingsMgr := settings.NewManager(*dataDir)
 	helperClient := helperclient.New(*helperSocket)
+	remoteMgr := remote.NewManager(*dataDir, *port, *https, helperClient, collector.AddLog)
 	notifyMgr := notify.NewManager(*dataDir, collector.AddLog)
 	backupMgr := backup.NewManager(*dataDir, nasMgr.RootDir(), collector.AddLog)
 	bgCtx, bgCancel := context.WithCancel(context.Background())
@@ -551,6 +553,11 @@ func main() {
 	mux.HandleFunc("/api/backups/snapshots", requireAuth(newBackupSnapshotsHandler(backupMgr)))
 	mux.HandleFunc("/api/notifications/config", requireAuth(newNotificationsConfigHandler(notifyMgr)))
 	mux.HandleFunc("/api/notifications/test", requireAuth(newNotificationsTestHandler(notifyMgr)))
+	mux.HandleFunc("/api/remote/status", requireAuth(newRemoteStatusHandler(remoteMgr, appStore)))
+	mux.HandleFunc("/api/remote/config", requireAuth(newRemoteConfigHandler(remoteMgr, collector.AddLog)))
+	mux.HandleFunc("/api/remote/tailscale", requireAuth(newRemoteTailscaleHandler(remoteMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/remote/qr", requireAuth(newRemoteQRHandler(remoteMgr, appStore)))
+	mux.HandleFunc("/app-proxy/", newAppProxyHandler(authMgr, remoteMgr, appStoreLookup(appStore)))
 	mux.HandleFunc("/api/setup/state", requireAuth(newSetupStateHandler(authMgr)))
 
 	// --- Applications & Containers API ---
@@ -1042,7 +1049,7 @@ func main() {
 			if info, err := os.Stat(absTarget); err == nil && !info.IsDir() {
 				if strings.HasPrefix(reqPath, "/assets/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-				} else if reqPath == "/index.html" {
+				} else if reqPath == "/index.html" || reqPath == "/sw.js" || reqPath == "/manifest.json" {
 					w.Header().Set("Cache-Control", "no-cache")
 				}
 				http.ServeFile(w, r, absTarget)
@@ -1135,7 +1142,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 
 func viewerRead(path string) bool {
 	switch path {
-	case "/api/settings", "/api/system/metrics", "/api/system/stream", "/api/storage/overview", "/api/storage/smart", "/api/backups/status":
+	case "/api/settings", "/api/system/metrics", "/api/system/stream", "/api/storage/overview", "/api/storage/smart", "/api/backups/status", "/api/remote/status", "/api/remote/qr":
 		return true
 	}
 	return false

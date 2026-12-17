@@ -86,6 +86,7 @@ type ValidatedRequest struct {
 	DiskSMART     *DiskSMARTParams
 	USBMount      *USBMountParams
 	USBUnmount    *USBUnmountParams
+	TailscaleUp   *TailscaleUpParams
 }
 
 // ValidateServiceUnit checks exact unit identity against the fixed allowlist.
@@ -130,7 +131,7 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 	}
 
 	switch req.Action {
-	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus:
+	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus, ActionTailscaleStatus, ActionTailscaleDown:
 		p := bytes.TrimSpace(req.Params)
 		if len(p) > 0 && !bytes.Equal(p, []byte("null")) {
 			var empty EmptyParams
@@ -139,6 +140,19 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 			}
 		}
 		return ValidatedRequest{Action: req.Action}, nil
+
+	case ActionTailscaleUp:
+		p := bytes.TrimSpace(req.Params)
+		var tp TailscaleUpParams
+		if len(p) > 0 && !bytes.Equal(p, []byte("null")) {
+			if err := decodeStrictJSON(p, &tp); err != nil {
+				return ValidatedRequest{}, fmt.Errorf("parameter remote.tailscale.up tidak valid: %w", err)
+			}
+			if err := ValidateTailscaleUpParams(&tp); err != nil {
+				return ValidatedRequest{}, err
+			}
+		}
+		return ValidatedRequest{Action: req.Action, TailscaleUp: &tp}, nil
 
 	case ActionServiceRestart:
 		p := bytes.TrimSpace(req.Params)
@@ -279,6 +293,19 @@ func SummarizeParams(v ValidatedRequest) string {
 	case ActionUSBUnmount:
 		if v.USBUnmount != nil {
 			return "mountPoint=" + v.USBUnmount.MountPoint
+		}
+	case ActionTailscaleUp:
+		if v.TailscaleUp != nil {
+			hasKey := v.TailscaleUp.AuthKey != ""
+			if hasKey && v.TailscaleUp.Hostname != "" {
+				return "authKey=set hostname=" + v.TailscaleUp.Hostname
+			}
+			if hasKey {
+				return "authKey=set"
+			}
+			if v.TailscaleUp.Hostname != "" {
+				return "hostname=" + v.TailscaleUp.Hostname
+			}
 		}
 	}
 	return "-"

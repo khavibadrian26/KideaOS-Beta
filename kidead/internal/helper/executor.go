@@ -26,6 +26,9 @@ type Executor interface {
 	DiskSMART(ctx context.Context, params helperproto.DiskSMARTParams) (helperproto.DiskSMARTData, error)
 	USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error)
 	USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error)
+	TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error)
+	TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error)
+	TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error)
 }
 
 // ResolveSystemdUnit maps allowlisted short names to exact systemd unit names.
@@ -179,5 +182,32 @@ func (d *DryRunExecutor) USBUnmount(ctx context.Context, params helperproto.USBU
 		MountPoint: params.MountPoint,
 		Unmounted:  false,
 		Detail:     "dry-run: pelepasan USB disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error) {
+	return helperproto.TailscaleStatusData{
+		Installed:    false,
+		BackendState: "NotInstalled",
+		Detail:       "dry-run: pemeriksaan status Tailscale disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error) {
+	if err := helperproto.ValidateTailscaleUpParams(&params); err != nil {
+		return helperproto.TailscaleActionResult{}, err
+	}
+	return helperproto.TailscaleActionResult{
+		Connected:    false,
+		BackendState: "DryRun",
+		Detail:       "dry-run: penyambungan Tailscale disimulasikan tanpa mengubah host",
+	}, nil
+}
+
+func (d *DryRunExecutor) TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error) {
+	return helperproto.TailscaleActionResult{
+		Connected:    false,
+		BackendState: "Stopped",
+		Detail:       "dry-run: pemutusan Tailscale disimulasikan",
 	}, nil
 }

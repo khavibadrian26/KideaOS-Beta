@@ -153,6 +153,21 @@ func (f *fakeHelperClient) USBUnmount(ctx context.Context, params helperproto.US
 	return helperproto.USBUnmountResult{MountPoint: params.MountPoint, Unmounted: true}, nil
 }
 
+func (f *fakeHelperClient) TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error) {
+	f.record("remote.tailscale.status")
+	return helperproto.TailscaleStatusData{Installed: false, BackendState: "NotInstalled"}, nil
+}
+
+func (f *fakeHelperClient) TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error) {
+	f.record("remote.tailscale.up")
+	return helperproto.TailscaleActionResult{Connected: true, BackendState: "Running", SelfIP: "100.64.0.12"}, nil
+}
+
+func (f *fakeHelperClient) TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error) {
+	f.record("remote.tailscale.down")
+	return helperproto.TailscaleActionResult{Connected: false, BackendState: "Stopped"}, nil
+}
+
 func setupPowerTestAuth(t *testing.T) (*auth.Manager, string, string) {
 	t.Helper()
 	mgr, err := auth.Open(t.TempDir())

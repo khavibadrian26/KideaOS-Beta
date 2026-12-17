@@ -34,6 +34,9 @@ type Client interface {
 	DiskSMART(ctx context.Context, params helperproto.DiskSMARTParams) (helperproto.DiskSMARTData, error)
 	USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error)
 	USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error)
+	TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error)
+	TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error)
+	TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error)
 }
 
 // UnixClient connects to kidea-helper over a Unix domain socket with short timeouts.
@@ -241,5 +244,23 @@ func (c *UnixClient) USBMount(ctx context.Context, params helperproto.USBMountPa
 func (c *UnixClient) USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error) {
 	var data helperproto.USBUnmountResult
 	err := c.call(ctx, helperproto.ActionUSBUnmount, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error) {
+	var data helperproto.TailscaleStatusData
+	err := c.call(ctx, helperproto.ActionTailscaleStatus, nil, &data)
+	return data, err
+}
+
+func (c *UnixClient) TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error) {
+	var data helperproto.TailscaleActionResult
+	err := c.call(ctx, helperproto.ActionTailscaleUp, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error) {
+	var data helperproto.TailscaleActionResult
+	err := c.call(ctx, helperproto.ActionTailscaleDown, nil, &data)
 	return data, err
 }

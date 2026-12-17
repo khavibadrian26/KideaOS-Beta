@@ -256,6 +256,16 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 		} else {
 			result, err = h.executor.USBUnmount(actCtx, *req.USBUnmount)
 		}
+	case helperproto.ActionTailscaleStatus:
+		result, err = h.executor.TailscaleStatus(actCtx)
+	case helperproto.ActionTailscaleUp:
+		var tp helperproto.TailscaleUpParams
+		if req.TailscaleUp != nil {
+			tp = *req.TailscaleUp
+		}
+		result, err = h.executor.TailscaleUp(actCtx, tp)
+	case helperproto.ActionTailscaleDown:
+		result, err = h.executor.TailscaleDown(actCtx)
 	default:
 		err = fmt.Errorf("aksi tidak dikenal: %s", req.Action)
 	}

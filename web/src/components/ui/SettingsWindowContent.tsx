@@ -7,6 +7,7 @@ import type { ServerSettings, StorageOverview, SystemMetrics } from '../../types
 import type { WallpaperState } from '../../utils/wallpaperStore';
 import { AppearanceControls } from './PersonalizationPanel';
 import { NotificationsSettingsPanel } from './NotificationsSettingsPanel';
+import { RemoteAccessPanel } from './RemoteAccessPanel';
 
 interface SettingsWindowContentProps {
   settings: ServerSettings;
@@ -290,7 +291,7 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="kidea-widget-title text-[var(--text-primary)]">
-                Antarmuka Jaringan ({metrics.hostname})
+                Akses HP, Jarak Jauh & Jaringan ({metrics.hostname})
               </h3>
               <button
                 type="button"
@@ -300,6 +301,8 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
                 Detail Jaringan →
               </button>
             </div>
+
+            <RemoteAccessPanel compact onToast={onToast} />
 
             {!metrics.netInterfaces || metrics.netInterfaces.length === 0 ? (
               <p className="text-xs text-[var(--text-secondary)]">

@@ -622,3 +622,73 @@ export interface ServerSettings {
   compactTables: boolean;
   showOperationalHints: boolean;
 }
+
+export interface RemoteConfig {
+  publicUrl: string;
+  preferredMethod: 'auto' | 'lan' | 'tailscale' | 'public';
+  proxyEnabled: boolean;
+}
+
+export interface RemoteAccessURL {
+  label: string;
+  url: string;
+  type: 'lan' | 'mdns' | 'tailscale' | 'public';
+  recommended?: boolean;
+  https: boolean;
+  detail?: string;
+}
+
+export interface TailscaleStatusData {
+  installed: boolean;
+  running: boolean;
+  loggedIn: boolean;
+  backendState: string;
+  selfIp?: string;
+  selfIps?: string[];
+  dnsName?: string;
+  tailnetName?: string;
+  authUrl?: string;
+  version?: string;
+  detail?: string;
+}
+
+export interface TailscaleActionResult {
+  connected: boolean;
+  backendState: string;
+  authUrl?: string;
+  selfIp?: string;
+  dnsName?: string;
+  detail?: string;
+}
+
+export interface CloudflareStatus {
+  containerInstalled: boolean;
+  containerRunning: boolean;
+  hostBinaryInstalled: boolean;
+  publicUrl?: string;
+  detail: string;
+}
+
+export interface ProxyAppLink {
+  id: string;
+  name: string;
+  category: string;
+  scheme: string;
+  port: number;
+  localOnly: boolean;
+  isCctv: boolean;
+  proxyPath: string;
+}
+
+export interface RemoteStatusResponse {
+  config: RemoteConfig;
+  helperAvailable: boolean;
+  hostname: string;
+  localPort: number;
+  useHttps: boolean;
+  lanUrls: RemoteAccessURL[];
+  tailscale: TailscaleStatusData;
+  cloudflare: CloudflareStatus;
+  proxyApps: ProxyAppLink[];
+  recommendedMobileUrl: string;
+}

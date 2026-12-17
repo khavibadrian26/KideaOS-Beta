@@ -23,6 +23,8 @@ import type {
   NotificationTestResult,
   NotificationUpdateRequest,
   PreflightResult,
+  RemoteConfig,
+  RemoteStatusResponse,
   ServerNode,
   ServerSettings,
   ShareConfig,
@@ -31,6 +33,7 @@ import type {
   StorageVolume,
   StoreStatus,
   SystemMetrics,
+  TailscaleActionResult,
   USBMountResult,
   USBUnmountResult,
   UserAccount,
@@ -424,17 +427,58 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ channel }),
     }),
+
+  getRemoteStatus: () => request<RemoteStatusResponse>('/api/remote/status'),
+  saveRemoteConfig: (cfg: RemoteConfig) =>
+    request<RemoteConfig>('/api/remote/config', {
+      method: 'POST',
+      body: JSON.stringify(cfg),
+    }),
+  tailscaleAction: (payload: {
+    action: 'up' | 'down';
+    authKey?: string;
+    hostname?: string;
+    acceptDns?: boolean;
+  }) =>
+    request<TailscaleActionResult>('/api/remote/tailscale', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }, LONG_TIMEOUT_MS),
+  remoteQrUrl: (targetUrl: string) =>
+    `/api/remote/qr?url=${encodeURIComponent(targetUrl)}`,
 };
 
-export function buildAppLaunchUrl(app: Pick<AppItem, 'port' | 'scheme' | 'indexPath' | 'portMappings'>): string {
+export function buildAppProxyUrl(app: Pick<AppItem, 'id' | 'indexPath' | 'scheme'>): string {
+  const rawIndex = (app.indexPath || '').trim();
+  const suffix =
+    !rawIndex || rawIndex === '/' ? '/' : rawIndex.startsWith('/') ? rawIndex : `/${rawIndex}`;
+  return `/app-proxy/${encodeURIComponent(app.id)}${suffix}`;
+}
+
+export function buildAppLaunchUrl(
+  app: Pick<AppItem, 'port' | 'scheme' | 'indexPath' | 'portMappings'> & { id?: string }
+): string {
   const scheme = app.scheme === 'https' ? 'https' : 'http';
   const local = app.portMappings?.some(p => p.raw?.startsWith('127.0.0.1:'));
-  const host = local ? '127.0.0.1' :
+  const browserHost =
     typeof window !== 'undefined' && window.location.hostname
       ? window.location.hostname
       : 'localhost';
+  const browserHttps =
+    typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const isBrowserLocalhost =
+    browserHost === 'localhost' || browserHost === '127.0.0.1' || browserHost === '::1';
+
   const rawIndex = (app.indexPath || '').trim();
-  if (app.scheme === 'tcp') return `${host}:${app.port}`;
+  if (app.scheme === 'tcp') return `${local ? '127.0.0.1' : browserHost}:${app.port}`;
+
+  // Use authenticated KideaOS reverse proxy when accessing a loopback-only app from remote/mobile,
+  // or when KideaOS is opened over HTTPS (prevents Mixed Content / unreachable 127.0.0.1).
+  if (app.id && ((local && !isBrowserLocalhost) || (browserHttps && scheme === 'http'))) {
+    return buildAppProxyUrl({ id: app.id, indexPath: app.indexPath, scheme: app.scheme });
+  }
+
+  const host = local ? '127.0.0.1' : browserHost;
   const suffix =
     !rawIndex || rawIndex === '/' ? '' : rawIndex.startsWith('/') ? rawIndex : `/${rawIndex}`;
   return app.port > 0 ? `${scheme}://${host}:${app.port}${suffix}` : `${scheme}://${host}${suffix}`;

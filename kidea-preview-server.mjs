@@ -728,6 +728,11 @@ const defaultPreviewApps = [
 
 const catalogDir = path.join(__dirname, 'kidead', 'internal', 'apps', 'bundled');
 let previewBackupJobs = [];
+let previewRemoteCfg = {
+  publicUrl: '',
+  preferredMethod: 'auto',
+  proxyEnabled: true,
+};
 let previewNotifyCfg = {
   enabled: false,
   cooldownMinutes: 30,
@@ -1527,6 +1532,140 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(req, res, 200, {
         ok: true,
         results: [{ channel: 'preview', sent: false, error: 'Mode Preview Windows: pengiriman notifikasi keluar dinonaktifkan.' }],
+      });
+    }
+
+    const buildPreviewRemoteStatus = () => {
+      const m = getMetrics();
+      const hostname = m.hostname || 'kidea-preview';
+      const lanUrls = (m.netInterfaces || []).map((iface, i) => ({
+        label: i === 0 ? 'Jaringan Lokal (LAN)' : `Jaringan Lokal (LAN #${i + 1})`,
+        url: `http://${iface.ipv4}:${PORT}`,
+        type: 'lan',
+        https: false,
+        recommended: false,
+        detail: 'Mode Preview Windows: alamat LAN mesin pratinjau.',
+      }));
+      lanUrls.push({
+        label: 'Nama Lokal (.local)',
+        url: `http://${hostname}.local:${PORT}`,
+        type: 'mdns',
+        https: false,
+        recommended: false,
+        detail: 'Gunakan bila jaringan lokal mendukung mDNS.',
+      });
+      const recommendedMobileUrl =
+        (previewRemoteCfg.preferredMethod === 'public' && previewRemoteCfg.publicUrl) ||
+        previewRemoteCfg.publicUrl ||
+        lanUrls[0]?.url ||
+        `http://localhost:${PORT}`;
+      for (const u of lanUrls) {
+        if (u.url === recommendedMobileUrl) u.recommended = true;
+      }
+      const cfApp = appsList.find((a) => a.id === 'cloudflared');
+      const proxyApps = appsList
+        .filter((a) => a.installed && a.status === 'running' && a.port > 0 && a.scheme !== 'tcp')
+        .map((a) => {
+          const idx = (a.indexPath || '').trim();
+          const suffix = !idx || idx === '/' ? '/' : idx.startsWith('/') ? idx : `/${idx}`;
+          const isCctv =
+            String(a.category || '').toLowerCase() === 'cctv' ||
+            ['go2rtc', 'frigate', 'shinobi', 'zoneminder', 'viseron', 'motioneye'].includes(a.id);
+          return {
+            id: a.id,
+            name: a.name,
+            category: a.category,
+            scheme: a.scheme || 'http',
+            port: a.port,
+            localOnly: Boolean(a.portMappings?.some((pm) => String(pm.raw || '').startsWith('127.0.0.1:'))),
+            isCctv,
+            proxyPath: `/app-proxy/${a.id}${suffix}`,
+          };
+        });
+      return {
+        config: previewRemoteCfg,
+        helperAvailable: false,
+        hostname,
+        localPort: Number(PORT),
+        useHttps: false,
+        lanUrls,
+        tailscale: {
+          installed: false,
+          running: false,
+          loggedIn: false,
+          backendState: 'NotInstalled',
+          detail: 'Mode Preview Windows: kontrol Tailscale memerlukan KIDEA OS Linux.',
+        },
+        cloudflare: {
+          containerInstalled: Boolean(cfApp?.installed),
+          containerRunning: Boolean(cfApp?.installed && cfApp?.status === 'running'),
+          hostBinaryInstalled: false,
+          publicUrl: previewRemoteCfg.publicUrl || undefined,
+          detail: previewRemoteCfg.publicUrl
+            ? 'URL publik HTTPS tersimpan (Mode Preview Windows).'
+            : 'Mode Preview Windows: simpan URL publik HTTPS untuk menguji tampilan QR.',
+        },
+        proxyApps,
+        recommendedMobileUrl,
+      };
+    };
+
+    if (p === '/api/remote/status' && req.method === 'GET') {
+      return sendJSON(req, res, 200, buildPreviewRemoteStatus());
+    }
+
+    if (p === '/api/remote/config' && req.method === 'POST') {
+      const body = await readBody(req);
+      const rawUrl = String(body?.publicUrl || '').trim();
+      if (rawUrl) {
+        let parsed;
+        try {
+          parsed = new URL(rawUrl);
+        } catch {
+          return sendJSON(req, res, 400, { error: 'URL publik tidak valid.' });
+        }
+        if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password) {
+          return sendJSON(req, res, 400, { error: 'URL publik harus memakai https:// atau http:// tanpa kredensial.' });
+        }
+      }
+      const method = ['auto', 'lan', 'tailscale', 'public'].includes(String(body?.preferredMethod || 'auto'))
+        ? String(body?.preferredMethod || 'auto')
+        : 'auto';
+      previewRemoteCfg = {
+        publicUrl: rawUrl.replace(/\/+$/, ''),
+        preferredMethod: method,
+        proxyEnabled: body?.proxyEnabled !== false,
+      };
+      return sendJSON(req, res, 200, previewRemoteCfg);
+    }
+
+    if (p === '/api/remote/tailscale' && req.method === 'POST') {
+      return sendJSON(req, res, 503, {
+        error: 'Mode Preview Windows: kontrol Tailscale memerlukan kidea-helper di Linux.',
+      });
+    }
+
+    if (p === '/api/remote/qr' && req.method === 'GET') {
+      const st = buildPreviewRemoteStatus();
+      const allowed = new Set([
+        st.recommendedMobileUrl,
+        ...(st.lanUrls || []).map((u) => u.url),
+        ...(previewRemoteCfg.publicUrl ? [previewRemoteCfg.publicUrl] : []),
+        `http://${req.headers.host || `localhost:${PORT}`}`,
+      ]);
+      const target = (urlObj.searchParams.get('url') || st.recommendedMobileUrl).trim();
+      if (!allowed.has(target)) {
+        return sendJSON(req, res, 400, { error: 'URL QR tidak termasuk alamat server yang diizinkan.' });
+      }
+      const safeLabel = target.replace(/[&<>"]/g, '');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180"><rect width="180" height="180" fill="#ffffff"/><rect x="14" y="14" width="38" height="38" fill="none" stroke="#0b111e" stroke-width="6"/><rect x="26" y="26" width="14" height="14" fill="#0b111e"/><rect x="128" y="14" width="38" height="38" fill="none" stroke="#0b111e" stroke-width="6"/><rect x="140" y="26" width="14" height="14" fill="#0b111e"/><rect x="14" y="128" width="38" height="38" fill="none" stroke="#0b111e" stroke-width="6"/><rect x="26" y="140" width="14" height="14" fill="#0b111e"/><rect x="68" y="24" width="14" height="14" fill="#0b111e"/><rect x="92" y="24" width="20" height="12" fill="#0b111e"/><rect x="68" y="54" width="44" height="14" fill="#0b111e"/><rect x="24" y="74" width="32" height="14" fill="#0b111e"/><rect x="72" y="78" width="36" height="24" fill="#0084ff" rx="4"/><rect x="122" y="74" width="38" height="14" fill="#0b111e"/><rect x="68" y="116" width="22" height="18" fill="#0b111e"/><rect x="102" y="114" width="52" height="14" fill="#0b111e"/><rect x="68" y="144" width="42" height="14" fill="#0b111e"/><rect x="124" y="140" width="36" height="18" fill="#0b111e"/><title>${safeLabel}</title></svg>`;
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' });
+      return res.end(svg);
+    }
+
+    if (p.startsWith('/app-proxy/')) {
+      return sendJSON(req, res, 503, {
+        error: 'Mode Preview Windows: reverse proxy aplikasi berjalan di daemon Linux kidead.',
       });
     }
 
