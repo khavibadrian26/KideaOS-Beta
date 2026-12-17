@@ -31,6 +31,9 @@ type Client interface {
 	SMBSync(ctx context.Context, params helperproto.SMBSyncParams) (helperproto.SMBSyncResult, error)
 	SMBSetUser(ctx context.Context, params helperproto.SMBUserSetParams) (helperproto.SMBUserResult, error)
 	SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error)
+	DiskSMART(ctx context.Context, params helperproto.DiskSMARTParams) (helperproto.DiskSMARTData, error)
+	USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error)
+	USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error)
 }
 
 // UnixClient connects to kidea-helper over a Unix domain socket with short timeouts.
@@ -220,5 +223,23 @@ func (c *UnixClient) SMBSetUser(ctx context.Context, params helperproto.SMBUserS
 func (c *UnixClient) SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error) {
 	var data helperproto.SMBUserResult
 	err := c.call(ctx, helperproto.ActionSMBUserRemove, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) DiskSMART(ctx context.Context, params helperproto.DiskSMARTParams) (helperproto.DiskSMARTData, error) {
+	var data helperproto.DiskSMARTData
+	err := c.call(ctx, helperproto.ActionDiskSMART, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error) {
+	var data helperproto.USBMountResult
+	err := c.call(ctx, helperproto.ActionUSBMount, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error) {
+	var data helperproto.USBUnmountResult
+	err := c.call(ctx, helperproto.ActionUSBUnmount, params, &data)
 	return data, err
 }

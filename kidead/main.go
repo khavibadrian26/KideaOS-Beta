@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -12,10 +13,12 @@ import (
 	"kidead/internal/ai"
 	"kidead/internal/apps"
 	"kidead/internal/auth"
+	"kidead/internal/backup"
 	"kidead/internal/buildinfo"
 	"kidead/internal/fleet"
 	"kidead/internal/helperclient"
 	"kidead/internal/helperproto"
+	"kidead/internal/notify"
 	"kidead/internal/settings"
 	"kidead/internal/storage"
 	"kidead/internal/system"
@@ -145,6 +148,15 @@ func main() {
 	}
 	settingsMgr := settings.NewManager(*dataDir)
 	helperClient := helperclient.New(*helperSocket)
+	notifyMgr := notify.NewManager(*dataDir, collector.AddLog)
+	backupMgr := backup.NewManager(*dataDir, nasMgr.RootDir(), collector.AddLog)
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+	backupMgr.SetFailureCallback(func(job backup.BackupJob, runErr error) {
+		notifyMgr.AlertBackupFailure(bgCtx, job.Name, runErr)
+	})
+	backupMgr.Start(bgCtx)
+	notifyMgr.Start(bgCtx, collector.GetMetrics)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /catalog-icons/", apps.ServeIcon)
@@ -527,6 +539,18 @@ func main() {
 	mux.HandleFunc("/api/storage/shares", requireAuth(newSharesHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
 	mux.HandleFunc("/api/storage/shares/sync", requireAuth(newSharesSyncHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
 	mux.HandleFunc("/api/storage/smb-users", requireAuth(newSMBUsersHandler(authMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/smart", requireAuth(newSmartHandler(helperClient, func(d helperproto.DiskSMARTData) {
+		notifyMgr.AlertSMARTFailure(bgCtx, d)
+	})))
+	mux.HandleFunc("/api/storage/usb/mount", requireAuth(newUSBMountHandler(helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/usb/unmount", requireAuth(newUSBUnmountHandler(helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/backups/status", requireAuth(newBackupsStatusHandler(backupMgr)))
+	mux.HandleFunc("/api/backups/jobs", requireAuth(newBackupJobsHandler(backupMgr)))
+	mux.HandleFunc("/api/backups/run", requireAuth(newBackupRunHandler(backupMgr)))
+	mux.HandleFunc("/api/backups/restore", requireAuth(newBackupRestoreHandler(backupMgr)))
+	mux.HandleFunc("/api/backups/snapshots", requireAuth(newBackupSnapshotsHandler(backupMgr)))
+	mux.HandleFunc("/api/notifications/config", requireAuth(newNotificationsConfigHandler(notifyMgr)))
+	mux.HandleFunc("/api/notifications/test", requireAuth(newNotificationsTestHandler(notifyMgr)))
 	mux.HandleFunc("/api/setup/state", requireAuth(newSetupStateHandler(authMgr)))
 
 	// --- Applications & Containers API ---
@@ -1111,7 +1135,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 
 func viewerRead(path string) bool {
 	switch path {
-	case "/api/settings", "/api/system/metrics", "/api/system/stream", "/api/storage/overview":
+	case "/api/settings", "/api/system/metrics", "/api/system/stream", "/api/storage/overview", "/api/storage/smart", "/api/backups/status":
 		return true
 	}
 	return false

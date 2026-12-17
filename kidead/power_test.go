@@ -138,6 +138,21 @@ func (f *fakeHelperClient) SMBRemoveUser(ctx context.Context, params helperproto
 	return helperproto.SMBUserResult{Username: params.Username, Removed: true}, nil
 }
 
+func (f *fakeHelperClient) DiskSMART(ctx context.Context, params helperproto.DiskSMARTParams) (helperproto.DiskSMARTData, error) {
+	f.record("disk.smart:" + params.Device)
+	return helperproto.DiskSMARTData{Device: params.Device, Available: false, Status: "unavailable"}, nil
+}
+
+func (f *fakeHelperClient) USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error) {
+	f.record("disk.usb.mount:" + params.Device)
+	return helperproto.USBMountResult{Device: params.Device, MountPoint: "/mnt/kidea-usb/" + params.Device, Filesystem: "exfat", Mounted: true}, nil
+}
+
+func (f *fakeHelperClient) USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error) {
+	f.record("disk.usb.unmount:" + params.MountPoint)
+	return helperproto.USBUnmountResult{MountPoint: params.MountPoint, Unmounted: true}, nil
+}
+
 func setupPowerTestAuth(t *testing.T) (*auth.Manager, string, string) {
 	t.Helper()
 	mgr, err := auth.Open(t.TempDir())

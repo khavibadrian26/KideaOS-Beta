@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useState } from 'react';
-import { Server, Sliders, Sun, Moon, BookOpen, Palette } from 'lucide-react';
+import { Server, Sliders, Sun, Moon, BookOpen, Palette, Bell } from 'lucide-react';
 import { api } from '../api';
 import type { ServerSettings, SystemMetrics } from '../types';
 import type { WallpaperState } from '../utils/wallpaperStore';
 import { AppearanceControls } from './ui/PersonalizationPanel';
+import { NotificationsSettingsPanel } from './ui/NotificationsSettingsPanel';
 import { KideaLogo } from './ui/KideaLogo';
 
 interface SettingsViewProps {
@@ -29,6 +30,10 @@ const API_ENDPOINTS = [
   { method: 'GET/POST/DEL', path: '/api/storage/shares', desc: 'SMB/NFS network share configurations & allowed user access' },
   { method: 'POST', path: '/api/storage/shares/sync', desc: 'Sync enabled SMB shares to Samba via kidea-helper' },
   { method: 'POST', path: '/api/storage/smb-users', desc: 'Manage isolated Samba user passwords via kidea-helper' },
+  { method: 'GET', path: '/api/storage/smart', desc: 'Inspect drive S.M.A.R.T health telemetry via kidea-helper' },
+  { method: 'POST', path: '/api/storage/usb/*', desc: 'Mount or safely unmount removable USB backup drives under /mnt/kidea-usb' },
+  { method: 'GET/POST/DEL', path: '/api/backups/*', desc: 'Scheduled backup policies, snapshots (native AES-256/Restic/Rclone) & verified restore' },
+  { method: 'GET/POST', path: '/api/notifications/*', desc: 'Proactive alert rules & Telegram/ntfy/Webhook/SMTP test delivery' },
   { method: 'GET/POST', path: '/api/setup/state', desc: 'Beginner onboarding wizard state persisted in SQLite' },
   { method: 'GET/POST', path: '/api/apps/*', desc: 'Container actions (install/start/stop/restart/uninstall), logs & Compose' },
   { method: 'GET/POST/DEL', path: '/api/fleet/nodes', desc: 'Multi-server Hub node registration & agent enrollment command' },
@@ -248,6 +253,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Proactive Notifications */}
+      <section aria-labelledby="notifikasi-heading" className="kidea-panel p-5 space-y-4">
+        <div>
+          <h2
+            id="notifikasi-heading"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]"
+          >
+            <Bell className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+            <span>Notifikasi Proaktif</span>
+          </h2>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            Atur peringatan Telegram, ntfy, Webhook, atau Email SMTP untuk memantau kesehatan NAS secara otomatis.
+          </p>
+        </div>
+        <NotificationsSettingsPanel onToast={onToast} />
+      </section>
 
       {/* API Reference Table */}
       <div className="kidea-panel overflow-hidden">

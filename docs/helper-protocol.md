@@ -84,9 +84,12 @@ Hanya 9 nama aksi berikut yang diterima (di luar daftar ini otomatis ditolak):
 | `smb.sync` | `{"shares":[...]}` (maks. 32 share) | Memvalidasi nama/ID/path/allowedUsers (share aktif wajib memiliki >= 1 `allowedUsers`, path dibatasi ketat ke dalam `--nas-root` tanpa `..` atau symlink escape), menulis `/etc/samba/kidea-shares.conf` (`guest ok = no`, `force user = kidea-svc`, `follow symlinks = no`, `wide links = no`), memetakan akun di `/etc/samba/kidea-users.map`, memastikan `username map` + `include` di `/etc/samba/smb.conf`, menguji lewat `/usr/bin/testparm -s` dengan *rollback* atomik jika gagal, lalu menjalankan `systemctl reload-or-restart smbd.service`. |
 | `smb.user.set` | `{"username":"...","password":"..."}` | Panjang username maks. 22 karakter (`a-z0-9._-`) agar `kidea-smb-<username>` muat di batas 32 karakter `useradd` Linux; panjang sandi 8–128 karakter tanpa NUL/CR/LF. Membuat akun sistem terisolasi `kidea-smb-<username>` (`--system --no-create-home --shell /usr/sbin/nologin`), menyalurkan kata sandi **hanya melalui stdin** `/usr/bin/smbpasswd -a -s` (tidak pernah lewat argumen CLI atau log), mengaktifkan akun, dan memperbarui `/etc/samba/kidea-users.map`. |
 | `smb.user.remove` | `{"username":"..."}` | Hanya menerima akun terkelola berawalan `kidea-smb-`; menghapus entri Samba (`/usr/bin/smbpasswd -x`), menghapus akun nologin (`/usr/sbin/userdel` tanpa `-r`), dan memperbarui `/etc/samba/kidea-users.map`. |
+| `disk.smart` | `{"device":"sda"}` | Memeriksa kesehatan disk (S.M.A.R.T) secara read-only melalui `/usr/sbin/smartctl --json=c -i -A -H /dev/<device>`. Nama perangkat divalidasi ketat (`^[a-z0-9]{2,16}$`). Jika disk virtual / perangkat tidak mendukung S.M.A.R.T, mengembalikan `status: "unsupported"` / `"unavailable"` (tidak pernah memalsukan sehat). |
+| `disk.usb.mount` | `{"device":"sdb1","label":"..."}` | Memverifikasi lewat `lsblk --json` bahwa perangkat adalah partisi USB/lepas-pasang ber-filesystem aman (`ext4`, `exfat`, `vfat`, `ntfs`, `ntfs3`, `btrfs`, `xfs`) dan **bukan** disk sistem (`/`, `/boot`, `/usr`, `/var`, dll.), lalu memasang dengan `nosuid,nodev,noexec` ke `/mnt/kidea-usb/<label>`. |
+| `disk.usb.unmount` | `{"mountPoint":"/mnt/kidea-usb/..."}` | Memverifikasi `mountPoint` berada tepat satu level di bawah `/mnt/kidea-usb` tanpa traversal/symlink lalu menjalankan `/usr/bin/umount` dan membersihkan direktori kosong. |
 
 Semua pemanggilan proses luar di `LinuxExecutor`:
-- Menggunakan `exec.CommandContext` dengan path absolut (`/usr/bin/systemctl`, `/usr/bin/testparm`, `/usr/bin/smbpasswd`, `/usr/bin/pdbedit`, `/usr/sbin/useradd`, `/usr/sbin/userdel`) dan larik argumen terpisah.
+- Menggunakan `exec.CommandContext` dengan path absolut (`/usr/bin/systemctl`, `/usr/bin/testparm`, `/usr/bin/smbpasswd`, `/usr/bin/pdbedit`, `/usr/sbin/useradd`, `/usr/sbin/userdel`, `/usr/sbin/smartctl`, `/usr/bin/lsblk`, `/usr/bin/mount`, `/usr/bin/umount`) dan larik argumen terpisah.
 - **Tidak pernah** memanggil shell (`/bin/sh -c`) dan **tidak pernah** melakukan interpolasi string perintah.
 - Menetapkan environment bersih (`PATH=/usr/sbin:/usr/bin:/sbin:/bin`, `LANG=C.UTF-8`, `LC_ALL=C.UTF-8`).
 - Kata sandi SMB **tidak pernah** dicatat di `AuditEntry.ParamSummary` maupun pesan error.
@@ -97,15 +100,16 @@ Semua pemanggilan proses luar di `LinuxExecutor`:
 
 Berkas unit: [iso/kidea-helper.service](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/iso/kidea-helper.service) dan [iso/kidead.service](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/iso/kidead.service).
 
-### Mengapa Memakai `CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE`?
+### Mengapa Memakai `CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_SYS_ADMIN CAP_SYS_RAWIO`?
 
-| Capability / Direktif | Alasan Teknis (Tahap 1 & Tahap 2 NAS/SMB) |
+| Capability / Direktif | Alasan Teknis (Tahap 1 & Tahap 2 NAS/SMB/SMART/USB) |
 |---|---|
 | **`CAP_CHOWN`** | Memungkinkan proses helper mengatur kepemilikan `/run/kidea`, soket `/run/kidea/helper.sock` (`root:kidea-svc`), serta direktori share baru di `--nas-root` ke `kidea-svc:kidea-svc`. |
 | **`CAP_FOWNER`** | Memungkinkan penetapan mode izin berkas `0750` pada direktori socket, `0660` pada Unix socket, dan izin `0770` pada folder share walaupun pemiliknya berubah. |
 | **`CAP_DAC_OVERRIDE`** | Diperlukan saat proses `kidea-helper` (`User=root`) membuat atau memeriksa direktori share baru di dalam `/var/lib/kidea/nas-storage` (induk `/var/lib/kidea` memakai mode ketat `0700` milik `kidea-svc`). |
-| **`ReadWritePaths=/etc -/var/lib/samba -/var/cache/samba -/var/lib/kidea/nas-storage`** | Di bawah `ProtectSystem=strict`, `/etc` dan `/var/lib` default-nya *read-only*. `/etc` dibuka untuk `useradd`/`userdel` (lockfile shadow & `/etc/passwd`/`group`) serta `/etc/samba/smb.conf`, `kidea-shares.conf`, `kidea-users.map`; awalan `-` pada `/var/lib/samba`, `/var/cache/samba`, dan `/var/lib/kidea/nas-storage` memastikan systemd tidak gagal start (`226/NAMESPACE`) jika Samba atau folder NAS belum terpasang. |
-| **Mengapa Capability Berbahaya Tidak Diberikan** | Capability seperti `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SYS_MODULE`, `CAP_SYS_RAWIO`, `CAP_SYS_PTRACE`, `CAP_SETUID`, dan `CAP_SETGID` **tetap tidak dimasukkan** karena manajemen layanan berjalan lewat IPC systemd dan utilitas OS berargumen tetap tanpa hak modul kernel atau jaringan mentah. |
+| **`CAP_SYS_ADMIN` & `CAP_SYS_RAWIO` + `PrivateDevices=false`** | Diperlukan sejak Tahap 2 untuk membaca telemetri S.M.A.R.T ATA/NVMe (`/dev/sd*`, `/dev/nvme*` via `smartctl`) dan memasang/melepas media USB eksternal secara aman ke `/mnt/kidea-usb/<nama>` (`mount`/`umount`). Tanpa `PrivateDevices=false`, node perangkat blok host tidak terlihat di namespace unit. |
+| **`ReadWritePaths=/etc -/var/lib/samba -/var/cache/samba -/var/lib/kidea/nas-storage -/mnt/kidea-usb`** | Di bawah `ProtectSystem=strict`, `/etc` dan `/var/lib` default-nya *read-only*. `/etc` dibuka untuk `useradd`/`userdel` dan konfigurasi `/etc/samba/*`; awalan `-` pada `/var/lib/samba`, `/var/cache/samba`, `/var/lib/kidea/nas-storage`, dan `/mnt/kidea-usb` memastikan systemd tidak gagal start (`226/NAMESPACE`) jika direktori belum ada. |
+| **Mengapa Capability Lain Tetap Ditolak** | Capability jaringan dan pengambilalihan akun seperti `CAP_NET_ADMIN`, `CAP_SYS_MODULE`, `CAP_SYS_PTRACE`, `CAP_SETUID`, dan `CAP_SETGID` tetap tidak diberikan. |
 | **`AmbientCapabilities=` (kosong)** | Proses helper maupun anak proses `/usr/bin/systemctl` tidak mewariskan ambient capability apa pun. |
 | **`NoNewPrivileges=true`** | Mencegah eskalasi lewat setuid binary atau file capabilities apa pun jika proses dikompromikan. |
 | **`ProtectSystem=strict` + `ProtectHome=true`** | Seluruh sistem berkas (`/usr`, `/etc`, `/home`, dll.) *read-only* atau tersembunyi; hanya `/run/kidea` yang terbuka untuk menulis soket berkat `RuntimeDirectory=kidea`. |

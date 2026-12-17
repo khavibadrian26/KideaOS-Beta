@@ -45,6 +45,42 @@ func (f *fakeExecutor) SMBRemoveUser(ctx context.Context, params helperproto.SMB
 	return helperproto.SMBUserResult{Username: params.Username, Removed: true}, nil
 }
 
+func (f *fakeExecutor) DiskSMART(ctx context.Context, params helperproto.DiskSMARTParams) (helperproto.DiskSMARTData, error) {
+	f.record(helperproto.ActionDiskSMART)
+	healthy := true
+	temp := 34
+	return helperproto.DiskSMARTData{
+		Device:       params.Device,
+		Available:    true,
+		Healthy:      &healthy,
+		Status:       "healthy",
+		TemperatureC: &temp,
+		Model:        "FakeSMARTDisk",
+	}, nil
+}
+
+func (f *fakeExecutor) USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error) {
+	f.record(helperproto.ActionUSBMount)
+	label := params.Label
+	if label == "" {
+		label = params.Device
+	}
+	return helperproto.USBMountResult{
+		Device:     params.Device,
+		MountPoint: helperproto.DefaultUSBMountRoot + "/" + label,
+		Filesystem: "exfat",
+		Mounted:    true,
+	}, nil
+}
+
+func (f *fakeExecutor) USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error) {
+	f.record(helperproto.ActionUSBUnmount)
+	return helperproto.USBUnmountResult{
+		MountPoint: params.MountPoint,
+		Unmounted:  true,
+	}, nil
+}
+
 func runHandlerRoundTrip(t *testing.T, exec Executor, dryRun bool, payload string) (helperproto.Response, []AuditEntry) {
 	t.Helper()
 	audit := &fakeAuditLogger{}

@@ -3,15 +3,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
+  CalendarClock,
   CheckCircle2,
+  HardDrive,
+  Lock,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Trash2,
+  Usb,
 } from 'lucide-react';
 import { api, formatBytes } from '../api';
-import type { FileItem, SystemMetrics } from '../types';
+import type {
+  BackupJobRequest,
+  BackupSnapshot,
+  BackupsStatusResponse,
+  BlockDeviceInfo,
+  FileItem,
+  SystemMetrics,
+} from '../types';
 import { isPreviewRuntime } from '../utils/runtimeMode';
 import { type SetupProgress, type BeginnerSetupState } from '../utils/setupStore';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -30,6 +42,26 @@ interface BackupsViewProps {
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
 
+function collectUsbMountPoints(devices?: BlockDeviceInfo[] | null): string[] {
+  const found: string[] = [];
+  const walk = (nodes?: BlockDeviceInfo[] | null) => {
+    if (!nodes) return;
+    for (const n of nodes) {
+      for (const mp of n.mountpoints ?? []) {
+        if (mp && mp.startsWith('/mnt/kidea-usb/') && !found.includes(mp)) {
+          found.push(mp);
+        }
+      }
+      walk(n.children);
+    }
+  };
+  walk(devices);
+  return found;
+}
+
+const SOURCE_FOLDER_OPTIONS = ['/Documents', '/Media', '/Client-Archives', '/Docker-Volumes'];
+const WEEKDAYS_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
 export const BackupsView: React.FC<BackupsViewProps> = ({
   compact,
   metrics,
@@ -47,12 +79,43 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
   const [restoreOutput, setRestoreOutput] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FileItem | null>(null);
 
+  const [backupStatus, setBackupStatus] = useState<BackupsStatusResponse | null>(null);
+  const [usbTargets, setUsbTargets] = useState<string[]>([]);
+  const [showJobForm, setShowJobForm] = useState(false);
+  const [savingJob, setSavingJob] = useState(false);
+  const [runningJobId, setRunningJobId] = useState<string | null>(null);
+  const [restoringSnapId, setRestoringSnapId] = useState<string | null>(null);
+  const [deleteSnapTarget, setDeleteSnapTarget] = useState<BackupSnapshot | null>(null);
+  const [jobForm, setJobForm] = useState<BackupJobRequest>({
+    name: 'Cadangan Dokumen Harian',
+    sourceFolders: ['/Documents'],
+    targetPath: '/Backups/Arsip-Harian',
+    engine: 'native',
+    schedule: 'daily',
+    hour: 2,
+    dayOfWeek: 0,
+    keepLast: 7,
+    encrypted: false,
+    passphrase: '',
+    enabled: true,
+  });
+
   const loadBackups = async () => {
     setLoading(true);
     setErr(null);
     try {
-      const list = await api.listFiles('/Backups');
+      const [list, engineStatus, storageOv] = await Promise.all([
+        api.listFiles('/Backups'),
+        api.getBackupsStatus().catch(() => null),
+        api.getStorageOverview().catch(() => null),
+      ]);
       setFiles(list.items);
+      if (engineStatus) {
+        setBackupStatus(engineStatus);
+      }
+      if (storageOv) {
+        setUsbTargets(collectUsbMountPoints(storageOv.physicalDrives));
+      }
       const hasPolicy = list.items.some((f) => f.name === 'backup-policy.yaml');
       if (hasPolicy) {
         const pol = await api.readFile('/Backups/backup-policy.yaml');
@@ -68,6 +131,60 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
   useEffect(() => {
     loadBackups();
   }, []);
+
+  const handleSaveJob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingJob(true);
+    try {
+      await api.saveBackupJob(jobForm);
+      onToast('success', `Jadwal backup "${jobForm.name}" disimpan.`);
+      setShowJobForm(false);
+      setJobForm((prev) => ({ ...prev, passphrase: '' }));
+      await loadBackups();
+    } catch (error) {
+      onToast('error', error instanceof Error ? error.message : 'Gagal menyimpan jadwal backup.');
+    } finally {
+      setSavingJob(false);
+    }
+  };
+
+  const handleRunJob = async (jobId: string) => {
+    setRunningJobId(jobId);
+    try {
+      const res = await api.runBackupJob(jobId);
+      onToast('success', `Backup selesai (${res.snapshot.fileCount} berkas, ${formatBytes(res.snapshot.sizeBytes)}).`);
+      await loadBackups();
+    } catch (error) {
+      onToast('error', error instanceof Error ? error.message : 'Eksekusi backup gagal.');
+      await loadBackups();
+    } finally {
+      setRunningJobId(null);
+    }
+  };
+
+  const handleRestoreSnapshot = async (snap: BackupSnapshot) => {
+    setRestoringSnapId(snap.id);
+    setRestoreOutput(null);
+    try {
+      const res = await api.restoreBackupSnapshot(snap.id, undefined, false);
+      const r = res.result;
+      setRestoreOutput(
+        `Snapshot ${snap.id} dipulihkan ke ${r.restoredPath} (${r.filesRestored} berkas${r.sampleFile ? `, contoh: ${r.sampleFile}` : ''})`
+      );
+      onUpdateSetup({
+        ...setupState,
+        restoreTested: true,
+        restoreTargetPath: r.restoredPath,
+        lastRestoreVerifiedAt: new Date().toLocaleTimeString('id-ID'),
+      });
+      onToast('success', `Pemulihan terverifikasi ke ${r.restoredPath} berhasil tanpa menimpa data asli.`);
+      await loadBackups();
+    } catch (error) {
+      onToast('error', error instanceof Error ? error.message : 'Pemulihan snapshot gagal.');
+    } finally {
+      setRestoringSnapId(null);
+    }
+  };
 
   const handleSavePolicy = async () => {
     setSavingPolicy(true);
@@ -306,6 +423,350 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
         )}
       </div>
 
+      {/* Real Scheduled Backup & Verified Snapshot Restore Engine */}
+      <div className="kidea-panel p-4 md:p-5 space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-medium text-[var(--text-primary)] inline-flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-[var(--accent)]" strokeWidth={1.6} />
+              <span>Mesin Backup Terjadwal & Terenkripsi</span>
+            </h2>
+            <p className="kidea-caption mt-0.5">
+              Buat jadwal otomatis harian/mingguan ke folder terpisah atau drive USB dengan enkripsi AES-256 dan verifikasi SHA-256.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {backupStatus?.tools && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="px-2 py-0.5 rounded bg-[var(--status-success-bg)] text-[var(--status-success)] font-medium">
+                  Bawaan AES-256
+                </span>
+                {backupStatus.tools.resticAvailable && (
+                  <span className="px-2 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] font-medium">
+                    Restic
+                  </span>
+                )}
+                {backupStatus.tools.rcloneAvailable && (
+                  <span className="px-2 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] font-medium">
+                    Rclone
+                  </span>
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowJobForm((v) => !v)}
+              className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            >
+              <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
+              <span>{showJobForm ? 'Tutup Form' : 'Buat Jadwal Backup'}</span>
+            </button>
+          </div>
+        </div>
+
+        {showJobForm && (
+          <form onSubmit={handleSaveJob} className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-4 space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Nama Tugas Backup</label>
+                <input
+                  required
+                  value={jobForm.name}
+                  onChange={(e) => setJobForm({ ...jobForm, name: e.target.value })}
+                  className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Lokasi Tujuan</label>
+                <input
+                  required
+                  value={jobForm.targetPath}
+                  onChange={(e) => setJobForm({ ...jobForm, targetPath: e.target.value })}
+                  placeholder="/Backups/Arsip-Harian atau /mnt/kidea-usb/..."
+                  className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
+                />
+                {usbTargets.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {usbTargets.map((mp) => (
+                      <button
+                        key={mp}
+                        type="button"
+                        onClick={() => setJobForm({ ...jobForm, targetPath: `${mp}/kidea-backups` })}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[11px]"
+                      >
+                        <Usb className="w-3 h-3" /> Pakai {mp}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Mesin Backup</label>
+                <select
+                  value={jobForm.engine}
+                  onChange={(e) => setJobForm({ ...jobForm, engine: e.target.value as BackupJobRequest['engine'] })}
+                  className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                >
+                  <option value="native">Bawaan KideaOS (.tar.gz + AES-256)</option>
+                  {backupStatus?.tools?.resticAvailable && <option value="restic">Restic (Snapshot Terenkripsi)</option>}
+                  {backupStatus?.tools?.rcloneAvailable && <option value="rclone">Rclone (Sync / Cloud)</option>}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] text-[var(--text-secondary)] mb-1.5">Folder Sumber yang Dicadangkan</div>
+              <div className="flex flex-wrap gap-2">
+                {SOURCE_FOLDER_OPTIONS.map((folder) => {
+                  const checked = jobForm.sourceFolders.includes(folder);
+                  return (
+                    <label
+                      key={folder}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? [...jobForm.sourceFolders, folder]
+                            : jobForm.sourceFolders.filter((f) => f !== folder);
+                          setJobForm({ ...jobForm, sourceFolders: next.length ? next : ['/Documents'] });
+                        }}
+                      />
+                      <span className="font-mono text-[11px]">{folder}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Jadwal</label>
+                <select
+                  value={jobForm.schedule}
+                  onChange={(e) => setJobForm({ ...jobForm, schedule: e.target.value as BackupJobRequest['schedule'] })}
+                  className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                >
+                  <option value="manual">Manual saja</option>
+                  <option value="daily">Harian</option>
+                  <option value="weekly">Mingguan</option>
+                </select>
+              </div>
+              {jobForm.schedule !== 'manual' && (
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Jam Eksekusi</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    value={jobForm.hour}
+                    onChange={(e) => setJobForm({ ...jobForm, hour: Number(e.target.value) || 0 })}
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </div>
+              )}
+              {jobForm.schedule === 'weekly' && (
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Hari</label>
+                  <select
+                    value={jobForm.dayOfWeek}
+                    onChange={(e) => setJobForm({ ...jobForm, dayOfWeek: Number(e.target.value) })}
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                  >
+                    {WEEKDAYS_ID.map((dayName, idx) => (
+                      <option key={dayName} value={idx}>{dayName}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Simpan Versi Terakhir</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={jobForm.keepLast}
+                  onChange={(e) => setJobForm({ ...jobForm, keepLast: Number(e.target.value) || 7 })}
+                  className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={jobForm.encrypted || jobForm.engine === 'restic'}
+                  onChange={(e) => setJobForm({ ...jobForm, encrypted: e.target.checked })}
+                />
+                <span className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)]">
+                  <Lock className="w-3.5 h-3.5 text-[var(--accent)]" /> Enkripsi Arsip (AES-256)
+                </span>
+              </label>
+              {(jobForm.encrypted || jobForm.engine === 'restic') && (
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={jobForm.passphrase || ''}
+                  onChange={(e) => setJobForm({ ...jobForm, passphrase: e.target.value })}
+                  placeholder="Kata sandi enkripsi (min. 8 karakter)"
+                  className="kidea-input flex-1 min-w-[220px] px-2.5 py-1.5 text-xs font-mono"
+                />
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowJobForm(false)} className="kidea-btn-secondary px-3 py-1.5 text-xs">
+                Batal
+              </button>
+              <button type="submit" disabled={savingJob} className="kidea-btn-primary px-4 py-1.5 text-xs font-medium">
+                {savingJob ? 'Menyimpan...' : 'Simpan Tugas Backup'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Job List */}
+        {backupStatus && backupStatus.jobs.length > 0 ? (
+          <div className="space-y-2">
+            {backupStatus.jobs.map((job) => (
+              <div
+                key={job.id}
+                className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-3 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-[var(--text-primary)]">{job.name}</span>
+                    <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[11px] font-mono">
+                      {job.engine}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[11px]">
+                      {job.schedule === 'daily'
+                        ? `Harian ${String(job.hour).padStart(2, '0')}:00`
+                        : job.schedule === 'weekly'
+                        ? `Mingguan (${WEEKDAYS_ID[job.dayOfWeek] ?? 'Min'}) ${String(job.hour).padStart(2, '0')}:00`
+                        : 'Manual'}
+                    </span>
+                    {job.encrypted && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--status-success-bg)] text-[var(--status-success)] text-[11px]">
+                        <Lock className="w-3 h-3" /> Terenkripsi
+                      </span>
+                    )}
+                    {job.lastStatus === 'error' && (
+                      <span className="px-2 py-0.5 rounded bg-[var(--status-danger-bg)] text-[var(--status-danger)] text-[11px]">
+                        Gagal
+                      </span>
+                    )}
+                  </div>
+                  <div className="kidea-caption font-mono truncate">
+                    {job.sourceFolders.join(', ')} → {job.targetPath} · retensi {job.keepLast}
+                    {job.lastError ? ` · Error: ${job.lastError}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={runningJobId === job.id || isPreview}
+                    onClick={() => handleRunJob(job.id)}
+                    className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-50"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>{runningJobId === job.id ? 'Mencadangkan...' : 'Cadangkan Sekarang'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.deleteBackupJob(job.id);
+                      onToast('info', 'Jadwal backup dihapus.');
+                      loadBackups();
+                    }}
+                    className="kidea-btn-secondary p-1.5 text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
+                    title="Hapus jadwal"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--text-secondary)]">
+            Belum ada jadwal backup otomatis. Klik <strong>Buat Jadwal Backup</strong> untuk mulai mencadangkan folder penting.
+          </p>
+        )}
+
+        {/* Verified Snapshots */}
+        {backupStatus && backupStatus.snapshots.length > 0 && (
+          <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="font-medium text-[var(--text-primary)]">Snapshot & Verifikasi Pemulihan</div>
+            <div className="space-y-2">
+              {backupStatus.snapshots.slice(0, 10).map((snap) => (
+                <div
+                  key={snap.id}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <HardDrive className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                      <span className="font-medium text-[var(--text-primary)]">{snap.jobName}</span>
+                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                        {formatBytes(snap.sizeBytes)} · {snap.fileCount} berkas
+                      </span>
+                      {snap.deviceVerifiable ? (
+                        snap.separateDevice ? (
+                          <span className="px-2 py-0.5 rounded bg-[var(--status-success-bg)] text-[var(--status-success)] text-[11px]">
+                            Perangkat Terpisah (Terverifikasi)
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded bg-[var(--status-warning-bg)] text-[var(--status-warning)] text-[11px]">
+                            Satu Disk dengan NAS
+                          </span>
+                        )
+                      ) : (
+                        <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-muted)] text-[11px]">
+                          Lokasi fisik belum diverifikasi
+                        </span>
+                      )}
+                      {snap.verifiedRestoreAt && (
+                        <span className="px-2 py-0.5 rounded bg-[var(--status-success-bg)] text-[var(--status-success)] text-[11px]">
+                          Pemulihan Teruji
+                        </span>
+                      )}
+                    </div>
+                    <div className="kidea-caption font-mono truncate">
+                      {snap.targetPath} {snap.sha256 ? `· SHA256 ${snap.sha256.slice(0, 12)}…` : ''}
+                      {snap.verifiedRestorePath ? ` · Pulih ke ${snap.verifiedRestorePath}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={restoringSnapId === snap.id || snap.status !== 'completed' || isPreview}
+                      onClick={() => handleRestoreSnapshot(snap)}
+                      className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{restoringSnapId === snap.id ? 'Memulihkan...' : 'Uji Pulih (Alternatif)'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteSnapTarget(snap)}
+                      className="kidea-btn-secondary p-1.5 text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
+                      title="Hapus snapshot"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       <details open={advanced} className="group">
         <summary className="py-3 text-sm font-medium cursor-pointer text-[var(--accent)]">Lanjutan · Kebijakan dan riwayat cadangan</summary>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -365,6 +826,22 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
             await api.deleteFile(deleteTarget.path);
             setDeleteTarget(null);
             onToast('info', 'Berkas backup dihapus.');
+            loadBackups();
+          }
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteSnapTarget)}
+        title={`Hapus snapshot "${deleteSnapTarget?.jobName ?? ''}"?`}
+        description="Arsip snapshot ini akan dihapus permanen dari penyimpanan tujuan."
+        confirmLabel="Hapus Snapshot"
+        cancelLabel="Batal"
+        onCancel={() => setDeleteSnapTarget(null)}
+        onConfirm={async () => {
+          if (deleteSnapTarget) {
+            await api.deleteBackupSnapshot(deleteSnapTarget.id);
+            setDeleteSnapTarget(null);
+            onToast('info', 'Snapshot backup dihapus.');
             loadBackups();
           }
         }}

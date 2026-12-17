@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useState } from 'react';
-import { HardDrive, Lock, Moon, Network, Palette, Sun } from 'lucide-react';
+import { Bell, HardDrive, Lock, Moon, Network, Palette, Sun } from 'lucide-react';
 import { api, formatBytes } from '../../api';
 import type { ServerSettings, StorageOverview, SystemMetrics } from '../../types';
 import type { WallpaperState } from '../../utils/wallpaperStore';
 import { AppearanceControls } from './PersonalizationPanel';
+import { NotificationsSettingsPanel } from './NotificationsSettingsPanel';
 
 interface SettingsWindowContentProps {
   settings: ServerSettings;
@@ -38,7 +39,7 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
   onOpenFullStorage,
   onOpenFullNetwork,
 }) => {
-  const [tab, setTab] = useState<'tampilan' | 'penyimpanan' | 'jaringan'>('tampilan');
+  const [tab, setTab] = useState<'tampilan' | 'penyimpanan' | 'jaringan' | 'notifikasi'>('tampilan');
   const [draft, setDraft] = useState<ServerSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [overview, setOverview] = useState<StorageOverview | null>(null);
@@ -75,6 +76,7 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
           { id: 'tampilan' as const, label: 'Tampilan', icon: Palette },
           { id: 'penyimpanan' as const, label: 'Penyimpanan', icon: HardDrive },
           { id: 'jaringan' as const, label: 'Jaringan', icon: Network },
+          { id: 'notifikasi' as const, label: 'Notifikasi', icon: Bell },
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -350,6 +352,10 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {tab === 'notifikasi' && (
+          <NotificationsSettingsPanel onToast={onToast} />
         )}
       </div>
     </div>

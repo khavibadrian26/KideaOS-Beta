@@ -727,6 +727,17 @@ const defaultPreviewApps = [
 ];
 
 const catalogDir = path.join(__dirname, 'kidead', 'internal', 'apps', 'bundled');
+let previewBackupJobs = [];
+let previewNotifyCfg = {
+  enabled: false,
+  cooldownMinutes: 30,
+  rules: { diskThresholdPct: 85, cpuTempThresholdC: 80, alertDiskFull: true, alertCPUTemp: true, alertSMARTFail: true, alertBackupFail: true },
+  telegram: { enabled: false, chatId: '', hasBotToken: false },
+  ntfy: { enabled: false, serverUrl: 'https://ntfy.sh', topic: '', hasToken: false },
+  webhook: { enabled: false, url: '', hasBearerToken: false },
+  smtp: { enabled: false, host: '', port: 587, username: '', from: '', to: '', hasPassword: false },
+  history: [],
+};
 const bundled = JSON.parse(fs.readFileSync(path.join(catalogDir, 'catalog.json'), 'utf8'));
 for (const item of defaultPreviewApps) {
   item.iconUrl = bundled.icons[item.id];
@@ -1432,6 +1443,90 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/storage/smb-users' || p === '/api/storage/shares/sync') {
       return sendJSON(req, res, 503, {
         error: 'Mode Preview Windows: kidea-helper dan Samba (smbd) tidak tersedia di runtime ini.',
+      });
+    }
+
+    if (p === '/api/storage/smart') {
+      return sendJSON(req, res, 200, {
+        helperAvailable: false,
+        items: [],
+        detail: 'Mode Preview Windows: telemetri S.M.A.R.T hanya tersedia pada instalasi Linux KideaOS.',
+      });
+    }
+
+    if (p === '/api/storage/usb/mount' || p === '/api/storage/usb/unmount') {
+      return sendJSON(req, res, 503, {
+        error: 'Mode Preview Windows: pemasangan dan pelepasan USB eksternal hanya tersedia pada Linux KideaOS.',
+      });
+    }
+
+    if (p === '/api/backups/status' && req.method === 'GET') {
+      return sendJSON(req, res, 200, {
+        tools: { nativeAvailable: false, resticAvailable: false, rcloneAvailable: false },
+        jobs: previewBackupJobs,
+        snapshots: [],
+      });
+    }
+
+    if (p === '/api/backups/jobs') {
+      if (req.method === 'GET') return sendJSON(req, res, 200, previewBackupJobs);
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const job = {
+          id: body?.id || `job-preview-${Date.now()}`,
+          name: String(body?.name || 'Cadangan Preview'),
+          sourceFolders: Array.isArray(body?.sourceFolders) ? body.sourceFolders : ['/Documents'],
+          targetPath: String(body?.targetPath || '/Backups/Arsip-Harian'),
+          engine: body?.engine || 'native',
+          schedule: body?.schedule || 'manual',
+          hour: Number(body?.hour || 2),
+          dayOfWeek: Number(body?.dayOfWeek || 0),
+          keepLast: Number(body?.keepLast || 7),
+          encrypted: Boolean(body?.encrypted),
+          hasPassphrase: Boolean(body?.passphrase),
+          enabled: Boolean(body?.enabled),
+          lastStatus: '',
+        };
+        const idx = previewBackupJobs.findIndex((x) => x.id === job.id);
+        if (idx >= 0) previewBackupJobs[idx] = job;
+        else previewBackupJobs.push(job);
+        return sendJSON(req, res, 200, job);
+      }
+      if (req.method === 'DELETE') {
+        const id = urlObj.searchParams.get('id');
+        previewBackupJobs = previewBackupJobs.filter((x) => x.id !== id);
+        return sendJSON(req, res, 200, { ok: true });
+      }
+    }
+
+    if (p === '/api/backups/run' || p === '/api/backups/restore' || p === '/api/backups/snapshots') {
+      return sendJSON(req, res, 503, {
+        error: 'Mode Preview Windows: eksekusi mesin backup/pemulihan nyata berjalan di daemon Linux kidead.',
+      });
+    }
+
+    if (p === '/api/notifications/config') {
+      if (req.method === 'GET') return sendJSON(req, res, 200, previewNotifyCfg);
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        previewNotifyCfg = {
+          ...previewNotifyCfg,
+          enabled: Boolean(body?.enabled),
+          cooldownMinutes: Number(body?.cooldownMinutes || 30),
+          rules: { ...previewNotifyCfg.rules, ...(body?.rules || {}) },
+          telegram: { enabled: Boolean(body?.telegram?.enabled), chatId: String(body?.telegram?.chatId || ''), hasBotToken: Boolean(body?.telegram?.botToken || previewNotifyCfg.telegram.hasBotToken) },
+          ntfy: { enabled: Boolean(body?.ntfy?.enabled), serverUrl: String(body?.ntfy?.serverUrl || 'https://ntfy.sh'), topic: String(body?.ntfy?.topic || ''), hasToken: Boolean(body?.ntfy?.token || previewNotifyCfg.ntfy.hasToken) },
+          webhook: { enabled: Boolean(body?.webhook?.enabled), url: String(body?.webhook?.url || ''), hasBearerToken: Boolean(body?.webhook?.bearerToken || previewNotifyCfg.webhook.hasBearerToken) },
+          smtp: { enabled: Boolean(body?.smtp?.enabled), host: String(body?.smtp?.host || ''), port: Number(body?.smtp?.port || 587), username: String(body?.smtp?.username || ''), from: String(body?.smtp?.from || ''), to: String(body?.smtp?.to || ''), hasPassword: Boolean(body?.smtp?.password || previewNotifyCfg.smtp.hasPassword) },
+        };
+        return sendJSON(req, res, 200, previewNotifyCfg);
+      }
+    }
+
+    if (p === '/api/notifications/test' && req.method === 'POST') {
+      return sendJSON(req, res, 200, {
+        ok: true,
+        results: [{ channel: 'preview', sent: false, error: 'Mode Preview Windows: pengiriman notifikasi keluar dinonaktifkan.' }],
       });
     }
 

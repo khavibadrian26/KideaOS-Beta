@@ -83,6 +83,9 @@ type ValidatedRequest struct {
 	SMBSync       *SMBSyncParams
 	SMBUserSet    *SMBUserSetParams
 	SMBUserRemove *SMBUserRemoveParams
+	DiskSMART     *DiskSMARTParams
+	USBMount      *USBMountParams
+	USBUnmount    *USBUnmountParams
 }
 
 // ValidateServiceUnit checks exact unit identity against the fixed allowlist.
@@ -193,6 +196,51 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 		}
 		return ValidatedRequest{Action: req.Action, SMBUserRemove: &sp}, nil
 
+	case ActionDiskSMART:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'device' wajib diisi untuk disk.smart")
+		}
+		var dp DiskSMARTParams
+		if err := decodeStrictJSON(p, &dp); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter disk.smart tidak valid: %w", err)
+		}
+		if err := ValidateBlockDeviceName(dp.Device); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, DiskSMART: &dp}, nil
+
+	case ActionUSBMount:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'device' wajib diisi untuk disk.usb.mount")
+		}
+		var mp USBMountParams
+		if err := decodeStrictJSON(p, &mp); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter disk.usb.mount tidak valid: %w", err)
+		}
+		if err := ValidateBlockDeviceName(mp.Device); err != nil {
+			return ValidatedRequest{}, err
+		}
+		if err := ValidateUSBLabel(mp.Label); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, USBMount: &mp}, nil
+
+	case ActionUSBUnmount:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'mountPoint' wajib diisi untuk disk.usb.unmount")
+		}
+		var up USBUnmountParams
+		if err := decodeStrictJSON(p, &up); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter disk.usb.unmount tidak valid: %w", err)
+		}
+		if err := ValidateUSBMountPoint(up.MountPoint); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, USBUnmount: &up}, nil
+
 	default:
 		return ValidatedRequest{}, fmt.Errorf("aksi tidak dikenal: %q", req.Action)
 	}
@@ -216,6 +264,21 @@ func SummarizeParams(v ValidatedRequest) string {
 	case ActionSMBUserRemove:
 		if v.SMBUserRemove != nil {
 			return "username=" + v.SMBUserRemove.Username
+		}
+	case ActionDiskSMART:
+		if v.DiskSMART != nil {
+			return "device=" + v.DiskSMART.Device
+		}
+	case ActionUSBMount:
+		if v.USBMount != nil {
+			if v.USBMount.Label != "" {
+				return fmt.Sprintf("device=%s label=%s", v.USBMount.Device, v.USBMount.Label)
+			}
+			return "device=" + v.USBMount.Device
+		}
+	case ActionUSBUnmount:
+		if v.USBUnmount != nil {
+			return "mountPoint=" + v.USBUnmount.MountPoint
 		}
 	}
 	return "-"

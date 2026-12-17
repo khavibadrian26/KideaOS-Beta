@@ -7,12 +7,21 @@ import type {
   AppJobSnapshot,
   AppsResponse,
   AuthStatus,
+  BackupJob,
+  BackupJobRequest,
+  BackupRestoreResult,
+  BackupSnapshot,
+  BackupsStatusResponse,
   ChatResponse,
   CustomAppRequest,
   DiagnosisReport,
+  DiskSMARTResponse,
   FileItem,
   InstallRequest,
   LogEntry,
+  NotificationPublicConfig,
+  NotificationTestResult,
+  NotificationUpdateRequest,
   PreflightResult,
   ServerNode,
   ServerSettings,
@@ -22,6 +31,8 @@ import type {
   StorageVolume,
   StoreStatus,
   SystemMetrics,
+  USBMountResult,
+  USBUnmountResult,
   UserAccount,
 } from './types';
 
@@ -358,6 +369,60 @@ export const api = {
     request<{ ok: boolean; message: string }>('/api/ai/remediate', {
       method: 'POST',
       body: JSON.stringify({ actionId }),
+    }),
+
+  getDiskSmart: (device?: string) =>
+    request<DiskSMARTResponse>(
+      device ? `/api/storage/smart?device=${encodeURIComponent(device)}` : '/api/storage/smart',
+      undefined,
+      LONG_TIMEOUT_MS
+    ),
+  mountUsbDrive: (device: string, label?: string) =>
+    request<USBMountResult>('/api/storage/usb/mount', {
+      method: 'POST',
+      body: JSON.stringify({ device, label: label || undefined }),
+    }),
+  unmountUsbDrive: (mountPoint: string) =>
+    request<USBUnmountResult>('/api/storage/usb/unmount', {
+      method: 'POST',
+      body: JSON.stringify({ mountPoint }),
+    }),
+
+  getBackupsStatus: () => request<BackupsStatusResponse>('/api/backups/status'),
+  saveBackupJob: (job: BackupJobRequest) =>
+    request<BackupJob>('/api/backups/jobs', {
+      method: 'POST',
+      body: JSON.stringify(job),
+    }),
+  deleteBackupJob: (id: string) =>
+    request<{ ok: boolean }>(`/api/backups/jobs?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  runBackupJob: (jobId: string) =>
+    request<{ ok: boolean; snapshot: BackupSnapshot }>('/api/backups/run', {
+      method: 'POST',
+      body: JSON.stringify({ jobId }),
+    }, LONG_TIMEOUT_MS * 3),
+  restoreBackupSnapshot: (snapshotId: string, passphrase?: string, sampleOnly = false) =>
+    request<{ ok: boolean; result: BackupRestoreResult }>('/api/backups/restore', {
+      method: 'POST',
+      body: JSON.stringify({ snapshotId, passphrase: passphrase || undefined, sampleOnly }),
+    }, LONG_TIMEOUT_MS * 2),
+  deleteBackupSnapshot: (snapshotId: string) =>
+    request<{ ok: boolean }>(`/api/backups/snapshots?snapshotId=${encodeURIComponent(snapshotId)}`, {
+      method: 'DELETE',
+    }),
+
+  getNotificationsConfig: () => request<NotificationPublicConfig>('/api/notifications/config'),
+  saveNotificationsConfig: (cfg: NotificationUpdateRequest) =>
+    request<NotificationPublicConfig>('/api/notifications/config', {
+      method: 'POST',
+      body: JSON.stringify(cfg),
+    }),
+  testNotification: (channel = 'all') =>
+    request<{ ok: boolean; results: NotificationTestResult[] }>('/api/notifications/test', {
+      method: 'POST',
+      body: JSON.stringify({ channel }),
     }),
 };
 

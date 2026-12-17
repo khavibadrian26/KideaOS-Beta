@@ -37,6 +37,10 @@ type LinuxExecutor struct {
 	TestparmPath     string
 	UseraddPath      string
 	UserdelPath      string
+	SmartctlPath     string
+	LsblkPath        string
+	MountPath        string
+	UmountPath       string
 
 	mu             sync.Mutex
 	powerScheduled bool

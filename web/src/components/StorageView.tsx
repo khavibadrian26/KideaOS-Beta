@@ -18,47 +18,109 @@ import {
   Check,
   Plus,
   RefreshCw,
+  Activity,
+  Usb,
+  Unplug,
 } from 'lucide-react';
 import { canRemoveItem } from '../utils/storageSummary';
 import { api, formatBytes } from '../api';
-import type { BlockDeviceInfo, FileItem, ShareConfig, StorageOverview, StorageVolume } from '../types';
+import type { BlockDeviceInfo, DiskSMARTData, FileItem, ShareConfig, StorageOverview, StorageVolume } from '../types';
 import { DataTable, type ColumnDef } from './ui/DataTable';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { DownloadButton, UploadButton, VolumeCapacityBanner } from './ui/FileTransfers';
 import { ErrorState } from './ui/StateViews';
 import { TableSkeleton } from './ui/Skeleton';
 
-function renderBlockChildren(children?: BlockDeviceInfo[], depth = 0): React.ReactNode {
+function smartBadgeLabel(s: DiskSMARTData): { label: string; cls: string } {
+  switch (s.status) {
+    case 'healthy':
+      return { label: 'S.M.A.R.T Sehat', cls: 'bg-[var(--status-success-bg)] text-[var(--status-success)]' };
+    case 'warning':
+      return { label: 'Peringatan Sektor/Aus', cls: 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]' };
+    case 'failing':
+      return { label: 'S.M.A.R.T Gagal', cls: 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]' };
+    case 'unsupported':
+      return { label: 'Tidak Didukung', cls: 'bg-[var(--bg-inset)] text-[var(--text-secondary)]' };
+    default:
+      return { label: 'Tidak Tersedia', cls: 'bg-[var(--bg-inset)] text-[var(--text-muted)]' };
+  }
+}
+
+const USB_MOUNTABLE_FS = new Set(['ext4', 'exfat', 'vfat', 'ntfs', 'ntfs3', 'btrfs', 'xfs']);
+
+function renderBlockChildren(
+  children?: BlockDeviceInfo[],
+  depth = 0,
+  usbActions?: {
+    isUsbRoot: boolean;
+    readOnly: boolean;
+    busyDevice: string | null;
+    onMountUsb: (dev: string, label?: string) => void;
+    onUnmountUsb: (mountPoint: string) => void;
+  }
+): React.ReactNode {
   if (!children || children.length === 0) return null;
   return (
     <div className="mt-2 space-y-1.5 border-l border-[var(--border-subtle)] pl-3">
-      {children.map((child) => (
-        <div key={`${depth}-${child.name}-${child['maj:min'] ?? ''}`} className="text-[11px] space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[var(--text-secondary)]">
-            <span className="font-mono text-[var(--text-primary)]">
-              {child.name} <span className="text-[var(--text-muted)]">({child.type})</span>
-            </span>
-            <span className="font-mono">
-              {child['maj:min'] ? `${child['maj:min']} · ` : ''}
-              {child.fstype || '—'}
-              {child.size ? ` · ${formatBytes(child.size)}` : ''}
-            </span>
-          </div>
-          {child.mountpoints && child.mountpoints.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {child.mountpoints.map((mp) => (
-                <span
-                  key={mp}
-                  className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                >
-                  {mp}
+      {children.map((child) => {
+        const isUsbPart = Boolean(usbActions && (usbActions.isUsbRoot || child.rm || child.hotplug));
+        const usbMountPath = child.mountpoints?.find((mp) => mp.startsWith('/mnt/kidea-usb/'));
+        const hasAnyMount = Boolean(child.mountpoints && child.mountpoints.length > 0);
+        const fsOk = child.fstype ? USB_MOUNTABLE_FS.has(child.fstype.toLowerCase()) : false;
+        const canMount = isUsbPart && !hasAnyMount && fsOk && !(child.children && child.children.length > 0);
+        return (
+          <div key={`${depth}-${child.name}-${child['maj:min'] ?? ''}`} className="text-[11px] space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[var(--text-secondary)]">
+              <span className="font-mono text-[var(--text-primary)]">
+                {child.name} <span className="text-[var(--text-muted)]">({child.type})</span>
+                {child.label ? <span className="ml-1.5 text-[var(--accent)]">[{child.label}]</span> : null}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono">
+                  {child['maj:min'] ? `${child['maj:min']} · ` : ''}
+                  {child.fstype || '—'}
+                  {child.size ? ` · ${formatBytes(child.size)}` : ''}
                 </span>
-              ))}
+                {usbActions && !usbActions.readOnly && canMount && (
+                  <button
+                    type="button"
+                    disabled={usbActions.busyDevice !== null}
+                    onClick={() => usbActions.onMountUsb(child.name, child.label)}
+                    className="kidea-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 text-[11px]"
+                  >
+                    <Usb className="w-3 h-3 text-[var(--accent)]" />
+                    <span>{usbActions.busyDevice === child.name ? 'Memasang...' : 'Pasang USB'}</span>
+                  </button>
+                )}
+                {usbActions && !usbActions.readOnly && usbMountPath && (
+                  <button
+                    type="button"
+                    disabled={usbActions.busyDevice !== null}
+                    onClick={() => usbActions.onUnmountUsb(usbMountPath)}
+                    className="kidea-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 text-[11px]"
+                  >
+                    <Unplug className="w-3 h-3 text-[var(--status-warning)]" />
+                    <span>{usbActions.busyDevice === usbMountPath ? 'Melepas...' : 'Lepas Aman'}</span>
+                  </button>
+                )}
+              </div>
             </div>
-          )}
-          {renderBlockChildren(child.children, depth + 1)}
-        </div>
-      ))}
+            {child.mountpoints && child.mountpoints.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {child.mountpoints.map((mp) => (
+                  <span
+                    key={mp}
+                    className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                  >
+                    {mp}
+                  </span>
+                ))}
+              </div>
+            )}
+            {renderBlockChildren(child.children, depth + 1, usbActions)}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -98,6 +160,54 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
     description: '',
   });
   const [deleteShareTarget, setDeleteShareTarget] = useState<ShareConfig | null>(null);
+  const [smartMap, setSmartMap] = useState<Record<string, DiskSMARTData>>({});
+  const [loadingSmart, setLoadingSmart] = useState(false);
+  const [smartNote, setSmartNote] = useState<string | null>(null);
+  const [usbBusy, setUsbBusy] = useState<string | null>(null);
+
+  const loadSmart = async () => {
+    setLoadingSmart(true);
+    setSmartNote(null);
+    try {
+      const res = await api.getDiskSmart();
+      const map: Record<string, DiskSMARTData> = {};
+      for (const item of res.items ?? []) {
+        map[item.device] = item;
+      }
+      setSmartMap(map);
+      if (res.detail) setSmartNote(res.detail);
+    } catch (e) {
+      setSmartNote(e instanceof Error ? e.message : 'Gagal memeriksa status S.M.A.R.T.');
+    } finally {
+      setLoadingSmart(false);
+    }
+  };
+
+  const handleMountUsb = async (dev: string, label?: string) => {
+    setUsbBusy(dev);
+    try {
+      const res = await api.mountUsbDrive(dev, label);
+      onToast('success', res.detail || `Drive ${dev} dipasang ke ${res.mountPoint}.`);
+      await loadOverview();
+    } catch (e) {
+      onToast('error', e instanceof Error ? e.message : 'Gagal memasang drive USB.');
+    } finally {
+      setUsbBusy(null);
+    }
+  };
+
+  const handleUnmountUsb = async (mountPoint: string) => {
+    setUsbBusy(mountPoint);
+    try {
+      const res = await api.unmountUsbDrive(mountPoint);
+      onToast('info', res.detail || `Drive USB dilepas dari ${mountPoint}.`);
+      await loadOverview();
+    } catch (e) {
+      onToast('error', e instanceof Error ? e.message : 'Gagal melepas drive USB.');
+    } finally {
+      setUsbBusy(null);
+    }
+  };
 
   const loadOverview = async () => {
     setLoadingOverview(true);
@@ -531,21 +641,62 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
           </div>
 
           <div className="kidea-panel overflow-hidden">
-            <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
-              <Database className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
-              Physical drives & pools
+            <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--text-primary)]">
+              <span className="inline-flex items-center gap-2">
+                <Database className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+                <span>Physical drives, S.M.A.R.T & USB Eksternal</span>
+              </span>
+              <button
+                type="button"
+                disabled={loadingSmart}
+                onClick={loadSmart}
+                className="kidea-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
+              >
+                <Activity className="w-3.5 h-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+                <span>{loadingSmart ? 'Memeriksa...' : 'Periksa S.M.A.R.T'}</span>
+              </button>
             </div>
+            {smartNote && (
+              <div className="px-4 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[11px] text-[var(--text-secondary)]">
+                {smartNote}
+              </div>
+            )}
             <div className="divide-y divide-[var(--border-subtle)]">
               {overview.physicalDrives === null && <p className="p-4 text-xs">Inventaris disk tidak tersedia.</p>}
               {overview.physicalDrives?.length === 0 && <p className="p-4 text-xs">Tidak ada disk terdeteksi.</p>}
-              {overview.physicalDrives?.map(d => (
+              {overview.physicalDrives?.map(d => {
+                const sm = smartMap[d.name];
+                const smBadge = sm ? smartBadgeLabel(sm) : null;
+                const isUsbRoot = d.tran?.toLowerCase() === 'usb' || Boolean(d.rm) || Boolean(d.hotplug);
+                return (
                 <div key={d.name} className="p-4 text-xs space-y-1.5">
-                  <div className="flex flex-wrap justify-between gap-3">
-                    <strong>{d.model || d.name}</strong>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong>{d.model || d.name}</strong>
+                      {isUsbRoot && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[11px] font-medium">
+                          <Usb className="w-3 h-3" /> USB
+                        </span>
+                      )}
+                      {smBadge && (
+                        <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${smBadge.cls}`}>
+                          {smBadge.label}
+                        </span>
+                      )}
+                    </div>
                     <span className="font-mono">/dev/{d.name} {d['maj:min'] ? `(${d['maj:min']})` : ''}</span>
                     <span>{d.tran?.toUpperCase() || '—'} · {d.rota ? 'Rotasional' : 'Nonrotasional'}</span>
-                    <span>{formatBytes(d.size)}</span>
+                    <span className="font-mono">{formatBytes(d.size)}</span>
                   </div>
+                  {sm && (
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
+                      {sm.temperatureC !== undefined && <span className="font-mono">Suhu: {sm.temperatureC}°C</span>}
+                      {sm.powerOnHours !== undefined && <span className="font-mono">Nyala: {sm.powerOnHours} jam</span>}
+                      {sm.reallocatedSectors !== undefined && <span className="font-mono">Reallocated: {sm.reallocatedSectors}</span>}
+                      {sm.wearLevelPct !== undefined && <span className="font-mono">Keausan SSD: {sm.wearLevelPct}%</span>}
+                      {sm.detail && <span>{sm.detail}</span>}
+                    </div>
+                  )}
                   {d.mountpoints && d.mountpoints.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {d.mountpoints.map((mp) => (
@@ -558,9 +709,16 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                       ))}
                     </div>
                   )}
-                  {renderBlockChildren(d.children)}
+                  {renderBlockChildren(d.children, 0, {
+                    isUsbRoot,
+                    readOnly,
+                    busyDevice: usbBusy,
+                    onMountUsb: handleMountUsb,
+                    onUnmountUsb: handleUnmountUsb,
+                  })}
                 </div>
-              ))}
+                );
+              })}
               {overview.pools.map((p) => (
                 <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
                   <div>
