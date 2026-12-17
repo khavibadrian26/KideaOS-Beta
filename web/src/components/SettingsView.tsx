@@ -17,6 +17,7 @@ interface SettingsViewProps {
   adaptiveToneLabel?: string;
   onSelectPresetWallpaper: (id: string) => void;
   onDimChange: (dim: number) => void;
+  onLiveChange?: (live: boolean) => void;
   onPickCustomPhoto: (file: File) => void;
   onResetWallpaper: () => void;
 }
@@ -44,6 +45,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   adaptiveToneLabel,
   onSelectPresetWallpaper,
   onDimChange,
+  onLiveChange,
   onPickCustomPhoto,
   onResetWallpaper,
 }) => {
@@ -97,6 +99,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           adaptiveToneLabel={adaptiveToneLabel}
           onSelectPreset={onSelectPresetWallpaper}
           onDimChange={onDimChange}
+          onLiveChange={onLiveChange}
           onPickCustomPhoto={onPickCustomPhoto}
           onReset={onResetWallpaper}
         />

@@ -54,34 +54,36 @@
   --dock-clearance: 0px;
   --bg-app: #edf4fc;
   --bg-surface: #f9fcff;
-  --bg-sidebar: rgba(244, 249, 255, 0.76);
-  --bg-elevated: rgba(230, 239, 250, 0.78);
-  --bg-hover: rgba(215, 230, 248, 0.72);
-  --bg-inset: rgba(238, 245, 253, 0.72);
-  --bg-card: rgba(255, 255, 255, 0.76);
-  --bg-card-strong: rgba(255, 255, 255, 0.86);
-  --border-default: rgba(15, 35, 66, 0.13);
+  --bg-sidebar: rgba(250, 253, 255, 0.54);
+  --bg-elevated: rgba(235, 244, 255, 0.50);
+  --bg-hover: rgba(255, 255, 255, 0.44);
+  --bg-inset: rgba(242, 248, 255, 0.46);
+  --bg-card: rgba(255, 255, 255, 0.56);
+  --bg-card-strong: rgba(255, 255, 255, 0.68);
+  --border-default: rgba(15, 35, 66, 0.14);
   --border-subtle: rgba(15, 35, 66, 0.08);
-  --text-primary: #102544;
-  --text-secondary: #304865;
-  --text-muted: #4b6078;
+  --text-primary: #09172e;
+  --text-secondary: #1b3350;
+  --text-muted: #2c4666;
   --accent: #0757ba;
-  --accent-subtle: rgba(7, 87, 186, 0.12);
+  --accent-subtle: rgba(7, 87, 186, 0.14);
   --btn-primary-bg: #065acb;
-  --horizon-glass: rgba(244, 250, 255, 0.74);
-  --glass-bg: rgba(248, 252, 255, 0.74);
-  --glass-bg-elevated: rgba(255, 255, 255, 0.80);
-  --glass-bg-window: rgba(250, 253, 255, 0.84);
-  --glass-bg-titlebar: rgba(242, 247, 254, 0.76);
-  --glass-bg-sidebar: rgba(244, 249, 255, 0.76);
-  --shortcut-bg: rgba(250, 253, 255, 0.76);
-  --dock-active: rgba(255, 255, 255, 0.88);
-  --glass-edge: rgba(255, 255, 255, 0.78);
-  --glass-border: rgba(255, 255, 255, 0.74);
-  --glass-border-strong: rgba(15, 35, 66, 0.16);
-  --horizon-shadow: 0 12px 36px rgba(15, 35, 66, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.80);
-  --glass-shadow: 0 12px 36px rgba(15, 35, 66, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.80);
-  --glass-shadow-window: 0 24px 64px rgba(15, 35, 66, 0.20), 0 4px 16px rgba(15, 35, 66, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --horizon-glass: rgba(255, 255, 255, 0.54);
+  --glass-bg: rgba(255, 255, 255, 0.52);
+  --glass-bg-elevated: rgba(255, 255, 255, 0.62);
+  --glass-bg-window: rgba(252, 254, 255, 0.66);
+  --glass-bg-titlebar: rgba(255, 255, 255, 0.48);
+  --glass-bg-sidebar: rgba(250, 253, 255, 0.54);
+  --shortcut-bg: rgba(255, 255, 255, 0.54);
+  --dock-active: rgba(255, 255, 255, 0.72);
+  --glass-edge: rgba(255, 255, 255, 0.68);
+  --glass-border: rgba(255, 255, 255, 0.64);
+  --glass-border-strong: rgba(15, 35, 66, 0.18);
+  --glass-blur: 22px;
+  --glass-blur-heavy: 28px;
+  --horizon-shadow: 0 14px 38px rgba(6, 18, 38, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.90), inset 0 0 0 0.5px rgba(255, 255, 255, 0.35);
+  --glass-shadow: 0 14px 38px rgba(6, 18, 38, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.90), inset 0 0 0 0.5px rgba(255, 255, 255, 0.35);
+  --glass-shadow-window: 0 28px 72px rgba(6, 18, 38, 0.24), 0 4px 18px rgba(6, 18, 38, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.92);
   --status-success: #00613f;
   --status-warning: #904000;
   --status-danger: #ab2227;
@@ -92,6 +94,15 @@
 }
 .horizon-shell[data-mode="advanced"] {
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg-app) 42%, transparent), color-mix(in srgb, var(--bg-app) 76%, transparent));
+}
+.kidea-live-wall[data-preset-type="gradient"] + .kidea-desktop-tint {
+  opacity: calc(var(--wall-opacity) * 0.45);
+}
+.kidea-live-wall[data-preset-type="gradient"] + .kidea-desktop-tint:has(+ .horizon-shell) {
+  opacity: calc(var(--wall-opacity) * 0.55);
+}
+.kidea-live-wall[data-preset-type="gradient"] + .kidea-desktop-tint + .horizon-shell[data-mode="advanced"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-app) 12%, transparent), color-mix(in srgb, var(--bg-app) 28%, transparent));
 }
 .horizon-shell button:enabled { cursor: pointer; }
 .horizon-shell > main {
@@ -109,7 +120,12 @@
   backdrop-filter: blur(var(--glass-blur)) saturate(140%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
 }
-.horizon-shell .kidea-window .kidea-panel {
+[data-theme="light"] .horizon-shell .kidea-panel {
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+}
+.horizon-shell .kidea-window .kidea-panel,
+[data-theme="light"] .horizon-shell .kidea-window .kidea-panel {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -120,6 +136,10 @@
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
 }
+[data-theme="light"] .horizon-shell .kidea-popover {
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+}
 .horizon-shell .kidea-glass-dialog {
   background: var(--glass-bg-window);
   backdrop-filter: blur(var(--glass-blur-heavy)) saturate(165%);
@@ -127,6 +147,10 @@
   border: 1px solid var(--glass-border);
   border-radius: var(--glass-radius-lg);
   box-shadow: var(--glass-shadow-window);
+}
+[data-theme="light"] .horizon-shell .kidea-glass-dialog {
+  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(185%);
 }
 .kidea-topbar {
   height: var(--topbar-height);
@@ -143,6 +167,11 @@
   backdrop-filter: blur(var(--glass-blur)) saturate(150%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
   border-bottom: 1px solid var(--glass-edge);
+}
+[data-theme="light"] .kidea-topbar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(244, 250, 255, 0.46));
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%);
 }
 .horizon-identity, .horizon-tools, .horizon-modes,
 .horizon-tools > button, .horizon-identity button, .horizon-modes button, .horizon-host > button span {
@@ -217,6 +246,10 @@ html:has(.kidea-drawer[open]) { overflow: hidden; }
   flex-direction: column;
   border-right: 1px solid var(--glass-edge);
   user-select: none;
+}
+[data-theme="light"] .advanced-sidebar {
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%);
 }
 [data-mode="advanced"] > .advanced-sidebar { position: fixed; inset: var(--topbar-height) auto 0 0; height: auto; z-index: 30; }
 .advanced-brand, .advanced-return, .advanced-return button {

@@ -33,6 +33,12 @@
   border-radius: var(--glass-radius-lg, 20px);
   box-shadow: var(--glass-shadow, var(--shadow-card));
 }
+[data-theme="light"] .overview-panel,
+[data-theme="light"] .overview-hero {
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.62), rgba(242, 249, 255, 0.48));
+  backdrop-filter: blur(var(--glass-blur, 24px)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(185%);
+}
 .overview-hero {
   padding: clamp(14px, 1.6vw, 20px) var(--padding);
 }

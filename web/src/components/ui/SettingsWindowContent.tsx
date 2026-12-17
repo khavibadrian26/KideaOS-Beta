@@ -16,6 +16,7 @@ interface SettingsWindowContentProps {
   adaptiveToneLabel?: string;
   onSelectPresetWallpaper: (id: string) => void;
   onDimChange: (dim: number) => void;
+  onLiveChange?: (live: boolean) => void;
   onPickCustomPhoto: (file: File) => void;
   onResetWallpaper: () => void;
   onOpenFullStorage: () => void;
@@ -31,6 +32,7 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
   adaptiveToneLabel,
   onSelectPresetWallpaper,
   onDimChange,
+  onLiveChange,
   onPickCustomPhoto,
   onResetWallpaper,
   onOpenFullStorage,
@@ -107,6 +109,7 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
                 adaptiveToneLabel={adaptiveToneLabel}
                 onSelectPreset={onSelectPresetWallpaper}
                 onDimChange={onDimChange}
+                onLiveChange={onLiveChange}
                 onPickCustomPhoto={onPickCustomPhoto}
                 onReset={onResetWallpaper}
               />

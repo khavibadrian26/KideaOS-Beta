@@ -26,13 +26,13 @@ const FALLBACK_SAMPLE: WallpaperSample = {
   tone: 'dark',
 };
 
-// Initial calibrated samples for the 5 offline presets so first paint matches without flash
+// Initial calibrated dark-mode samples for the 5 CSS live presets so first paint matches without flash
 const PRESET_SAMPLES: Record<string, WallpaperSample> = {
-  '2835436': { luminance: 0.36, topLuminance: 0.42, hue: 214, saturation: 0.34, tone: 'dark' }, // Fajar Alpen
-  '214109': { luminance: 0.19, topLuminance: 0.24, hue: 205, saturation: 0.32, tone: 'dark' }, // Danau Pinus
-  '10903696': { luminance: 0.16, topLuminance: 0.21, hue: 162, saturation: 0.44, tone: 'dark' }, // Aurora Nordland
-  '28902496': { luminance: 0.49, topLuminance: 0.56, hue: 28, saturation: 0.52, tone: 'light' }, // Gurun Senja
-  '31148079': { luminance: 0.14, topLuminance: 0.12, hue: 216, saturation: 0.38, tone: 'dark' }, // Tokyo Tengah Malam
+  'kidea-deep': { luminance: 0.08, topLuminance: 0.09, hue: 204, saturation: 0.62, tone: 'dark' },
+  'aurora-silk': { luminance: 0.09, topLuminance: 0.11, hue: 174, saturation: 0.58, tone: 'dark' },
+  'twilight-dusk': { luminance: 0.11, topLuminance: 0.1, hue: 332, saturation: 0.54, tone: 'dark' },
+  'obsidian-minimal': { luminance: 0.07, topLuminance: 0.08, hue: 210, saturation: 0.34, tone: 'dark' },
+  'forest-mist': { luminance: 0.07, topLuminance: 0.08, hue: 162, saturation: 0.54, tone: 'dark' },
 };
 
 const sampleCache = new Map<string, WallpaperSample>();
@@ -276,12 +276,12 @@ export function computeAdaptiveTokens(
   const sidebarRgb = hslToRgb(tintHue, tintSatLight, 0.975);
   const insetRgb = hslToRgb(tintHue, tintSatLight, 0.94);
 
-  const cardAlpha = !isLightWall ? 0.95 : 0.90;
-  const cardStrongAlpha = !isLightWall ? 0.97 : 0.93;
-  const glassBgAlpha = !isLightWall ? 0.90 : 0.78;
-  const glassBgStrongAlpha = !isLightWall ? 0.96 : 0.90;
-  const sidebarAlpha = !isLightWall ? 0.95 : 0.90;
-  const insetAlpha = 0.88;
+  const cardAlpha = 0.60;
+  const cardStrongAlpha = 0.70;
+  const glassBgAlpha = 0.54;
+  const glassBgStrongAlpha = 0.68;
+  const sidebarAlpha = 0.56;
+  const insetAlpha = 0.48;
 
   // Worst-case black wallpaper behind light scrim
   const scrimWallBlack = blendOver(appRgb, baseOpacity, [0, 0, 0]);
@@ -290,7 +290,7 @@ export function computeAdaptiveTokens(
   const worstInset = blendOver(insetRgb, insetAlpha, scrimWallBlack);
   const checkSurfaces = [cardRgb, worstCard, worstGlass, worstInset];
 
-  const textPrimary: Rgb = [17, 24, 39];
+  const textPrimary: Rgb = [9, 23, 46];
   const textSecondary = ensureAccessibleHsl(tintHue, 0.14, 0.28, 'darker', checkSurfaces, 4.8);
   const textMuted = ensureAccessibleHsl(tintHue, 0.12, 0.36, 'darker', [cardRgb, worstCard, worstGlass], 4.55);
 

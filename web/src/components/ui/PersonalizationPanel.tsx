@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, Image as ImageIcon, RotateCcw, Upload, X } from 'lucide-react';
+import { Image as ImageIcon, RotateCcw, Upload, X } from 'lucide-react';
 import {
   MAX_DIM,
   MIN_DIM,
-  PEXELS_LICENSE_URL,
   WALLPAPER_PRESETS,
   type WallpaperState,
 } from '../../utils/wallpaperStore';
@@ -17,6 +16,7 @@ interface AppearanceControlsProps {
   adaptiveToneLabel?: string;
   onSelectPreset: (id: string) => void;
   onDimChange: (dim: number) => void;
+  onLiveChange?: (live: boolean) => void;
   onPickCustomPhoto: (file: File) => void;
   onReset: () => void;
 }
@@ -26,12 +26,26 @@ export const AppearanceControls: React.FC<AppearanceControlsProps> = ({
   adaptiveToneLabel,
   onSelectPreset,
   onDimChange,
+  onLiveChange,
   onPickCustomPhoto,
   onReset,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const preferences = useDisplayPreferences();
   const [sessionOnly, setSessionOnly] = useState(false);
+  const [osReducedMotion, setOsReducedMotion] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setOsReducedMotion(e.matches);
+    setOsReducedMotion(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const options: [DisplayPreference, string][] = [
     ['followMode', 'Gunakan tema terang di Mode Sederhana'],
     ['solid', 'Kurangi transparansi'],
@@ -50,10 +64,10 @@ export const AppearanceControls: React.FC<AppearanceControlsProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Five built-in offline wallpapers */}
+      {/* Five built-in pure-CSS live gradient wallpapers */}
       <div
         role="group"
-        aria-label="Lima wallpaper bawaan"
+        aria-label="Lima wallpaper live bawaan"
         className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5"
       >
         {WALLPAPER_PRESETS.map((preset) => {
@@ -70,14 +84,18 @@ export const AppearanceControls: React.FC<AppearanceControlsProps> = ({
                   : 'border-[var(--border-default)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
               }`}
             >
-              <img
-                src={preset.thumb}
-                alt=""
-                loading="lazy"
-                className="block w-full aspect-[1.55] object-cover rounded-lg bg-[var(--bg-elevated)]"
+              <span
+                aria-hidden="true"
+                className="block w-full aspect-[1.55] rounded-lg border border-white/10"
+                style={{ background: preset.swatch }}
               />
-              <span className="mt-1.5 block px-1 text-xs font-medium leading-snug text-[var(--text-primary)] line-clamp-2 min-h-8">
-                {preset.name}
+              <span className="mt-1.5 block px-1 min-h-8">
+                <span className="block text-xs font-medium leading-tight text-[var(--text-primary)] truncate">
+                  {preset.name}
+                </span>
+                <span className="block text-[10px] leading-tight text-[var(--text-muted)] truncate mt-0.5">
+                  {preset.subtitle}
+                </span>
               </span>
             </button>
           );
@@ -164,6 +182,30 @@ export const AppearanceControls: React.FC<AppearanceControlsProps> = ({
 
       <fieldset className="horizon-options">
         <legend>Preferensi tampilan</legend>
+        {onLiveChange && (
+          <label>
+            <span className="flex flex-col py-1">
+              <span>Live Motion</span>
+              <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                {preferences.still
+                  ? 'Dijeda otomatis karena Kurangi gerakan aktif.'
+                  : osReducedMotion
+                    ? 'Dijeda otomatis karena pengaturan Reduce Motion sistem/browser aktif.'
+                    : state.wallId === 'custom'
+                      ? 'Berlaku untuk 5 wallpaper gradien bawaan (foto pribadi tetap statis).'
+                      : state.live
+                        ? 'Animasi gradien GPU aktif; dijeda saat tab tersembunyi atau jendela penuh.'
+                        : 'Mode statis — latar gradien dibekukan tanpa beban animasi.'}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={state.live}
+              onChange={(e) => onLiveChange(e.target.checked)}
+            />
+          </label>
+        )}
         {options.map(([key, label]) => <label key={key}>
           {label}
           <input type="checkbox" role="switch" checked={preferences[key]}
@@ -171,45 +213,6 @@ export const AppearanceControls: React.FC<AppearanceControlsProps> = ({
         </label>)}
         {sessionOnly && <p role="status">Preferensi hanya berlaku untuk sesi ini. Penyimpanan browser tidak tersedia.</p>}
       </fieldset>
-      {/* Photo credits & source links */}
-      <details className="border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-secondary)] group">
-        <summary className="cursor-pointer list-none inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] hover:text-[var(--accent)]">
-          <ChevronDown
-            className="w-4 h-4 text-[var(--text-muted)] transition-transform group-open:rotate-180"
-            strokeWidth={1.5}
-          />
-          <span>Sumber foto dan lisensi</span>
-        </summary>
-        <div className="mt-2.5 space-y-2 pl-5">
-          <ul className="space-y-1 list-disc pl-4">
-            {WALLPAPER_PRESETS.map((preset) => (
-              <li key={preset.id}>
-                <a
-                  href={preset.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[var(--accent)] underline underline-offset-2 hover:opacity-85"
-                >
-                  {preset.name}
-                </a>{' '}
-                <span className="text-[var(--text-muted)]">· {preset.author}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-[var(--text-muted)]">
-            Foto disimpan secara lokal untuk penggunaan offline.{' '}
-            <a
-              href={PEXELS_LICENSE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[var(--accent)] underline underline-offset-2 hover:opacity-85"
-            >
-              Lisensi Pexels
-            </a>
-            .
-          </p>
-        </div>
-      </details>
     </div>
   );
 };
@@ -222,6 +225,7 @@ interface PersonalizationModalProps {
   adaptiveToneLabel?: string;
   onSelectPreset: (id: string) => void;
   onDimChange: (dim: number) => void;
+  onLiveChange?: (live: boolean) => void;
   onPickCustomPhoto: (file: File) => void;
   onReset: () => void;
 }
@@ -237,6 +241,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   adaptiveToneLabel,
   onSelectPreset,
   onDimChange,
+  onLiveChange,
   onPickCustomPhoto,
   onReset,
 }) => {
@@ -334,6 +339,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
           adaptiveToneLabel={adaptiveToneLabel}
           onSelectPreset={onSelectPreset}
           onDimChange={onDimChange}
+          onLiveChange={onLiveChange}
           onPickCustomPhoto={onPickCustomPhoto}
           onReset={onReset}
         />
