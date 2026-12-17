@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,6 +84,9 @@ func migrateLegacyDataDir(dataDir string) {
 }
 
 func main() {
+	if strings.TrimSpace(os.Getenv("GOMEMLIMIT")) == "" {
+		debug.SetMemoryLimit(256 << 20)
+	}
 	defaultPort := 8088
 	if envPort := os.Getenv("KIDEA_PORT"); envPort != "" {
 		if p, err := strconv.Atoi(envPort); err == nil {
@@ -330,19 +334,24 @@ func main() {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
 
-		sendSnapshot := func(m system.SystemMetrics) {
-			logs := collector.GetLogs()
-			if user := authMgr.CurrentUserFromRequest(r); user == nil || user.Role != "admin" {
-				logs = logs[:0]
+		lastLogSeq := collector.LogSeq()
+		sendSnapshot := func(m system.SystemMetrics, includeLogs bool) {
+			out := map[string]any{
+				"metrics": m,
 			}
-			payload, _ := json.Marshal(map[string]any{
-				"metrics": m, "logs": logs,
-			})
+			if includeLogs {
+				logs := collector.GetLogs()
+				if user := authMgr.CurrentUserFromRequest(r); user == nil || user.Role != "admin" {
+					logs = logs[:0]
+				}
+				out["logs"] = logs
+			}
+			payload, _ := json.Marshal(out)
 			_, _ = fmt.Fprintf(w, "event: telemetry\ndata: %s\n\n", payload)
 			flusher.Flush()
 		}
 
-		sendSnapshot(collector.GetMetrics())
+		sendSnapshot(collector.GetMetrics(), true)
 		ch := collector.Subscribe()
 		defer collector.Unsubscribe(ch)
 
@@ -355,7 +364,12 @@ func main() {
 				if !open || !authMgr.IsAuthorizedRequest(r) {
 					return
 				}
-				sendSnapshot(m)
+				curSeq := collector.LogSeq()
+				includeLogs := curSeq != lastLogSeq
+				if includeLogs {
+					lastLogSeq = curSeq
+				}
+				sendSnapshot(m, includeLogs)
 			}
 		}
 	}))
@@ -1002,12 +1016,18 @@ func main() {
 		absTarget, err := filepath.Abs(target)
 		if err == nil && (absTarget == absWebDir || strings.HasPrefix(absTarget, absWebDir+string(os.PathSeparator))) {
 			if info, err := os.Stat(absTarget); err == nil && !info.IsDir() {
+				if strings.HasPrefix(reqPath, "/assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else if reqPath == "/index.html" {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				http.ServeFile(w, r, absTarget)
 				return
 			}
 		}
 		indexFile := filepath.Join(absWebDir, "index.html")
 		if _, err := os.Stat(indexFile); err == nil {
+			w.Header().Set("Cache-Control", "no-cache")
 			http.ServeFile(w, r, indexFile)
 			return
 		}

@@ -13,7 +13,7 @@ import {
 import { api, formatBytes } from '../api';
 import type { FileItem, SystemMetrics } from '../types';
 import { isPreviewRuntime } from '../utils/runtimeMode';
-import { getBackupStatuses, type BeginnerSetupState } from '../utils/setupStore';
+import { type SetupProgress, type BeginnerSetupState } from '../utils/setupStore';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { DataTable, type ColumnDef } from './ui/DataTable';
 import { LearnButton } from './ui/LearnButton';
@@ -23,6 +23,9 @@ interface BackupsViewProps {
   compact: boolean;
   metrics: SystemMetrics;
   setupState: BeginnerSetupState;
+  progress: SetupProgress;
+  advanced: boolean;
+  onOpenGuide: () => void;
   onUpdateSetup: (next: BeginnerSetupState) => void;
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
@@ -30,7 +33,7 @@ interface BackupsViewProps {
 export const BackupsView: React.FC<BackupsViewProps> = ({
   compact,
   metrics,
-  setupState,
+  setupState, progress, advanced, onOpenGuide,
   onUpdateSetup,
   onToast,
 }) => {
@@ -93,32 +96,20 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
       2
     );
     await api.writeFile(filename, manifest);
-    onUpdateSetup({
-      ...setupState,
-      backupCopied: true,
-      restoreTested: false,
-    });
+    // Exporting a configuration manifest does not verify a file backup.
     onToast(
       'info',
-      `Manifest ${filename} dibuat. Jalankan "Uji Pemulihan ke Lokasi Alternatif" untuk memverifikasi.`
+      `Manifest ${filename} dibuat. Status salinan file tetap sama.`
     );
     loadBackups();
   };
 
   const handleTestAlternativeRestore = async () => {
+    setRestoreOutput(null);
     setTestingRestore(true);
     try {
       const sourcePath = `${setupState.backupTargetPath}/halo-kidea-backup.txt`;
-      let content = '';
-      try {
-        const readRes = await api.readFile(sourcePath);
-        content = readRes.content;
-      } catch {
-        // Fallback: use backup-policy.yaml or create clean backup copy first
-        await api.createFolder(setupState.backupTargetPath);
-        content = `Salinan cadangan uji KIDEA (${new Date().toISOString()})`;
-        await api.writeFile(sourcePath, content);
-      }
+      const { content } = await api.readFile(sourcePath);
 
       const altFolder = '/Backups/Uji-Pemulihan';
       const altFile = `${altFolder}/halo-kidea-pulih.txt`;
@@ -133,12 +124,11 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
       setRestoreOutput(verified.content);
       onUpdateSetup({
         ...setupState,
-        backupCopied: true,
         restoreTested: true,
         restoreTargetPath: altFile,
         lastRestoreVerifiedAt: new Date().toLocaleTimeString('id-ID'),
       });
-      onToast('success', 'Pemulihan ke lokasi alternatif berhasil diuji tanpa menimpa file asli.');
+      onToast('success', isPreview ? 'Simulasi pemulihan lokal berhasil.' : 'File uji berhasil dipulihkan ke lokasi alternatif.');
       loadBackups();
     } catch (e) {
       onToast('error', e instanceof Error ? e.message : 'Uji pemulihan gagal');
@@ -147,7 +137,7 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
     }
   };
 
-  const backupStatuses = getBackupStatuses(setupState, isPreview);
+  const backupStatuses = progress.backup;
 
   const columns = useMemo<ColumnDef<FileItem>[]>(
     () => [
@@ -211,7 +201,7 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
     <div className="p-4 md:p-6 space-y-5 max-w-[1600px] mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-medium text-[var(--text-primary)]">Backup & Uji Pemulihan</h1>
+          <h1 className="text-xl font-medium text-[var(--text-primary)]">Cadangan & Uji Pemulihan</h1>
           <p className="text-xs text-[var(--text-secondary)]">
             Simpan salinan terpisah dan uji pemulihan ke folder alternatif tanpa menimpa file asli.
           </p>
@@ -241,7 +231,7 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
       {/* Explicit RAID vs Backup Callout + 3 Distinct Statuses */}
       <div className="kidea-panel p-4 space-y-3 text-xs">
         <div className="rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-subtle)] p-3 text-[var(--text-primary)]">
-          <strong>RAID bukan pengganti backup.</strong> RAID hanya menjaga server tetap menyala saat satu disk rusak, tetapi tidak memulihkan file yang terhapus atau terenkripsi.
+          <strong>RAID dan cadangan memiliki fungsi berbeda.</strong> Cadangkan file ke perangkat lain agar file yang terhapus atau rusak dapat dipulihkan.
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -292,11 +282,11 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
             <button
               type="button"
               disabled={testingRestore}
-              onClick={handleTestAlternativeRestore}
+              onClick={backupStatuses.copied.ok ? handleTestAlternativeRestore : onOpenGuide}
               className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
-              <span>{testingRestore ? 'Menguji...' : 'Uji Pulih'}</span>
+              <span>{testingRestore ? 'Menguji...' : !backupStatuses.copied.ok ? 'Buka panduan' : isPreview ? 'Simulasikan' : 'Uji pulih'}</span>
             </button>
           </div>
         </div>
@@ -316,7 +306,9 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <details open={advanced} className="group">
+        <summary className="py-3 text-sm font-medium cursor-pointer text-[var(--accent)]">Lanjutan · Kebijakan dan riwayat cadangan</summary>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Policy Editor */}
         <div className="kidea-panel p-5 space-y-3">
           <div>
@@ -358,6 +350,8 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
           />
         </div>
       </div>
+
+      </details>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

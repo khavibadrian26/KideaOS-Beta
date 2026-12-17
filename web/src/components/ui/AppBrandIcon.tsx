@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react';
 interface AppBrandIconProps {
   appId: string;
   iconUrl?: string;
-  size?: 'sm' | 'md' | 'lg' | 'squircle';
+  size?: 'sm' | 'md' | 'lg' | 'squircle' | 'xl';
 }
 
 export const AppBrandIcon: React.FC<AppBrandIconProps> = ({ appId, iconUrl, size = 'md' }) => {
@@ -16,7 +16,9 @@ export const AppBrandIcon: React.FC<AppBrandIconProps> = ({ appId, iconUrl, size
   }, [iconUrl]);
 
   const box =
-    size === 'squircle'
+    size === 'xl'
+      ? 'w-16 h-16 rounded-[18px]'
+      : size === 'squircle'
       ? 'w-14 h-14 md:w-[60px] md:h-[60px] rounded-[16px]'
       : size === 'lg'
       ? 'w-12 h-12 rounded-xl'
@@ -25,7 +27,7 @@ export const AppBrandIcon: React.FC<AppBrandIconProps> = ({ appId, iconUrl, size
       : 'w-9 h-9 rounded-lg';
 
   const imgPad =
-    size === 'sm' ? 'p-1' : size === 'lg' || size === 'squircle' ? 'p-2' : 'p-1.5';
+    size === 'sm' ? 'p-1' : size === 'xl' ? 'p-2.5' : size === 'lg' || size === 'squircle' ? 'p-2' : 'p-1.5';
 
   if (iconUrl && !imgFailed) {
     return (
@@ -45,7 +47,9 @@ export const AppBrandIcon: React.FC<AppBrandIconProps> = ({ appId, iconUrl, size
   }
 
   const svgSize =
-    size === 'squircle'
+    size === 'xl'
+      ? 'w-8 h-8'
+      : size === 'squircle'
       ? 'w-7 h-7'
       : size === 'lg'
       ? 'w-6 h-6'

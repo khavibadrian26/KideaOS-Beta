@@ -14,16 +14,18 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../api';
-import type { NavPage, ShareConfig, SMBRuntimeStatus, SystemMetrics, UserAccount } from '../types';
+import type { NavPage, ShareConfig, SMBRuntimeStatus, StorageOverview, SystemMetrics, UserAccount } from '../types';
 import { isPreviewRuntime } from '../utils/runtimeMode';
 import {
-  getRemoteAccessStatus,
-  getSampleFileStatus,
+  type SetupProgress,
   type BeginnerSetupState,
 } from '../utils/setupStore';
 import { LearnButton } from './ui/LearnButton';
 
 interface SharingViewProps {
+  username?: string;
+  progress: SetupProgress;
+  onOverview: (value: StorageOverview) => void;
   metrics: SystemMetrics;
   setupState: BeginnerSetupState;
   onUpdateSetup: (next: BeginnerSetupState) => void;
@@ -33,12 +35,13 @@ interface SharingViewProps {
 
 export const SharingView: React.FC<SharingViewProps> = ({
   metrics,
-  setupState,
+  setupState, progress, onOverview, username,
   onUpdateSetup,
   onNavigate,
   onToast,
 }) => {
   const isPreview = isPreviewRuntime(metrics);
+  const [failed, setFailed] = useState(false);
   const [shares, setShares] = useState<ShareConfig[]>([]);
   const [smbStatus, setSmbStatus] = useState<SMBRuntimeStatus | undefined>(undefined);
   const [users, setUsers] = useState<UserAccount[]>([]);
@@ -60,15 +63,18 @@ export const SharingView: React.FC<SharingViewProps> = ({
 
   const loadShares = async () => {
     setLoading(true);
+    setFailed(false);
     try {
       const [ov, uList] = await Promise.all([
         api.getStorageOverview(),
         api.listUsers().catch(() => [] as UserAccount[]),
       ]);
       setShares(ov.shares);
+      onOverview(ov);
       setSmbStatus(ov.smbStatus);
       setUsers(uList);
     } catch {
+      setFailed(true);
       setShares([]);
       setSmbStatus(undefined);
     } finally {
@@ -87,8 +93,7 @@ export const SharingView: React.FC<SharingViewProps> = ({
     window.setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const sampleStatus = getSampleFileStatus(setupState, isPreview);
-  const remoteStatus = getRemoteAccessStatus(setupState, isPreview);
+  const { sample: sampleStatus, remote: remoteStatus } = progress;
 
   return (
     <div className="max-w-[1160px] mx-auto px-3 sm:px-5 lg:px-6 pt-4 pb-12 space-y-4">
@@ -138,10 +143,10 @@ export const SharingView: React.FC<SharingViewProps> = ({
           />
           <div className="space-y-1.5">
             <div className="text-sm font-medium text-[var(--text-primary)]">
-              Mode demo: berbagi ke perangkat lain belum aktif
+              Demo · Berbagi jaringan belum aktif
             </div>
             <p className="text-[var(--text-secondary)] leading-relaxed">
-              Anda sedang membuka KIDEA Control di Windows Preview. Layanan berbagi folder jaringan Linux belum berjalan di mesin ini, sehingga alamat berbagi tidak ditampilkan agar tidak menyesatkan Anda. Anda tetap dapat menyiapkan nama folder dan daftar pengguna; saat dipasang di VM/perangkat Linux KideaOS, alamat folder siap pakai dan tombol salin akan aktif otomatis.
+              Atur folder dan pengguna di sini. Alamat jaringan baru tersedia saat Samba aktif dan folder tersinkron di NAS.
             </p>
           </div>
         </div>
@@ -226,7 +231,7 @@ export const SharingView: React.FC<SharingViewProps> = ({
             </div>
             {setupState.remoteAccessConfirmedAt && !isPreview && (
               <div className="kidea-caption">
-                Dikonfirmasi pengguna pada {setupState.remoteAccessConfirmedAt}
+                {setupState.remoteAccessConfirmedAt}
               </div>
             )}
           </div>
@@ -238,9 +243,10 @@ export const SharingView: React.FC<SharingViewProps> = ({
                 onUpdateSetup({
                   ...setupState,
                   remoteAccessConfirmedByUser: true,
+                  remoteConfirmedBy: username,
                   remoteAccessConfirmedAt: new Date().toLocaleString('id-ID'),
                 });
-                onToast('success', 'Akses dari perangkat lain dicatat sebagai Dikonfirmasi pengguna.');
+                onToast('success', 'Konfirmasi akses dari perangkat lain dicatat.');
               }}
               className="kidea-btn-primary px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs shrink-0"
             >
@@ -276,7 +282,7 @@ export const SharingView: React.FC<SharingViewProps> = ({
               onClick={() => onNavigate('setup')}
               className="kidea-btn-primary px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs"
             >
-              {setupState.shareCreated ? 'Kelola via Panduan Setup' : 'Siapkan folder pertama'}
+              {progress.configured ? 'Lihat Panduan Setup' : progress.action}
             </button>
           </div>
         </div>
@@ -285,6 +291,8 @@ export const SharingView: React.FC<SharingViewProps> = ({
           <div className="py-8 text-center text-xs text-[var(--text-secondary)]">
             Memeriksa konfigurasi folder berbagi...
           </div>
+        ) : failed ? (
+          <div role="alert">Data berbagi gagal dimuat. <button type="button" className="kidea-btn-secondary" onClick={loadShares}>Coba lagi</button></div>
         ) : shares.length === 0 ? (
           <div className="py-8 text-center space-y-3 text-xs">
             <div className="text-sm font-medium text-[var(--text-primary)]">
@@ -308,6 +316,8 @@ export const SharingView: React.FC<SharingViewProps> = ({
               const winAddr = `\\\\${primaryIp}\\${folderLabel}`;
               const macAddr = `smb://${primaryIp}/${folderLabel}`;
               const allowed = s.allowedUsers ?? [];
+              const rights = /^read\/write$/i.test(s.access) ? 'Baca dan edit'
+                : /^read[ -]?only$/i.test(s.access) ? 'Hanya baca' : (s.access || 'Belum diketahui');
               const inSamba = (smbStatus?.activeShares ?? []).some(
                 (activeName) => activeName.toLowerCase() === s.name.toLowerCase()
               );
@@ -363,7 +373,7 @@ export const SharingView: React.FC<SharingViewProps> = ({
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Lock className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
-                          <span>Guest nonaktif · Jaringan lokal saja</span>
+                          <span>Hak akses · {rights}</span>
                         </span>
                       </div>
                     </div>

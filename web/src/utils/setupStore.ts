@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import type { StorageOverview, SystemMetrics, UserAccount } from '../types';
+import { isPreviewRuntime } from './runtimeMode';
 
 export type UiMode = 'simple' | 'advanced';
 export type InstallPath = 'diy' | 'kidea-nas' | 'it-partner';
@@ -12,6 +14,8 @@ export interface TechnicianAccessState {
 }
 
 export interface BeginnerSetupState {
+  demo?: boolean;
+  remoteConfirmedBy?: string;
   goal: SetupGoal;
   installPath: InstallPath;
   currentStep: 1 | 2 | 3 | 4 | 5;
@@ -36,7 +40,7 @@ export interface BeginnerSetupState {
 }
 
 const UI_MODE_KEY = 'kidea.ui.mode.v1';
-const SETUP_STATE_KEY = 'kidea.beginner.setup.v1';
+const setupKey = (preview: boolean) => preview ? 'kidea.beginner.setup.preview.v1' : 'kidea.beginner.setup.v1';
 
 export const DEFAULT_SETUP_STATE: BeginnerSetupState = {
   goal: 'share-folder',
@@ -122,9 +126,9 @@ export function normalizeSetupState(rawInput: unknown): BeginnerSetupState {
   };
 }
 
-export function loadSetupState(): BeginnerSetupState {
+export function loadSetupState(preview = false): BeginnerSetupState {
   try {
-    const raw = window.localStorage.getItem(SETUP_STATE_KEY);
+    const raw = window.localStorage.getItem(setupKey(preview));
     if (!raw) return DEFAULT_SETUP_STATE;
     return normalizeSetupState(JSON.parse(raw));
   } catch {
@@ -132,9 +136,9 @@ export function loadSetupState(): BeginnerSetupState {
   }
 }
 
-export function saveSetupState(state: BeginnerSetupState): boolean {
+export function saveSetupState(state: BeginnerSetupState, preview = false): boolean {
   try {
-    window.localStorage.setItem(SETUP_STATE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(setupKey(preview), JSON.stringify(state));
     return true;
   } catch {
     return false;
@@ -180,7 +184,7 @@ export function getRemoteAccessStatus(
   }
   return {
     confirmed: true,
-    label: 'Dikonfirmasi pengguna',
+    label: state.remoteConfirmedBy ? 'Dikonfirmasi oleh ' + state.remoteConfirmedBy : 'Dikonfirmasi pengguna',
   };
 }
 
@@ -218,12 +222,39 @@ export function getBackupStatuses(
   return { copied, separateDevice, restored };
 }
 
-export function countCompletedSetupMilestones(state: BeginnerSetupState): number {
-  let done = 0;
-  if (state.installPath === 'diy' || Boolean(state.ownerAccountUsername)) done++;
-  if (state.deviceChecked) done++;
-  if (state.shareCreated && state.shareAllowedUsers.length > 0) done++;
-  if (state.sampleFileCreatedLocally) done++;
-  if (state.restoreTested) done++;
-  return done;
+export function getSetupProgress(
+  state: BeginnerSetupState,
+  metrics: SystemMetrics | null,
+  overview: StorageOverview | null,
+  user?: UserAccount,
+) {
+  const preview = isPreviewRuntime(metrics);
+  const owner = Boolean(state.ownerAccountUsername || (user?.role === 'admin' && user.hasPassword));
+  const disk = (overview?.disks ?? metrics?.disks ?? []).some(d =>
+    d.totalBytes > 0 && (!state.selectedDiskMount || d.mountPoint === state.selectedDiskMount)
+  );
+  const share = overview?.shares?.find(s => s.path === state.sharePath && s.protocol?.toUpperCase().includes('SMB'));
+  const allowed = share?.allowedUsers ?? (preview ? state.shareAllowedUsers : []);
+  const configured = Boolean(state.shareCreated && share?.enabled && allowed.length);
+  const remote = getRemoteAccessStatus(state, preview);
+  const sample = getSampleFileStatus(state, preview);
+  const backup = getBackupStatuses(state, preview);
+  const stages = [
+    owner,
+    state.deviceChecked && disk,
+    configured,
+    sample.created && (preview || remote.confirmed),
+    backup.copied.ok && (preview ? state.restoreTested : backup.restored.ok),
+  ];
+  const firstMissing = stages.indexOf(false);
+  const completed = firstMissing === -1 ? 5 : firstMissing;
+  const nextStep = Math.min(completed + 1, 5) as BeginnerSetupState['currentStep'];
+  const action = [
+    'Siapkan akun', 'Periksa perangkat', 'Bagikan folder',
+    sample.created ? 'Periksa akses' : 'Uji file contoh',
+    backup.copied.ok ? 'Uji pemulihan' : 'Buat cadangan', 'Buka File Saya',
+  ][completed];
+  return { stages, completed, nextStep, action, preview, configured, allowed, sample, remote, backup };
 }
+
+export type SetupProgress = ReturnType<typeof getSetupProgress>;

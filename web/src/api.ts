@@ -25,24 +25,81 @@ import type {
   UserAccount,
 } from './types';
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    let msg = text || `HTTP ${res.status}`;
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed?.error) msg = parsed.error;
-    } catch {
-      // plain text fallback
+const DEFAULT_TIMEOUT_MS = 15000;
+const LONG_TIMEOUT_MS = 60000;
+
+async function request<T>(url: string, init?: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  const controller = new AbortController();
+  const callerSignal = init?.signal;
+  let timedOut = false;
+
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
     }
-    throw new Error(msg);
   }
-  return res.json() as Promise<T>;
+
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const res = await fetch(url, {
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+      ...init,
+      signal: controller.signal,
+    });
+
+    const text = await res.text();
+    if (!res.ok) {
+      let msg = '';
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed?.error) msg = String(parsed.error);
+        } catch {
+          const trimmed = text.trim();
+          if (trimmed && !trimmed.startsWith('<')) {
+            msg = trimmed;
+          }
+        }
+      }
+      if (!msg) {
+        if (res.status === 502 || res.status === 503 || res.status === 504) {
+          msg = 'Layanan KideaOS sedang sibuk atau memulai ulang. Coba beberapa saat lagi.';
+        } else {
+          msg = `Permintaan gagal (HTTP ${res.status}).`;
+        }
+      }
+      throw new Error(msg);
+    }
+
+    if (res.status === 204 || !text.trim()) {
+      return {} as T;
+    }
+    return JSON.parse(text) as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      if (timedOut) {
+        throw new Error('Permintaan ke server melebihi batas waktu. Periksa koneksi jaringan Anda dan coba lagi.');
+      }
+      throw err;
+    }
+    if (err instanceof TypeError) {
+      throw new Error('Tidak dapat terhubung ke server KideaOS. Pastikan perangkat aktif dan terhubung ke jaringan.');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  }
 }
 
 export interface UploadReceipt {
@@ -139,12 +196,12 @@ export const api = {
     request<{ ok: boolean; action: string; message: string }>('/api/system/power', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    }, LONG_TIMEOUT_MS),
   execTerminal: (command: string) =>
     request<{ output: string }>('/api/terminal/exec', {
       method: 'POST',
       body: JSON.stringify({ command }),
-    }),
+    }, LONG_TIMEOUT_MS),
 
   getStorageOverview: () => request<StorageOverview>('/api/storage/overview'),
   listFiles: (path: string) =>
@@ -199,7 +256,7 @@ export const api = {
   syncSMBShares: () =>
     request<{ ok: boolean; smbStatus: SMBRuntimeStatus }>('/api/storage/shares/sync', {
       method: 'POST',
-    }),
+    }, LONG_TIMEOUT_MS),
   setSMBUser: (username: string, password: string) =>
     request<{ ok: boolean; smbStatus: SMBRuntimeStatus }>('/api/storage/smb-users', {
       method: 'POST',
@@ -227,14 +284,15 @@ export const api = {
     request<AppItem | { app: AppItem; jobId: string }>('/api/apps/compose', {
       method: 'POST',
       body: JSON.stringify({ id, composeYaml, redeploy }),
-    }),
+    }, LONG_TIMEOUT_MS),
   getAppLogs: (id: string) =>
     request<{ id: string; logs: string[] }>(`/api/apps/logs?id=${encodeURIComponent(id)}`),
   getAppStoreStatus: () => request<StoreStatus>('/api/appstore/status'),
   syncAppStore: (force = false) =>
     request<{ ok: boolean; store: StoreStatus; appCount: number }>(
       `/api/appstore/sync${force ? '?force=1' : ''}`,
-      { method: 'POST', body: JSON.stringify({ force }) }
+      { method: 'POST', body: JSON.stringify({ force }) },
+      LONG_TIMEOUT_MS
     ),
   preflightApp: (id: string, composeYaml?: string) =>
     request<PreflightResult>('/api/appstore/preflight', {
@@ -244,22 +302,25 @@ export const api = {
   installAppJob: (payload: InstallRequest) =>
     request<{ ok: boolean; jobId: string; appId: string; resolvedPort: number }>(
       '/api/appstore/install',
-      { method: 'POST', body: JSON.stringify(payload) }
+      { method: 'POST', body: JSON.stringify(payload) },
+      LONG_TIMEOUT_MS
     ),
   updateAppJob: (id: string) =>
     request<{ ok: boolean; jobId: string; appId: string }>('/api/appstore/update', {
       method: 'POST',
       body: JSON.stringify({ id }),
-    }),
+    }, LONG_TIMEOUT_MS),
   uninstallAppJob: (id: string, deleteData = false) =>
     request<{ ok: boolean; jobId: string; appId: string; deleteData: boolean }>(
       '/api/appstore/uninstall',
-      { method: 'POST', body: JSON.stringify({ id, deleteData }) }
+      { method: 'POST', body: JSON.stringify({ id, deleteData }) },
+      LONG_TIMEOUT_MS
     ),
   deployCustomApp: (payload: CustomAppRequest) =>
     request<{ ok: boolean; jobId: string; app: AppItem; resolvedPort: number }>(
       '/api/appstore/custom',
-      { method: 'POST', body: JSON.stringify(payload) }
+      { method: 'POST', body: JSON.stringify(payload) },
+      LONG_TIMEOUT_MS
     ),
   listAppJobs: () => request<{ jobs: AppJobSnapshot[] }>('/api/appstore/jobs'),
 
@@ -287,12 +348,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(cfg),
     }),
-  diagnose: () => request<DiagnosisReport>('/api/ai/diagnose'),
+  diagnose: () => request<DiagnosisReport>('/api/ai/diagnose', undefined, LONG_TIMEOUT_MS),
   aiChat: (question: string) =>
     request<ChatResponse>('/api/ai/chat', {
       method: 'POST',
       body: JSON.stringify({ question }),
-    }),
+    }, LONG_TIMEOUT_MS),
   remediate: (actionId: string) =>
     request<{ ok: boolean; message: string }>('/api/ai/remediate', {
       method: 'POST',
@@ -370,17 +431,39 @@ export function streamAppLogs(
 }
 
 export function connectTelemetryStream(
-  onData: (data: { metrics: SystemMetrics; logs: LogEntry[] }) => void,
+  onData: (data: { metrics: SystemMetrics; logs?: LogEntry[] }) => void,
   onStatus: (online: boolean) => void
 ): () => void {
   let es: EventSource | null = null;
   let closed = false;
   let retryTimer: number | null = null;
+  let hiddenTimer: number | null = null;
+  let backoffMs = 3000;
+
+  const clearTimers = () => {
+    if (retryTimer !== null) {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (hiddenTimer !== null) {
+      window.clearTimeout(hiddenTimer);
+      hiddenTimer = null;
+    }
+  };
+
+  const closeStream = () => {
+    if (es) {
+      es.close();
+      es = null;
+    }
+  };
 
   const connect = () => {
-    if (closed) return;
+    if (closed || es) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     es = new EventSource('/api/system/stream', { withCredentials: true });
     es.addEventListener('telemetry', (evt) => {
+      backoffMs = 3000;
       onStatus(true);
       try {
         const parsed = JSON.parse((evt as MessageEvent).data);
@@ -393,22 +476,53 @@ export function connectTelemetryStream(
     });
     es.onerror = () => {
       onStatus(false);
-      es?.close();
-      es = null;
-      if (!closed && retryTimer === null) {
+      closeStream();
+      if (!closed && retryTimer === null && (typeof document === 'undefined' || !document.hidden)) {
+        const delay = backoffMs;
+        backoffMs = Math.min(20000, backoffMs * 2);
         retryTimer = window.setTimeout(() => {
           retryTimer = null;
           connect();
-        }, 3000);
+        }, delay);
       }
     };
   };
 
+  const onVisibilityChange = () => {
+    if (closed || typeof document === 'undefined') return;
+    if (document.hidden) {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (hiddenTimer === null && es) {
+        hiddenTimer = window.setTimeout(() => {
+          hiddenTimer = null;
+          closeStream();
+        }, 5000);
+      }
+    } else {
+      if (hiddenTimer !== null) {
+        window.clearTimeout(hiddenTimer);
+        hiddenTimer = null;
+      }
+      backoffMs = 3000;
+      connect();
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
   connect();
+
   return () => {
     closed = true;
-    if (retryTimer !== null) window.clearTimeout(retryTimer);
-    es?.close();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+    clearTimers();
+    closeStream();
   };
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useModalDialog } from './useModalDialog';
 import {
   Search,
   LayoutDashboard,
@@ -30,6 +31,7 @@ import type { AppItem, NavPage, ServerNode } from '../../types';
 
 interface CommandPaletteProps {
   open: boolean;
+  isAdmin: boolean;
   onClose: () => void;
   onNavigate: (page: NavPage) => void;
   onToggleTheme?: () => void;
@@ -48,7 +50,7 @@ interface PaletteItem {
 }
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
-  open,
+  open, isAdmin,
   onClose,
   onNavigate,
   onToggleTheme,
@@ -80,7 +82,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       { id: 'p-net', group: 'Navigasi', label: 'Jaringan', subtitle: 'Antarmuka host, throughput, dan port', icon: Network, action: () => onNavigate('network') },
       { id: 'p-cont', group: 'Navigasi', label: 'Kontainer', subtitle: 'Aplikasi Docker dan konfigurasi Compose', icon: Box, action: () => onNavigate('containers') },
       { id: 'p-apps', group: 'Navigasi', label: 'App Store', subtitle: 'Katalog aplikasi kontainer', icon: LayoutGrid, action: () => onNavigate('applications') },
-      { id: 'p-bak', group: 'Navigasi', label: 'Backup', subtitle: 'Status cadangan dan uji pemulihan', icon: Archive, action: () => onNavigate('backups') },
+      { id: 'p-bak', group: 'Navigasi', label: 'Cadangan', subtitle: 'Status cadangan dan uji pemulihan', icon: Archive, action: () => onNavigate('backups') },
       { id: 'p-mon', group: 'Navigasi', label: 'Monitoring', subtitle: 'Grafik CPU, RAM, dan disk langsung', icon: LineChart, action: () => onNavigate('monitoring') },
       { id: 'p-logs', group: 'Navigasi', label: 'Log Sistem', subtitle: 'Log sistem dan layanan terfilter', icon: ScrollText, action: () => onNavigate('logs') },
       { id: 'p-diag', group: 'Navigasi', label: 'Diagnostik', subtitle: 'Aturan KIDEA Diagnostics dan konsol', icon: Stethoscope, action: () => onNavigate('diagnostics') },
@@ -116,8 +118,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       action: () => onNavigate('servers'),
     }));
 
+    if (!isAdmin) return [...pages.filter(p => ['p-dash', 'p-net', 'p-mon', 'p-help'].includes(p.id)), ...quickActions];
     return [...pages, ...quickActions, ...appItems, ...nodeItems];
-  }, [apps, nodes, onNavigate, onToggleTheme, onOpenPersonalization]);
+  }, [apps, nodes, isAdmin, onNavigate, onToggleTheme, onOpenPersonalization]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -135,6 +138,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   useEffect(() => {
     setSelectedIdx(0);
   }, [query]);
+
+  const modal = useModalDialog(open, 'input');
 
   if (!open) return null;
 
@@ -161,8 +166,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-start justify-center pt-[12vh] px-4"
+    <dialog ref={modal} onCancel={onClose}
+      className="m-0 w-full h-full max-h-none max-w-none text-[var(--text-primary)] fixed inset-0 z-50 bg-black/45 flex items-start justify-center pt-[12vh] px-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -176,7 +181,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border-default)]">
           <Search className="w-4 h-4 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />
           <input
-            autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Cari modul, aplikasi, atau server"
@@ -243,6 +247,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <kbd className="kidea-kbd">Esc</kbd>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

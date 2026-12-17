@@ -17,20 +17,25 @@ import (
 )
 
 type Collector struct {
-	mu          sync.RWMutex
-	current     SystemMetrics
-	history     []HistoryPoint
-	logs        []LogEntry
-	cpuModel    string
-	kernel      string
-	hostname    string
-	dockerOK    bool
-	prevNetRx   uint64
-	prevNetTx   uint64
-	prevNetTime time.Time
-	hasPrevNet  bool
-	subsMu      sync.Mutex
-	subs        map[chan SystemMetrics]struct{}
+	mu           sync.RWMutex
+	current      SystemMetrics
+	history      []HistoryPoint
+	logs         []LogEntry
+	logSeq       uint64
+	cpuModel     string
+	kernel       string
+	hostname     string
+	dockerOK     bool
+	prevNetRx    uint64
+	prevNetTx    uint64
+	prevNetTime  time.Time
+	hasPrevNet   bool
+	cachedDisks  []DiskInfo
+	cachedIfaces []NetInterface
+	diskTick     int
+	subsMu       sync.Mutex
+	subs         map[chan SystemMetrics]struct{}
+	wakeCh       chan struct{}
 }
 
 func NewCollector() *Collector {
@@ -50,6 +55,7 @@ func NewCollector() *Collector {
 		history:  make([]HistoryPoint, 0, 32),
 		logs:     make([]LogEntry, 0, 120),
 		subs:     make(map[chan SystemMetrics]struct{}),
+		wakeCh:   make(chan struct{}, 1),
 	}
 
 	c.AddLog("INFO", "kidead", fmt.Sprintf("KIDEA Server %s (%s) initialized on %s (%s/%s)", buildinfo.Version, buildinfo.Commit, host, runtime.GOOS, runtime.GOARCH))
@@ -70,7 +76,14 @@ func (c *Collector) Subscribe() chan SystemMetrics {
 	ch := make(chan SystemMetrics, 4)
 	c.subsMu.Lock()
 	c.subs[ch] = struct{}{}
+	first := len(c.subs) == 1
 	c.subsMu.Unlock()
+	if first && c.wakeCh != nil {
+		select {
+		case c.wakeCh <- struct{}{}:
+		default:
+		}
+	}
 	return ch
 }
 
@@ -79,6 +92,13 @@ func (c *Collector) Unsubscribe(ch chan SystemMetrics) {
 	delete(c.subs, ch)
 	close(ch)
 	c.subsMu.Unlock()
+}
+
+func (c *Collector) hasSubscribers() bool {
+	c.subsMu.Lock()
+	n := len(c.subs)
+	c.subsMu.Unlock()
+	return n > 0
 }
 
 func (c *Collector) broadcast(m SystemMetrics) {
@@ -93,10 +113,29 @@ func (c *Collector) broadcast(m SystemMetrics) {
 }
 
 func (c *Collector) loop() {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	for range ticker.C {
-		c.sample()
+	interval := func() time.Duration {
+		if c.hasSubscribers() {
+			return 3 * time.Second
+		}
+		return 15 * time.Second
+	}
+	timer := time.NewTimer(interval())
+	defer timer.Stop()
+	for {
+		select {
+		case <-timer.C:
+			c.sample()
+			timer.Reset(interval())
+		case <-c.wakeCh:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			c.sample()
+			timer.Reset(interval())
+		}
 	}
 }
 
@@ -157,11 +196,24 @@ func (c *Collector) sample() {
 	memTotal, memUsed, memFree, memPct := readMemory()
 	memPct = math.Round(memPct*10) / 10
 	uptime := readUptimeSeconds()
-	disks := readDisks()
 	cpuTemp := readCPUTemp()
 
 	now := time.Now()
 	rxTotal, txTotal, perIface, netSupported := readNetworkStats()
+
+	refreshSlow := c.diskTick%3 == 0 || len(c.cachedDisks) == 0
+	c.diskTick++
+	var disks []DiskInfo
+	var netIfaces []NetInterface
+	if refreshSlow {
+		disks = readDisks()
+		netIfaces = collectNetInterfaces(perIface)
+		c.cachedDisks = disks
+		c.cachedIfaces = netIfaces
+	} else {
+		disks = c.cachedDisks
+		netIfaces = c.cachedIfaces
+	}
 	var rxKBps, txKBps float64
 	if netSupported {
 		if c.hasPrevNet {
@@ -180,8 +232,6 @@ func (c *Collector) sample() {
 		c.prevNetTime = now
 		c.hasPrevNet = true
 	}
-
-	netIfaces := collectNetInterfaces(perIface)
 
 	score := 100
 	if cpuPct > 85 {
@@ -283,10 +333,17 @@ func (c *Collector) appendLogLocked(level, source, message string) {
 		Source:    source,
 		Message:   message,
 	}
+	c.logSeq++
 	c.logs = append(c.logs, entry)
 	if len(c.logs) > 120 {
 		c.logs = c.logs[len(c.logs)-120:]
 	}
+}
+
+func (c *Collector) LogSeq() uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.logSeq
 }
 
 func (c *Collector) GetMetrics() SystemMetrics {

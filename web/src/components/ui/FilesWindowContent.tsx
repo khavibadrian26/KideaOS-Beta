@@ -20,14 +20,17 @@ import type { FileItem, StorageVolume } from '../../types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DownloadButton, UploadButton, VolumeCapacityBanner } from './FileTransfers';
 
+import { canRemoveItem } from '../../utils/storageSummary';
+
 interface FilesWindowContentProps {
+  simpleMode: boolean;
   readOnly: boolean;
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
   onOpenFullStorage: () => void;
 }
 
 export const FilesWindowContent: React.FC<FilesWindowContentProps> = ({
-  readOnly,
+  readOnly, simpleMode,
   onToast,
   onOpenFullStorage,
 }) => {
@@ -36,6 +39,7 @@ export const FilesWindowContent: React.FC<FilesWindowContentProps> = ({
   const [items, setItems] = useState<FileItem[]>([]);
   const [volume, setVolume] = useState<StorageVolume | null | undefined>(undefined);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<{ path: string; message: string } | null>(null);
   const [query, setQuery] = useState('');
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -48,6 +52,7 @@ export const FilesWindowContent: React.FC<FilesWindowContentProps> = ({
 
   const loadDirectory = async (pathToLoad: string) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await api.listFiles(pathToLoad);
       setCurrentPath(res.path);
@@ -57,7 +62,12 @@ export const FilesWindowContent: React.FC<FilesWindowContentProps> = ({
         setRootFolders(res.items.filter((i) => i.isDir));
       }
     } catch (e) {
-      onToast('error', e instanceof Error ? e.message : 'Gagal memuat folder NAS');
+      const reason = e instanceof Error ? e.message : '';
+      setLoadError({
+        path: pathToLoad,
+        message: /forbidden|denied|administrator required|403/i.test(reason)
+          ? 'Akses ke folder ini ditolak.' : 'Folder tidak dapat dibuka.',
+      });
     } finally {
       setLoading(false);
     }
@@ -191,7 +201,7 @@ export const FilesWindowContent: React.FC<FilesWindowContentProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!readOnly && <UploadButton folder={currentPath} volume={volume} onRefresh={() => loadDirectory(currentPath)} disabled={loading} />}
+            {!readOnly && <UploadButton folder={currentPath} volume={volume} onRefresh={() => loadDirectory(currentPath)} disabled={loading || !!loadError} />}
             {readOnly && (
               <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-default)] text-xs text-[var(--text-secondary)]">
                 <Lock className="w-3.5 h-3.5" strokeWidth={1.5} />
@@ -282,6 +292,12 @@ export const FilesWindowContent: React.FC<FilesWindowContentProps> = ({
             <div className="py-10 text-center text-xs text-[var(--text-secondary)]">
               Memuat isi direktori NAS...
             </div>
+          ) : loadError ? (
+            <div role="alert" className="py-10 text-center space-y-3 text-sm">
+              <p>{loadError.message}</p>
+              <button type="button" className="kidea-btn-secondary px-4 min-h-[44px]"
+                onClick={() => loadDirectory(loadError.path)}>Coba lagi</button>
+            </div>
           ) : filteredItems.length === 0 ? (
             <div className="py-10 text-center text-xs text-[var(--text-secondary)]">
               {query ? 'Tidak ada berkas yang cocok.' : 'Folder ini kosong.'}
@@ -315,7 +331,7 @@ export const FilesWindowContent: React.FC<FilesWindowContentProps> = ({
                     {item.modifiedAt}
                   </span>
                   {!readOnly && <DownloadButton item={item} />}
-                  {!readOnly && (
+                  {!readOnly && canRemoveItem(item, simpleMode) && (
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(item)}
@@ -398,7 +414,7 @@ export const FilesWindowContent: React.FC<FilesWindowContentProps> = ({
         cancelLabel="Batal"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={async () => {
-          if (!deleteTarget) return;
+          if (!deleteTarget || !canRemoveItem(deleteTarget, simpleMode)) return;
           try {
             await api.deleteFile(deleteTarget.path);
             onToast('info', `${deleteTarget.name} dihapus.`);

@@ -20,7 +20,12 @@ import type { BeginnerSetupState } from '../utils/setupStore';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { DownloadButton, UploadButton, VolumeCapacityBanner } from './ui/FileTransfers';
 
+import { canRemoveItem } from '../utils/storageSummary';
+import type { SetupProgress } from '../utils/setupStore';
+
 interface MyFilesViewProps {
+  progress: SetupProgress;
+  simpleMode: boolean;
   readOnly: boolean;
   setupState: BeginnerSetupState;
   onNavigate: (page: NavPage) => void;
@@ -28,7 +33,7 @@ interface MyFilesViewProps {
 }
 
 export const MyFilesView: React.FC<MyFilesViewProps> = ({
-  readOnly,
+  readOnly, progress, simpleMode,
   setupState,
   onNavigate,
   onToast,
@@ -101,7 +106,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
   };
 
   const breadcrumbs = currentPath.split('/').filter(Boolean);
-  const needsInitialSetup = !setupState.shareCreated && items.length === 0;
+  const needsInitialSetup = currentPath === '/' && !progress.configured && items.length === 0;
 
   return (
     <div className="max-w-[1160px] mx-auto px-3 sm:px-5 lg:px-6 pt-4 pb-12 space-y-4">
@@ -228,7 +233,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
         {/* Folder & File List */}
         {err ? (
           <div className="p-4 rounded-xl bg-[var(--status-danger-bg)] text-xs text-[var(--text-primary)] flex flex-wrap items-center justify-between gap-2">
-            <span>{err}</span>
+            <span role="alert">{/forbidden|denied|administrator required|403/i.test(err) ? 'Akses ke folder ini ditolak.' : err}</span>
             <button
               type="button"
               onClick={() => loadFiles(currentPath)}
@@ -247,18 +252,18 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
               {needsInitialSetup ? 'Belum ada folder di sini' : 'Folder ini masih kosong'}
             </div>
             <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
-              Pilih Unggah untuk menambahkan berkas dari perangkat Anda.
+              {readOnly ? 'Belum ada berkas yang dapat dilihat.' : 'Pilih Unggah untuk menambahkan berkas dari perangkat Anda.'}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
-              {currentPath === '/' ? (
+              {needsInitialSetup ? (
                 <button
                   type="button"
                   onClick={() => onNavigate('setup')}
                   className="kidea-btn-primary px-4 min-h-[44px] md:min-h-0 md:h-9 text-xs"
                 >
-                  Siapkan folder pertama
+                  {progress.action}
                 </button>
-              ) : (
+              ) : currentPath !== '/' && (
                 <button
                   type="button"
                   onClick={() => loadFiles('/')}
@@ -274,7 +279,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
             {items.map((item) => {
               const isSharedFolder =
                 item.isDir &&
-                setupState.shareCreated &&
+                progress.configured &&
                 item.path.toLowerCase() === setupState.sharePath.toLowerCase();
 
               return (
@@ -312,7 +317,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
                       <div className="kidea-caption tabular-nums">
                         {item.isDir
                           ? isSharedFolder
-                            ? `Dibagikan ke ${setupState.shareAllowedUsers.length} akun`
+                            ? `${progress.preview ? "Demo · " : ""}${progress.allowed.length} akun diizinkan`
                             : 'Ketuk untuk membuka folder'
                           : `${formatBytes(item.sizeBytes)} · Diubah ${item.modifiedAt}`}
                       </div>
@@ -330,7 +335,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
                         Lihat Berbagi
                       </button>
                     )}
-                    {!readOnly && (
+                    {!readOnly && canRemoveItem(item, simpleMode) && (
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(item)}
@@ -349,7 +354,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
         )}
       </div>
 
-      {!setupState.shareCreated && currentPath === '/' && items.length > 0 && (
+      {!progress.configured && currentPath === '/' && items.length > 0 && (
         <aside className="kidea-panel p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <p className="text-[var(--text-secondary)]">
             Transfer web sudah tersedia. Akses SMB/NFS memerlukan layanan tambahan.
@@ -421,7 +426,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
         cancelLabel="Batal"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={async () => {
-          if (!deleteTarget) return;
+          if (!deleteTarget || !canRemoveItem(deleteTarget, simpleMode)) return;
           try {
             await api.deleteFile(deleteTarget.path);
             onToast('info', `${deleteTarget.name} dihapus.`);

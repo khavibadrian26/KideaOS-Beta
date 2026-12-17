@@ -19,6 +19,7 @@ import {
   Plus,
   RefreshCw,
 } from 'lucide-react';
+import { canRemoveItem } from '../utils/storageSummary';
 import { api, formatBytes } from '../api';
 import type { BlockDeviceInfo, FileItem, ShareConfig, StorageOverview, StorageVolume } from '../types';
 import { DataTable, type ColumnDef } from './ui/DataTable';
@@ -63,12 +64,13 @@ function renderBlockChildren(children?: BlockDeviceInfo[], depth = 0): React.Rea
 }
 
 interface StorageViewProps {
+  simpleMode: boolean;
   compact: boolean;
   readOnly: boolean;
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
 
-export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, readOnly }) => {
+export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, readOnly, simpleMode }) => {
   const [tab, setTab] = useState<'volumes' | 'files' | 'shares'>('volumes');
   const [overview, setOverview] = useState<StorageOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -359,18 +361,18 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             )}
-            <button
+            {canRemoveItem(f, simpleMode) && <button
               onClick={() => setDeleteFileTarget(f)}
               className="p-1 rounded hover:bg-[var(--status-danger-bg)] text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
-              title="Delete"
+              title="Hapus"
             >
               <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            </button>}
           </div>
         ),
       },
     ],
-    []
+    [simpleMode]
   );
 
   if (loadingOverview && !overview) return <div className="p-5"><TableSkeleton /></div>;
@@ -863,7 +865,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
         confirmLabel="Delete"
         onCancel={() => setDeleteFileTarget(null)}
         onConfirm={async () => {
-          if (deleteFileTarget) {
+          if (deleteFileTarget && canRemoveItem(deleteFileTarget, simpleMode)) {
             await api.deleteFile(deleteFileTarget.path);
             setDeleteFileTarget(null);
             onToast('info', 'Item deleted from NAS storage.');

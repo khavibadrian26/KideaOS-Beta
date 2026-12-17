@@ -1,293 +1,97 @@
 // SPDX-License-Identifier: Apache-2.0
-
-import React, { useMemo } from 'react';
-import {
-  AlertTriangle,
-  Archive,
-  ArrowRight,
-  Compass,
-  FolderOpen,
-  HardDrive,
-  HelpCircle,
-  Search,
-  Settings,
-  Share2,
-  SlidersHorizontal,
-  Users,
-} from 'lucide-react';
+import { memo } from 'react';
+import { ArrowRight, ChevronRight, CloudUpload, FolderClosed, HelpCircle, Activity, Network, Users } from 'lucide-react';
 import { formatBytes } from '../api';
-import type { NavPage, SystemMetrics, UserAccount } from '../types';
-import { isPreviewRuntime } from '../utils/runtimeMode';
-import {
-  countCompletedSetupMilestones,
-  getBackupStatuses,
-  getRemoteAccessStatus,
-  getSampleFileStatus,
-  type BeginnerSetupState,
-} from '../utils/setupStore';
-import { LearnButton } from './ui/LearnButton';
-import type { WindowId } from './ui/WindowManager';
-
+import type { NavPage, StorageOverview, SystemMetrics, UserAccount } from '../types';
+import type { BeginnerSetupState, SetupProgress } from '../utils/setupStore';
+import { storageSummary } from '../utils/storageSummary';
+import { NasIllustration } from './ui/NasIllustration';
 import './SimpleHomeView.css';
 
 interface SimpleHomeViewProps {
   serverName: string;
   metrics: SystemMetrics;
+  overview: StorageOverview | null;
   online: boolean;
   currentUser?: UserAccount;
   canUseAdvanced: boolean;
   setupState: BeginnerSetupState;
-  searchQuery?: string;
-  onSearchChange?: (query: string) => void;
-  onOpenSearch?: () => void;
+  progress: SetupProgress;
   onNavigate: (page: NavPage) => void;
-  onOpenWindow: (id: WindowId, trigger?: HTMLElement | null) => void;
-  onSwitchToAdvanced: () => void;
   onRetryConnection: () => void;
 }
 
-export const SimpleHomeView: React.FC<SimpleHomeViewProps> = ({
-  serverName,
-  metrics,
-  online,
-  currentUser,
-  canUseAdvanced,
-  setupState,
-  searchQuery = '',
-  onSearchChange,
-  onOpenSearch,
-  onNavigate,
-  onOpenWindow,
-  onSwitchToAdvanced,
-  onRetryConnection,
-}) => {
-  const isPreview = isPreviewRuntime(metrics);
-  const isViewer = currentUser?.role === 'viewer';
-  const completedSteps = countCompletedSetupMilestones(setupState);
-  const sampleStatus = getSampleFileStatus(setupState, isPreview);
-  const remoteStatus = getRemoteAccessStatus(setupState, isPreview);
-  const backupStatuses = getBackupStatuses(setupState, isPreview);
-
-  const primaryDisk = metrics.disks[0] ?? null;
-  const primaryIp =
-    metrics.netInterfaces?.find((n) => n.ipv4)?.ipv4 ||
-    (typeof window !== 'undefined' ? window.location.hostname : 'kidea.local');
-
-  const homeApps: {
-    id: string;
-    label: string;
-    desc: string;
-    icon: React.ComponentType<{ className?: string; strokeWidth?: number | string }>;
-    disabled?: boolean;
-    onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  }[] = useMemo(
-    () => [
-      ...(!isViewer
-        ? [
-            {
-              id: 'simple-files',
-              label: 'File Saya',
-              desc: 'Unggah dan kelola berkas',
-              icon: FolderOpen,
-              onClick: () => onNavigate('my-files'),
-            },
-          ]
-        : []),
-      {
-        id: 'simple-share',
-        label: 'Berbagi',
-        desc: isPreview ? 'Mode demo' : 'Windows & Mac',
-        icon: Share2,
-        onClick: () => onNavigate('sharing'),
-      },
-      {
-        id: 'simple-backup',
-        label: 'Backup',
-        desc: 'Cadangan & pulih',
-        icon: Archive,
-        onClick: () => onNavigate('backups'),
-      },
-      {
-        id: 'simple-setup',
-        label: 'Panduan Setup',
-        desc: `${completedSteps}/5 selesai`,
-        icon: Compass,
-        onClick: () => onNavigate('setup'),
-      },
-      {
-        id: 'simple-help',
-        label: 'Bantuan',
-        desc: 'Panduan masalah',
-        icon: HelpCircle,
-        onClick: () => onNavigate('help'),
-      },
-      {
-        id: 'simple-users',
-        label: 'Pengguna',
-        desc: 'Akun & izin',
-        icon: Users,
-        onClick: () => onNavigate('users'),
-      },
-      {
-        id: 'simple-appearance',
-        label: 'Tampilan',
-        desc: 'Wallpaper & tema',
-        icon: Settings,
-        onClick: (e: React.MouseEvent<HTMLButtonElement>) => onOpenWindow('settings', e.currentTarget),
-      },
-      ...(canUseAdvanced
-        ? [
-            {
-              id: 'simple-advanced',
-              label: 'Area Lanjutan',
-              desc: 'Kontainer & server',
-              icon: SlidersHorizontal,
-              onClick: () => onSwitchToAdvanced(),
-            },
-          ]
-        : []),
-    ],
-    [isViewer, isPreview, completedSteps, canUseAdvanced, onNavigate, onOpenWindow, onSwitchToAdvanced]
-  );
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredApps = useMemo(() => {
-    if (!normalizedQuery) return homeApps;
-    return homeApps.filter(
-      (a) =>
-        a.label.toLowerCase().includes(normalizedQuery) ||
-        a.desc.toLowerCase().includes(normalizedQuery)
-    );
-  }, [homeApps, normalizedQuery]);
+function SimpleHomeViewImpl({
+  serverName, metrics, overview, online, currentUser, canUseAdvanced: admin,
+  setupState, progress, onNavigate, onRetryConnection,
+}: SimpleHomeViewProps) {
+  const { completed, action, preview, configured, allowed, backup, sample } = progress;
+  const firstName = currentUser?.displayName?.trim().split(/\s+/)[0] || currentUser?.username;
+  const volume = storageSummary(metrics, overview);
+  const folder = <strong>{setupState.shareFolderName}</strong>;
+  const next = [
+    'Siapkan akun pemilik untuk mengelola file dan akses keluarga.',
+    'Periksa ruang penyimpanan sebelum membuat folder bersama.',
+    <>Atur berbagi untuk folder {folder} dan pilih siapa yang boleh membukanya.</>,
+    sample.created ? <>Konfirmasikan akses ke {folder} dari perangkat lain.</> : <>Buat dan baca file contoh di {folder}.</>,
+    backup.copied.ok ? 'Uji pemulihan salinan ke folder terpisah.' : 'Simpan salinan file contoh untuk menguji pemulihan.',
+    preview ? 'Panduan demo selesai. Akses jaringan perlu diuji pada NAS asli.' : 'Panduan selesai. Buka file Anda atau periksa cadangan terbaru.',
+  ][completed];
+  const mainTarget = admin ? (completed === 5 ? 'my-files' : 'setup') : 'monitoring';
+  const shortcuts: [NavPage, typeof Users, string, string][] = admin ? [
+    ['my-files', FolderClosed, 'File Saya', 'Buka file dan folder'],
+    ['sharing', Users, 'Berbagi', configured ? (preview ? 'Konfigurasi demo' : allowed.length + ' akun diizinkan') : overview ? 'Belum diatur' : 'Belum diketahui'],
+    ['backups', CloudUpload, 'Cadangan', setupState.restoreTested ? backup.restored.label : backup.copied.label],
+  ] : [
+    ['monitoring', Activity, 'Monitoring', 'CPU dan memori'],
+    ['network', Network, 'Jaringan', 'Koneksi perangkat'],
+    ['help', HelpCircle, 'Bantuan', 'Panduan penggunaan'],
+  ];
 
   return (
-    <div className="alpen-home">
-      <div className="alpen-heading">
-        <div className="alpen-connection">
-          <span className={online ? 'bg-emerald-400' : 'bg-red-400'} />
-          {online ? 'Terhubung' : 'Terputus'} · {primaryIp}
-        </div>
-        <h1>{serverName || metrics.hostname}</h1>
-        <div className="alpen-search alpen-glass">
-          <Search size={17} aria-hidden />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(event) => onSearchChange?.(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !filteredApps.length) onOpenSearch?.();
-            }}
-            placeholder="Cari menu atau pengaturan"
-            aria-label="Cari menu atau pengaturan"
-          />
-          {onOpenSearch && (
-            <button type="button" onClick={onOpenSearch} aria-label="Pencarian cepat (Ctrl+K)">
-              <kbd>Ctrl K</kbd>
+    <div className="horizon-home">
+      <section className="horizon-hero" aria-labelledby="home-title">
+        <div className="horizon-welcome">
+          <div className="horizon-status" data-offline={!online}>
+            <span>{online ? 'Terhubung' : 'Offline'}</span>
+            <span>·</span><span title={metrics.hostname}>{serverName || metrics.hostname}</span>
+          </div>
+          <h1 id="home-title">Selamat datang{firstName && ', ' + firstName}</h1>
+          <p>{!online ? 'Koneksi ke perangkat terputus. Kapasitas yang ditampilkan adalah data terakhir.'
+            : !admin ? 'Pantau kondisi perangkat dengan akses hanya baca.' : next}</p>
+          <div className="horizon-actions">
+            <button type="button" className="horizon-primary"
+              onClick={() => online ? onNavigate(mainTarget) : onRetryConnection()}>
+              {!online ? 'Coba lagi' : admin ? action : 'Lihat monitoring'} <ArrowRight size={18} />
             </button>
-          )}
+            {admin && <button type="button" className="horizon-steps" onClick={() => onNavigate('setup')}
+              aria-label={`Panduan Setup, ${completed} dari 5 selesai${preview ? ' dalam demo' : ''}`}>
+              <span aria-hidden="true">{progress.stages.map((_, i) => <i key={i} data-done={i < completed} />)}</span>
+              {completed} dari 5 selesai
+            </button>}
+          </div>
         </div>
-      </div>
-
-      <section aria-label="Menu Mode Sederhana" className="alpen-menu">
-        {filteredApps.map(({ id, icon: Icon, label, desc, onClick }) => (
-          <button type="button" key={id} onClick={onClick} title={desc} data-app={id}>
-            <span aria-hidden><Icon className="size-[30px]" strokeWidth={1.7} /></span>
-            {label}
-            <span className="sr-only">{desc}</span>
+        <button type="button" className="horizon-device" title={volume?.label}
+          aria-label={`Lihat ${volume?.label || 'penyimpanan'}${volume ? ', ' + volume.percent + '% terpakai' : ''}`}
+          onClick={() => onNavigate(admin ? 'storage' : 'monitoring')}>
+          <NasIllustration />
+          {volume ? <span className="horizon-disk">
+            <span><strong>{formatBytes(volume.used)} dari {formatBytes(volume.total)}</strong><span>{volume.percent}% terpakai</span></span>
+            <span className="horizon-meter"><i style={{width: volume.percent + '%'}} /></span>
+          </span> : <span>Kapasitas belum terbaca</span>}
+        </button>
+      </section>
+      <section className="horizon-shortcuts" aria-label="Pintasan">
+        {shortcuts.map(([id, Icon, label, description]) => (
+          <button key={id} type="button" onClick={() => onNavigate(id)}>
+            <span className="horizon-tile" data-icon={id}><Icon /></span>
+            <span><strong>{label}</strong><small>{description}</small></span>
+            <ChevronRight size={18} />
           </button>
         ))}
-        {!filteredApps.length && (
-          <p role="status" className="col-span-full">
-            Tidak ada menu yang cocok dengan “{searchQuery}”.
-          </p>
-        )}
-      </section>
-      {/* Offline / Windows Preview Notices */}
-      {(!online || isPreview) && (
-        <div className="space-y-2.5">
-          {!online && (
-            <div
-              role="alert"
-              className="kidea-panel border-[var(--status-danger)]/45 bg-[var(--status-danger-bg)] p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
-            >
-              <div className="space-y-0.5">
-                <div className="font-medium text-[var(--text-primary)]">
-                  Perangkat NAS belum merespons di jaringan
-                </div>
-                <p className="text-[var(--text-secondary)]">
-                  Pastikan Wi-Fi atau kabel LAN lokal terhubung lalu tekan Hubungkan Ulang.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onRetryConnection}
-                className="kidea-btn-primary px-3.5 min-h-[44px] sm:min-h-0 sm:h-8 text-xs"
-              >
-                Hubungkan Ulang
-              </button>
-            </div>
-          )}
-
-          {isPreview && (
-            <div
-              role="status"
-              className="kidea-panel border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] px-4 py-3 flex items-start gap-2.5 text-xs"
-            >
-              <AlertTriangle
-                className="w-4 h-4 text-[var(--status-warning)] shrink-0 mt-0.5"
-                strokeWidth={1.5}
-              />
-              <div className="text-[var(--text-secondary)]">
-                <strong className="font-medium text-[var(--text-primary)]">
-                  Pratinjau lokal di Windows.{' '}
-                </strong>
-                Berkas tersimpan di komputer ini. Gunakan KIDEA OS di mini PC untuk berbagi folder lintas perangkat.
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <section className="alpen-summary" aria-label="Ringkasan NAS">
-        <button type="button" className="alpen-glass" onClick={() => onNavigate(isViewer ? 'help' : 'my-files')}>
-          <span><HardDrive size={17} /> Penyimpanan <ArrowRight size={15} /></span>
-          {primaryDisk ? (
-            <>
-              <strong>{formatBytes(primaryDisk.freeBytes)} tersedia</strong>
-              <div className="alpen-meter" aria-hidden>
-                <div
-                  className={primaryDisk.usedPercent > 90 ? 'bg-red-400' : 'bg-teal-400'}
-                  style={{ width: `${Math.min(100, primaryDisk.usedPercent)}%` }}
-                />
-              </div>
-              <small>
-                {formatBytes(primaryDisk.usedBytes)} dari {formatBytes(primaryDisk.totalBytes)} terpakai
-                {' '}({primaryDisk.usedPercent.toFixed(0)}%)
-              </small>
-            </>
-          ) : <strong>Kapasitas disk belum terbaca</strong>}
-        </button>
-        <button type="button" className="alpen-glass" onClick={() => onNavigate('sharing')}>
-          <span><Share2 size={17} /> Berbagi <ArrowRight size={15} /></span>
-          <strong>{setupState.shareFolderName}</strong>
-          <small>{sampleStatus.label} · {remoteStatus.label}</small>
-        </button>
-        <button type="button" className="alpen-glass" onClick={() => onNavigate('backups')}>
-          <span><Archive size={17} /> Backup <ArrowRight size={15} /></span>
-          <strong>{backupStatuses.restored.label}</strong>
-          <small>{backupStatuses.separateDevice.label}</small>
-        </button>
-      </section>
-
-      <section className="alpen-setup alpen-glass">
-        <button type="button" onClick={() => onNavigate('setup')}>
-          <Compass size={20} />
-          Panduan Setup
-          <span>{completedSteps}/5 selesai</span>
-          <ArrowRight size={16} />
-        </button>
-        <LearnButton topic="simple-vs-advanced" label="Pelajari" />
       </section>
     </div>
   );
-};
+}
+
+export const SimpleHomeView = memo(SimpleHomeViewImpl);
