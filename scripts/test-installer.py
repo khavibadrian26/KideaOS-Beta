@@ -254,7 +254,7 @@ def check_packager_and_bash_dry_run() -> None:
                 ["bash", str(installer), "--dry-run", "--arch", "arm64", "--version", "v0.3.0"],
                 expect_ok=True,
             )
-            expected_url = "https://github.com/khavibadrian26/KideaOS/releases/download/v0.3.0/kidea-os-linux-arm64.tar.gz"
+            expected_url = "https://github.com/khavibadrian26/KideaOS-Beta/releases/download/v0.3.0/kidea-os-linux-arm64.tar.gz"
             if expected_url not in dry_url.stdout:
                 raise AssertionError(f"Expected download URL missing from dry-run: {dry_url.stdout}")
 

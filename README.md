@@ -15,7 +15,7 @@ Gunakan Go 1.24+ dan Node.js dengan npm. Jalankan versi ini di jaringan uji priv
 Untuk memasang KIDEA OS di atas Debian 12+, Ubuntu 22.04+, Raspberry Pi OS (64-bit), atau Armbian dengan Docker Engine, Compose v2, dan Samba (`smbd`) otomatis:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS/main/scripts/install-kidea.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash
 ```
 
 Untuk pemasangan offline dari arsip rilis (`kidea-os-linux-amd64.tar.gz` / `kidea-os-linux-arm64.tar.gz`), simulasi `--dry-run`, atau mode ketat `--strict`, baca [docs/install-linux.md](docs/install-linux.md).

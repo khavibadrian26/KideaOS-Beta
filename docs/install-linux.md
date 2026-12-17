@@ -20,13 +20,13 @@ Panduan ini menjelaskan cara memasang **KIDEA OS** di server atau SBC Linux yang
 Jalankan perintah berikut sebagai user dengan akses `sudo` di terminal server Anda:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS/main/scripts/install-kidea.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash
 ```
 
 Untuk mengunci ke versi rilis tertentu (misalnya `v0.3.0`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS/main/scripts/install-kidea.sh | sudo bash -s -- --version v0.3.0
+curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash -s -- --version v0.3.0
 ```
 
 Secara default, installer akan:
@@ -67,7 +67,7 @@ bash scripts/install-kidea.sh --dry-run --arch arm64 --tarball ./dist-linux/kide
 | Flag | Default | Keterangan |
 |---|---|---|
 | `--version <vX.Y.Z\|latest>` | `latest` | Memilih tag GitHub Release yang diunduh (`latest` atau tag tertentu seperti `v0.3.0`). |
-| `--repo <owner/repo>` | `khavibadrian26/KideaOS` | Repositori GitHub sumber rilis. |
+| `--repo <owner/repo>` | `khavibadrian26/KideaOS-Beta` | Repositori GitHub sumber rilis. |
 | `--release-url <url>` | *(kosong)* | Mirror/URL dasar kustom yang menyediakan `kidea-os-linux-<arch>.tar.gz` dan `.sha256`. |
 | `--tarball <path>` | *(kosong)* | Pasang dari berkas arsip `.tar.gz` lokal (mode offline). |
 | `--from-dir <dir>` | *(kosong)* | Pasang langsung dari direktori hasil build (mis. `dist-linux`). |

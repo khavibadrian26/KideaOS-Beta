@@ -4,7 +4,7 @@
 # Supports Debian 12+, Ubuntu 22.04+, Raspberry Pi OS (64-bit), and Armbian.
 set -euo pipefail
 
-KIDEA_REPO="${KIDEA_REPO:-khavibadrian26/KideaOS}"
+KIDEA_REPO="${KIDEA_REPO:-khavibadrian26/KideaOS-Beta}"
 KIDEA_VERSION="${KIDEA_VERSION:-latest}"
 KIDEA_RELEASE_URL="${KIDEA_RELEASE_URL:-}"
 KIDEA_PORT="${KIDEA_PORT:-8088}"
@@ -53,12 +53,12 @@ usage() {
 Installer Resmi KIDEA OS untuk Linux (amd64 & arm64)
 
 Pemakaian:
-  curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS/main/scripts/install-kidea.sh | sudo bash
+  curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash
   sudo bash install-kidea.sh [opsi]
 
 Opsi Sumber Paket:
   --version <vX.Y.Z|latest>   Versi rilis GitHub (default: latest)
-  --repo <owner/repo>         Repositori GitHub (default: khavibadrian26/KideaOS)
+  --repo <owner/repo>         Repositori GitHub (default: khavibadrian26/KideaOS-Beta)
   --release-url <url>         URL dasar unduhan kustom (berisi kidea-os-linux-<arch>.tar.gz)
   --tarball <path>            Pasang dari arsip lokal .tar.gz (mode offline)
   --from-dir <dir>            Pasang dari direktori build lokal (mis. dist-linux)
