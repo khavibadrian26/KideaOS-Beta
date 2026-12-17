@@ -1,4 +1,4 @@
-# KIDEA — Khavi Infrastructure Deployment & Automation
+# KIDEA - Khavi Infrastructure Deployment & Automation
 
 > **Infrastructure Starts with an Idea.**
 
