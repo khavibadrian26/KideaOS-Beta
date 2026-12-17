@@ -28,7 +28,10 @@ import type {
 import { AppBrandIcon } from './AppBrandIcon';
 import { AppInstallProgress } from './AppInstallProgress';
 
+import { isPreviewRuntime } from '../../utils/runtimeMode';
+
 interface AppDetailDrawerProps {
+  online: boolean;
   app: AppItem | null;
   metrics: SystemMetrics;
   hostArch: string;
@@ -46,7 +49,7 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
   app,
   metrics,
   hostArch,
-  dockerAvailable,
+  dockerAvailable, online,
   jobState,
   onClose,
   onStartInstall,
@@ -137,7 +140,9 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
   const busy = submitting || Boolean(jobRunning);
   const review = app.review;
   const needsReview = !!review && (review.critical > 0 || !review.targets);
-  const cannotInstall = busy || !archCompat || (needsReview && !acknowledged);
+  const preview = isPreviewRuntime(metrics);
+  const canOperate = online && (preview || dockerAvailable);
+  const cannotInstall = !canOperate || busy || !archCompat || (needsReview && !acknowledged);
   const tipsText = app.tipsBeforeInstall || app.beginnerTip;
   const portsToShow = preflight?.ports || app.portMappings || [];
   const volsToShow = preflight?.volumes || app.volumeMappings || [];
@@ -226,10 +231,10 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
             ) : app.installed ? (
               <button
                 type="button"
-                disabled={!dockerAvailable}
+                disabled={!online || !dockerAvailable}
                 onClick={() => window.open(buildAppLaunchUrl(app), '_blank', 'noopener,noreferrer')}
                 className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-0 sm:h-8 text-xs disabled:opacity-45 disabled:cursor-not-allowed"
-                title={dockerAvailable ? `Buka ${buildAppLaunchUrl(app)}` : 'Tidak aktif pada Preview Runtime'}
+                title={dockerAvailable ? `Buka ${buildAppLaunchUrl(app)}` : 'Docker tidak tersedia'}
               >
                 <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                 <span>Buka</span>
@@ -242,7 +247,7 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
                 className="kidea-btn-primary inline-flex items-center gap-1.5 px-3.5 min-h-[40px] sm:min-h-0 sm:h-8 text-xs disabled:opacity-50"
               >
                 <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-                <span>{busy ? 'Memasang…' : dockerAvailable ? 'Pasang' : 'Pasang (Simulasi)'}</span>
+                <span>{busy ? 'Memasang…' : preview ? 'Pasang (Simulasi)' : 'Pasang'}</span>
               </button>
             )}
             <button
@@ -331,11 +336,11 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
           )}
 
           {/* Preview runtime notice */}
-          {!dockerAvailable && (
+          {(preview || !dockerAvailable || !online) && (
             <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-3 flex items-start gap-2.5 text-xs">
               <Info className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" strokeWidth={1.5} />
               <p className="text-[var(--text-secondary)]">
-                Mode Pratinjau aktif tanpa Docker Engine di host {metrics.hostname}. Aksi pasang dan kontrol kontainer berjalan sebagai simulasi tampilan; terapkan di host Linux untuk menjalankan kontainer nyata.
+                {!online ? 'Koneksi terputus.' : preview ? 'Demo · Instalasi dan progres hanya simulasi.' : 'Docker tidak tersedia pada host ini.'}
               </p>
             </div>
           )}
@@ -437,7 +442,7 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !canOperate}
                       onClick={() => onUpdateApp(app.id)}
                       className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-50"
                     >
@@ -462,7 +467,7 @@ export const AppDetailDrawer: React.FC<AppDetailDrawerProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !canOperate}
                       onClick={() => onRequestUninstall(app)}
                       className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[var(--status-danger)]"
                     >

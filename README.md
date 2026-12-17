@@ -4,11 +4,21 @@
 
 **Lisensi:** [Apache-2.0](LICENSE) · Hak Cipta © 2026 Mhd. Khavi Badrian (lihat [NOTICE](NOTICE) dan [TRADEMARKS.md](TRADEMARKS.md)).
 
-**KIDEA** adalah platform manajemen server Linux dan infrastruktur modern (*KIDEA OS*, *KIDEA Server*, dan *KIDEA Control*) yang dibangun di atas Debian 13 amd64 dengan daemon Go ultra-ringan (`kidead`) serta antarmuka Enterprise Minimalism berbasis React & TypeScript.
+**KIDEA** adalah platform manajemen server Linux dan NAS modern (*KIDEA OS*, *KIDEA Server*, dan *KIDEA Control*) yang dibangun dengan daemon Go ultra-ringan (`kidead`), helper berhak istimewa terisolasi (`kidea-helper`), serta antarmuka berbasis React & TypeScript — mendukung Linux `amd64` (`x86_64`) dan `arm64` (`aarch64`).
 
 ## v0.3.0 Alpha
 
-Gunakan Go 1.24+ dan Node.js dengan npm. Jalankan versi ini di jaringan uji privat. Installer mengaktifkan HTTPS di port 8088. Perintah development tanpa --https masih menggunakan HTTP. Lihat [panduan mini PC dan smartphone](iso/PANDUAN.md). Jangan gunakan untuk menyimpan satu-satunya salinan data.
+Gunakan Go 1.24+ dan Node.js dengan npm. Jalankan versi ini di jaringan uji privat. Installer mengaktifkan HTTPS di port 8088. Perintah development tanpa --https masih menggunakan HTTP. Lihat [panduan instalasi cepat Linux (`amd64` & `arm64`)](docs/install-linux.md) dan [panduan mini PC dan smartphone](iso/PANDUAN.md). Jangan gunakan untuk menyimpan satu-satunya salinan data.
+
+### Instalasi Cepat Linux (`amd64` & `arm64`)
+
+Untuk memasang KIDEA OS di atas Debian 12+, Ubuntu 22.04+, Raspberry Pi OS (64-bit), atau Armbian dengan Docker Engine, Compose v2, dan Samba (`smbd`) otomatis:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash
+```
+
+Untuk pemasangan offline dari arsip rilis (`kidea-os-linux-amd64.tar.gz` / `kidea-os-linux-arm64.tar.gz`), simulasi `--dry-run`, atau mode ketat `--strict`, baca [docs/install-linux.md](docs/install-linux.md).
 
 ### Pengembangan setelah v0.3.0 Alpha
 

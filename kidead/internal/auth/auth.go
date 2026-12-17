@@ -115,6 +115,9 @@ func (m *Manager) init(dir string) error {
 	if _, err := m.db.Exec("CREATE TABLE IF NOT EXISTS auth_v1 (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)"); err != nil {
 		return err
 	}
+	if _, err := m.db.Exec("CREATE TABLE IF NOT EXISTS setup_state_v1 (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)"); err != nil {
+		return err
+	}
 	var raw []byte
 	err := m.db.QueryRow("SELECT state FROM auth_v1 WHERE id=1").Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -155,6 +158,44 @@ func (m *Manager) saveLocked() error {
 	}
 	m.committed = b
 	return nil
+}
+
+const maxSetupStateBytes = 32 * 1024
+
+// GetSetupState returns the persisted beginner setup wizard state JSON, or nil if unset.
+func (m *Manager) GetSetupState() (json.RawMessage, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.db == nil {
+		return nil, fmt.Errorf("auth database is closed")
+	}
+	var raw string
+	err := m.db.QueryRow("SELECT state FROM setup_state_v1 WHERE id=1").Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(raw), nil
+}
+
+// SaveSetupState persists a validated JSON object for the beginner setup wizard.
+func (m *Manager) SaveSetupState(raw json.RawMessage) error {
+	trimmed := strings.TrimSpace(string(raw))
+	if len(trimmed) == 0 || len(trimmed) > maxSetupStateBytes {
+		return fmt.Errorf("ukuran status setup tidak valid (maks 32 KiB)")
+	}
+	if trimmed[0] != '{' || !json.Valid([]byte(trimmed)) {
+		return fmt.Errorf("status setup harus berupa objek JSON yang valid")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.db == nil {
+		return fmt.Errorf("auth database is closed")
+	}
+	_, err := m.db.Exec("INSERT OR REPLACE INTO setup_state_v1(id,state) VALUES(1,?)", trimmed)
+	return err
 }
 func (m *Manager) SetupCode() string { m.mu.RLock(); defer m.mu.RUnlock(); return m.code }
 func (m *Manager) Activate(code, name, password string) error {

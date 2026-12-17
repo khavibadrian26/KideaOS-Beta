@@ -231,6 +231,7 @@ func (s *Store) runComposeStream(
 	fullArgs = append(fullArgs, args...)
 
 	cmd := exec.CommandContext(ctx, s.composeBin[0], fullArgs...)
+	cmd.WaitDelay = 3 * time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -573,6 +574,7 @@ func (s *Store) executeInstallJob(
 	s.state[app.ID] = app
 	s.saveStateLocked()
 	s.mu.Unlock()
+	s.invalidateDockerStates()
 
 	s.logFn("INFO", "app-store", fmt.Sprintf("Installed and started %s on port :%d", app.Name, resolvedPort))
 	cp := app
@@ -597,6 +599,7 @@ func (s *Store) failInstallJob(jobID string, app *AppItem, errMsg string) {
 		s.saveStateLocked()
 	}
 	s.mu.Unlock()
+	s.invalidateDockerStates()
 	s.logFn("ERROR", "app-store", fmt.Sprintf("Failed to install %s: %s", app.Name, errMsg))
 	s.jobs.Publish(jobID, AppJobEvent{
 		Phase:   "error",
@@ -696,6 +699,7 @@ func (s *Store) StartUpdateJob(id string) (string, error) {
 		s.state[appCopy.ID] = appCopy
 		s.saveStateLocked()
 		s.mu.Unlock()
+		s.invalidateDockerStates()
 		s.logFn("INFO", "app-store", fmt.Sprintf("Updated container %s", appCopy.Name))
 
 		cp := appCopy
@@ -721,6 +725,7 @@ func (s *Store) failUpdateJob(jobID string, app *AppItem, errMsg string) {
 	s.state[app.ID] = *app
 	s.saveStateLocked()
 	s.mu.Unlock()
+	s.invalidateDockerStates()
 	s.logFn("ERROR", "app-store", fmt.Sprintf("Failed to update %s: %s", app.Name, errMsg))
 	s.jobs.Publish(jobID, AppJobEvent{
 		Phase:   "error",
@@ -797,6 +802,7 @@ func (s *Store) uninstallInternal(id string, deleteData bool, skipDocker bool) (
 		delete(s.state, app.ID)
 	}
 	s.saveStateLocked()
+	s.invalidateDockerStates()
 
 	if deleteData {
 		s.logFn("WARN", "app-store", fmt.Sprintf("Uninstalled %s and purged AppData at %s", app.Name, safeDataTarget))

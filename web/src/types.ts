@@ -104,10 +104,21 @@ export interface ShareConfig {
   protocol: string;
   access: string;
   enabled: boolean;
+  allowedUsers?: string[];
   mountWin: string;
   mountMac: string;
   mountLinux: string;
   description: string;
+}
+
+export interface SMBRuntimeStatus {
+  helperAvailable: boolean;
+  installed: boolean;
+  running: boolean;
+  shareCount: number;
+  activeShares?: string[];
+  smbUsers?: string[];
+  detail: string;
 }
 
 export interface StoragePool {
@@ -155,6 +166,7 @@ export interface StorageOverview {
   pools: StoragePool[];
   shares: ShareConfig[];
   rootDir: string;
+  smbStatus?: SMBRuntimeStatus;
 }
 
 export interface PortSpec {

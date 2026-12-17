@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, Image as ImageIcon, RotateCcw, Upload, X } from 'lucide-react';
 import {
   MAX_DIM,
@@ -9,6 +9,8 @@ import {
   WALLPAPER_PRESETS,
   type WallpaperState,
 } from '../../utils/wallpaperStore';
+
+import { setDisplayPreference, useDisplayPreferences, type DisplayPreference } from '../../utils/displayPreferences';
 
 interface AppearanceControlsProps {
   state: WallpaperState;
@@ -28,6 +30,13 @@ export const AppearanceControls: React.FC<AppearanceControlsProps> = ({
   onReset,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const preferences = useDisplayPreferences();
+  const [sessionOnly, setSessionOnly] = useState(false);
+  const options: [DisplayPreference, string][] = [
+    ['followMode', 'Gunakan tema terang di Mode Sederhana'],
+    ['solid', 'Kurangi transparansi'],
+    ['still', 'Kurangi gerakan'],
+  ];
   const rangeId = useId();
   const statusId = useId();
 
@@ -153,6 +162,15 @@ export const AppearanceControls: React.FC<AppearanceControlsProps> = ({
         <p className="text-xs text-[var(--text-muted)]">{adaptiveToneLabel}</p>
       )}
 
+      <fieldset className="horizon-options">
+        <legend>Preferensi tampilan</legend>
+        {options.map(([key, label]) => <label key={key}>
+          {label}
+          <input type="checkbox" role="switch" checked={preferences[key]}
+            onChange={e => setSessionOnly(!setDisplayPreference(key, e.target.checked))} />
+        </label>)}
+        {sessionOnly && <p role="status">Preferensi hanya berlaku untuk sesi ini. Penyimpanan browser tidak tersedia.</p>}
+      </fieldset>
       {/* Photo credits & source links */}
       <details className="border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-secondary)] group">
         <summary className="cursor-pointer list-none inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] hover:text-[var(--accent)]">
@@ -225,9 +243,11 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const wasOpenRef = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (open) {
+      if (!wasOpenRef.current) opener.current = document.activeElement as HTMLElement;
       wasOpenRef.current = true;
       const timer = window.setTimeout(() => {
         closeBtnRef.current?.focus();
@@ -263,7 +283,8 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
       };
     } else if (wasOpenRef.current) {
       wasOpenRef.current = false;
-      const triggerEl = triggerRef?.current;
+      const triggerEl = opener.current?.isConnected && opener.current !== document.body
+        ? opener.current : triggerRef?.current;
       if (triggerEl && triggerEl.offsetParent !== null) {
         triggerEl.focus();
       }

@@ -8,9 +8,9 @@
 
 | Komponen | Lokasi Kode | Pengguna / Hak Akses | Peran |
 |---|---|---|---|
-| **Protokol & Validator Skema** | [protocol.go](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/kidead/internal/helperproto/protocol.go) | Lintas platform (library) | Definisi konstanta aksi, amplop JSON, pembatasan ukuran 4 KiB, `DisallowUnknownFields`, validasi *allowlist* persis. |
-| **Inti Helper & Executor** | `kidead/internal/helper/` | Root (`User=root`, `Group=kidea-svc`) | Otentikasi peer `SO_PEERCRED`, batas konkurensi, *rate limiter*, pencatatan audit, dan eksekutor `/usr/bin/systemctl` tanpa shell. |
-| **Binary CLI Helper** | `kidead/cmd/kidea-helper/` | Root via systemd (`kidea-helper.service`) | Entrypoint `/usr/local/bin/kidea-helper` dengan flag produksi/development (`--socket`, `--allow-uid`, `--group`, `--dry-run`, `--version`). |
+| **Protokol & Validator Skema** | [protocol.go](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/kidead/internal/helperproto/protocol.go) · [smb.go](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/kidead/internal/helperproto/smb.go) | Lintas platform (library) | Definisi konstanta aksi, amplop JSON, pembatasan ukuran 16 KiB, `DisallowUnknownFields`, validasi *allowlist* persis untuk layanan, daya, dan skema SMB. |
+| **Inti Helper & Executor** | `kidead/internal/helper/` | Root (`User=root`, `Group=kidea-svc`) | Otentikasi peer `SO_PEERCRED`, batas konkurensi, *rate limiter*, pencatatan audit, dan eksekutor `/usr/bin/systemctl` serta utilitas Samba (`testparm`, `smbpasswd`, `useradd`, `userdel`, `pdbedit`) tanpa shell. |
+| **Binary CLI Helper** | `kidead/cmd/kidea-helper/` | Root via systemd (`kidea-helper.service`) | Entrypoint `/usr/local/bin/kidea-helper` dengan flag produksi/development (`--socket`, `--allow-uid`, `--group`, `--nas-root`, `--dry-run`, `--version`). |
 | **Klien Unix Socket** | [client.go](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/kidead/internal/helperclient/client.go) | `kidea-svc` (dipakai `kidead`) | Klien RPC bertipe untuk `kidead` dengan timeout koneksi pendek dan error jelas (`helper tidak tersedia`) saat soket tidak aktif. |
 | **Endpoint API Daya** | [power.go](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/kidead/power.go) | Admin terotentikasi + re-auth | `GET`/`POST /api/system/power`, mewajibkan peran `admin` dan verifikasi ulang kata sandi (`VerifyPassword`) dengan *rate limit* login bersama. |
 
@@ -40,7 +40,7 @@ Browser Admin --HTTPS--> kidead (uid: kidea-svc) --Unix Socket (/run/kidea/helpe
 ## 3. Protokol Wire JSON & Pembatasan Sumber Daya
 
 - **Satu request per koneksi:** Klien mengirim 1 objek JSON, menutup sisi tulis (`CloseWrite` / half-close EOF), membaca 1 objek JSON respons (`\n`), lalu koneksi ditutup.
-- **Batas ukuran request:** Maksimum **4 KiB (`4096` byte)** per request via `io.LimitReader`.
+- **Batas ukuran request:** Maksimum **16 KiB (`16384` byte)** per request via `io.LimitReader` (mengakomodasi hingga 32 entri share SMB tervalidasi).
 - **Skema ketat:** Memakai `json.NewDecoder` dengan `DisallowUnknownFields()`, serta menolak data tambahan setelah objek JSON pertama.
 - **Timeout:** `IOTimeout = 5 detik` (read/write deadline) dan `ActionTimeout = 15 detik` (konteks eksekusi aksi).
 - **Konkurensi:** Maksimal **4 koneksi bersamaan** melalui semaphore berkapasitas 4; permintaan ke-5 saat seluruh slot terisi langsung ditolak dengan error sibuk.
@@ -69,9 +69,9 @@ Respons gagal:
 
 ---
 
-## 4. Daftar Allowlist Aksi Awal
+## 4. Daftar Allowlist Aksi
 
-Hanya 5 nama aksi berikut yang diterima (di luar daftar ini otomatis ditolak):
+Hanya 9 nama aksi berikut yang diterima (di luar daftar ini otomatis ditolak):
 
 | Aksi (`action`) | Parameter (`params`) | Perilaku & Eksekusi Nyata Linux |
 |---|---|---|
@@ -80,11 +80,16 @@ Hanya 5 nama aksi berikut yang diterima (di luar daftar ini otomatis ditolak):
 | `power.reboot` | Kosong / `{}` | Memverifikasi `/usr/bin/systemctl`, menjadwalkan `/usr/bin/systemctl reboot` dengan jeda **2 detik** (`scheduled: true, delaySeconds: 2`) agar respons HTTP sempat terkirim ke browser. |
 | `power.shutdown` | Kosong / `{}` | Memverifikasi `/usr/bin/systemctl`, menjadwalkan `/usr/bin/systemctl poweroff` dengan jeda **2 detik**. |
 | `service.restart` | `{"unit":"kidead"}` atau `{"unit":"smbd"}` | Pencocokan **string persis** (tanpa regex/spasi/uppercase). Memeriksa `LoadState` via `/usr/bin/systemctl show -p LoadState --value <unit>.service`; jika `not-found`/`masked`, mengembalikan error jelas bahwa layanan belum terpasang. Untuk `kidead`, restart dijadwalkan dengan jeda **1 detik** agar respons HTTP terkirim sebelum `SIGTERM`. |
+| `smb.status` | Kosong / `{}` | Memeriksa `/usr/sbin/smbd`, status aktif `smbd.service`, daftar share pada `/etc/samba/kidea-shares.conf`, serta daftar pengguna terkelola (`kidea-smb-*`) dari `/usr/bin/pdbedit -L` (tanpa rahasia). |
+| `smb.sync` | `{"shares":[...]}` (maks. 32 share) | Memvalidasi nama/ID/path/allowedUsers (share aktif wajib memiliki >= 1 `allowedUsers`, path dibatasi ketat ke dalam `--nas-root` tanpa `..` atau symlink escape), menulis `/etc/samba/kidea-shares.conf` (`guest ok = no`, `force user = kidea-svc`, `follow symlinks = no`, `wide links = no`), memetakan akun di `/etc/samba/kidea-users.map`, memastikan `username map` + `include` di `/etc/samba/smb.conf`, menguji lewat `/usr/bin/testparm -s` dengan *rollback* atomik jika gagal, lalu menjalankan `systemctl reload-or-restart smbd.service`. |
+| `smb.user.set` | `{"username":"...","password":"..."}` | Panjang username maks. 22 karakter (`a-z0-9._-`) agar `kidea-smb-<username>` muat di batas 32 karakter `useradd` Linux; panjang sandi 8–128 karakter tanpa NUL/CR/LF. Membuat akun sistem terisolasi `kidea-smb-<username>` (`--system --no-create-home --shell /usr/sbin/nologin`), menyalurkan kata sandi **hanya melalui stdin** `/usr/bin/smbpasswd -a -s` (tidak pernah lewat argumen CLI atau log), mengaktifkan akun, dan memperbarui `/etc/samba/kidea-users.map`. |
+| `smb.user.remove` | `{"username":"..."}` | Hanya menerima akun terkelola berawalan `kidea-smb-`; menghapus entri Samba (`/usr/bin/smbpasswd -x`), menghapus akun nologin (`/usr/sbin/userdel` tanpa `-r`), dan memperbarui `/etc/samba/kidea-users.map`. |
 
 Semua pemanggilan proses luar di `LinuxExecutor`:
-- Menggunakan `exec.CommandContext` dengan path absolut (`/usr/bin/systemctl`) dan larik argumen terpisah.
+- Menggunakan `exec.CommandContext` dengan path absolut (`/usr/bin/systemctl`, `/usr/bin/testparm`, `/usr/bin/smbpasswd`, `/usr/bin/pdbedit`, `/usr/sbin/useradd`, `/usr/sbin/userdel`) dan larik argumen terpisah.
 - **Tidak pernah** memanggil shell (`/bin/sh -c`) dan **tidak pernah** melakukan interpolasi string perintah.
 - Menetapkan environment bersih (`PATH=/usr/sbin:/usr/bin:/sbin:/bin`, `LANG=C.UTF-8`, `LC_ALL=C.UTF-8`).
+- Kata sandi SMB **tidak pernah** dicatat di `AuditEntry.ParamSummary` maupun pesan error.
 
 ---
 
@@ -92,13 +97,15 @@ Semua pemanggilan proses luar di `LinuxExecutor`:
 
 Berkas unit: [iso/kidea-helper.service](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/iso/kidea-helper.service) dan [iso/kidead.service](file:///c:/Users/Digitalisasi/.gemini/antigravity/scratch/kidea/iso/kidead.service).
 
-### Mengapa Hanya `CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER`?
+### Mengapa Memakai `CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE`?
 
-| Capability / Direktif | Alasan Teknis di Tahap 1 |
+| Capability / Direktif | Alasan Teknis (Tahap 1 & Tahap 2 NAS/SMB) |
 |---|---|
-| **`CAP_CHOWN`** | Memungkinkan proses helper (`User=root`, `Group=kidea-svc`) mengatur kepemilikan direktori `/run/kidea` dan soket `/run/kidea/helper.sock` ke `root:kidea-svc`. |
-| **`CAP_FOWNER`** | Memungkinkan penetapan mode izin berkas `0750` pada direktori socket dan `0660` pada Unix socket meskipun kepemilikan grup berubah. |
-| **Mengapa Capability Berbahaya Tidak Diberikan** | Capability seperti `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SYS_MODULE`, `CAP_SYS_RAWIO`, `CAP_SYS_PTRACE`, `CAP_SETUID`, `CAP_SETGID`, dan `CAP_DAC_OVERRIDE` **sengaja tidak dimasukkan** karena `/usr/bin/systemctl` berbicara langsung dengan PID 1 melalui soket privat systemd (`/run/systemd/private`, mode `0777` yang diautentikasi lewat `SO_PEERCRED` `uid=0`), bukan lewat akses mentah perangkat keras atau kernel module. |
+| **`CAP_CHOWN`** | Memungkinkan proses helper mengatur kepemilikan `/run/kidea`, soket `/run/kidea/helper.sock` (`root:kidea-svc`), serta direktori share baru di `--nas-root` ke `kidea-svc:kidea-svc`. |
+| **`CAP_FOWNER`** | Memungkinkan penetapan mode izin berkas `0750` pada direktori socket, `0660` pada Unix socket, dan izin `0770` pada folder share walaupun pemiliknya berubah. |
+| **`CAP_DAC_OVERRIDE`** | Diperlukan saat proses `kidea-helper` (`User=root`) membuat atau memeriksa direktori share baru di dalam `/var/lib/kidea/nas-storage` (induk `/var/lib/kidea` memakai mode ketat `0700` milik `kidea-svc`). |
+| **`ReadWritePaths=/etc -/var/lib/samba -/var/cache/samba -/var/lib/kidea/nas-storage`** | Di bawah `ProtectSystem=strict`, `/etc` dan `/var/lib` default-nya *read-only*. `/etc` dibuka untuk `useradd`/`userdel` (lockfile shadow & `/etc/passwd`/`group`) serta `/etc/samba/smb.conf`, `kidea-shares.conf`, `kidea-users.map`; awalan `-` pada `/var/lib/samba`, `/var/cache/samba`, dan `/var/lib/kidea/nas-storage` memastikan systemd tidak gagal start (`226/NAMESPACE`) jika Samba atau folder NAS belum terpasang. |
+| **Mengapa Capability Berbahaya Tidak Diberikan** | Capability seperti `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SYS_MODULE`, `CAP_SYS_RAWIO`, `CAP_SYS_PTRACE`, `CAP_SETUID`, dan `CAP_SETGID` **tetap tidak dimasukkan** karena manajemen layanan berjalan lewat IPC systemd dan utilitas OS berargumen tetap tanpa hak modul kernel atau jaringan mentah. |
 | **`AmbientCapabilities=` (kosong)** | Proses helper maupun anak proses `/usr/bin/systemctl` tidak mewariskan ambient capability apa pun. |
 | **`NoNewPrivileges=true`** | Mencegah eskalasi lewat setuid binary atau file capabilities apa pun jika proses dikompromikan. |
 | **`ProtectSystem=strict` + `ProtectHome=true`** | Seluruh sistem berkas (`/usr`, `/etc`, `/home`, dll.) *read-only* atau tersembunyi; hanya `/run/kidea` yang terbuka untuk menulis soket berkat `RuntimeDirectory=kidea`. |
@@ -115,7 +122,8 @@ Berkas unit: [iso/kidea-helper.service](file:///c:/Users/Digitalisasi/.gemini/an
 - `--socket <path>` (default `/run/kidea/helper.sock`, atau `KIDEA_HELPER_SOCKET`)
 - `--allow-uid <uid[,uid...]>` (opsional untuk development; membatasi UID peer `SO_PEERCRED`)
 - `--group <nama_grup>` (default `kidea-svc`)
-- `--dry-run` (default `false`; hanya mencatat audit & mengembalikan respons simulasi tanpa menyentuh `/usr/bin/systemctl`)
+- `--nas-root <path>` (default `/var/lib/kidea/nas-storage`, atau `KIDEA_NAS_ROOT`; membatasi target path share SMB)
+- `--dry-run` (default `false`; hanya mencatat audit & mengembalikan respons simulasi tanpa menyentuh `/usr/bin/systemctl` atau `/etc/samba`)
 - `--version` (mencetak versi dan commit hash dari `internal/buildinfo`)
 
 ### Audit (`AuditLogger`)
@@ -202,3 +210,8 @@ Ikuti urutan ini saat menambah aksi baru (misalnya konfigurasi Samba atau firewa
    - **Verifikasi password salah vs benar dari UI Admin:**
      1. Buka menu profil di pojok kanan atas (`TopBar`) -> klik **Reboot Host Server** -> klik **Lanjutkan** -> masukkan password salah -> wajib ditolak (`Password admin salah.`), VM tidak reboot, dan percobaan berulang memicu *rate limit* (`429`).
      2. Masukkan password admin yang benar -> dialog menampilkan konfirmasi -> dalam ~2 detik VM QEMU **benar-benar melakukan reboot** sementara `journalctl -u kidea-helper` dan log operasional mencatat eksekusi tanpa password.
+   - **Verifikasi SMB nyata di VM (Tahap 2, dengan `samba` terpasang dari ISO):**
+     1. Pastikan status layanan SMB hidup di VM: `systemctl status smbd kidea-helper` dan cek `GET /api/storage/overview` (`smbStatus.helperAvailable=true`, `installed=true`, `running=true`).
+     2. Dari UI Admin (`Berbagi Folder` -> **Kata Sandi Akses Folder (SMB)**), atur kata sandi SMB pengguna (min. 8 karakter); pastikan tidak ada kata sandi yang tercetak di `journalctl -u kidea-helper` maupun log operasional KIDEA.
+     3. Buat share `Keluarga` hanya untuk pengguna tertentu lalu klik sinkronkan; verifikasi isi `/etc/samba/kidea-shares.conf`, `/etc/samba/kidea-users.map`, dan `testparm -s`.
+     4. Uji akses dari host/perangkat kedua memakai `smbclient` atau Windows Explorer dengan username KIDEA + kata sandi SMB yang diizinkan (wajib berhasil baca/tulis) serta akun tidak diizinkan atau guest anonim (wajib ditolak `NT_STATUS_ACCESS_DENIED` / `NT_STATUS_LOGON_FAILURE`).

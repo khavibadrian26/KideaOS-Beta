@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, connectTelemetryStream, subscribeAppJob } from './api';
 import type {
   AppItem,
@@ -13,24 +13,39 @@ import type {
   ServerNode,
   ServerSettings,
   StoreStatus,
+  StorageOverview,
   SystemMetrics,
   ThemeMode,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
-import { LoginView } from './components/LoginView';
-import { CommandPalette } from './components/ui/CommandPalette';
-import { AppInspectModal } from './components/ui/AppInspectModal';
-import { PersonalizationModal } from './components/ui/PersonalizationPanel';
-import { WindowManager, type WindowEntry, type WindowId } from './components/ui/WindowManager';
+import { WindowManager, type WindowEntry, type WindowId, type WindowOrigin } from './components/ui/WindowManager';
 import { FloatingDock } from './components/ui/FloatingDock';
-import { FilesWindowContent } from './components/ui/FilesWindowContent';
 import { FileTransfers } from './components/ui/FileTransfers';
-import { SettingsWindowContent } from './components/ui/SettingsWindowContent';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { ErrorState, OfflineBanner } from './components/ui/StateViews';
 import { DashboardSkeleton, TableSkeleton } from './components/ui/Skeleton';
 import { ToastStack, type ToastMessage } from './components/ui/Toast';
-import { FolderOpen, Settings as SettingsIcon } from 'lucide-react';
+import {
+  Activity,
+  Archive,
+  Box,
+  Compass,
+  FolderOpen,
+  HardDrive,
+  HelpCircle,
+  LayoutGrid,
+  LineChart,
+  Network,
+  Palette,
+  ScrollText,
+  Server,
+  Settings as SettingsIcon,
+  Share2,
+  Stethoscope,
+  Terminal,
+  Users,
+} from 'lucide-react';
 import {
   DEFAULT_DIM,
   DEFAULT_WALLPAPER_ID,
@@ -52,16 +67,34 @@ import {
   type WallpaperSample,
 } from './utils/wallpaperAdaptive';
 import {
-  countCompletedSetupMilestones,
+  getSetupProgress,
+  DEFAULT_SETUP_STATE,
   loadSetupState,
   loadUiMode,
+  normalizeSetupState,
   saveSetupState,
   saveUiMode,
   type BeginnerSetupState,
   type UiMode,
 } from './utils/setupStore';
 
-// Lazy-loaded operational views for fast initial bundle
+import { canVisit, readLocation, writeLocation } from './utils/horizonNavigation';
+import { isPreviewRuntime } from './utils/runtimeMode';
+import { setDisplayPreference, useDisplayPreferences } from './utils/displayPreferences';
+
+// Lazy-loaded operational views & modals for fast initial bundle
+const LoginView = lazy(() =>
+  import('./components/LoginView').then((m) => ({ default: m.LoginView }))
+);
+const CommandPalette = lazy(() =>
+  import('./components/ui/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const AppInspectModal = lazy(() =>
+  import('./components/ui/AppInspectModal').then((m) => ({ default: m.AppInspectModal }))
+);
+const AppearanceControls = lazy(() =>
+  import('./components/ui/PersonalizationPanel').then((m) => ({ default: m.AppearanceControls }))
+);
 const DashboardView = lazy(() =>
   import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
 );
@@ -133,7 +166,6 @@ export function App() {
   const [settings, setSettings] = useState<ServerSettings>(DEFAULT_SETTINGS);
   const collapsed = settings.sidebarCollapsed;
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [activePage, setActivePage] = useState<NavPage>('dashboard');
 
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
   const [apps, setApps] = useState<AppItem[]>([]);
@@ -145,40 +177,109 @@ export function App() {
     Record<string, { event: AppJobEvent | null; lines: string[] }>
   >({});
   const jobUnsubsRef = useRef<Map<string, () => void>>(new Map());
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
+  const jobCleanupTimersRef = useRef<Map<string, number>>(new Map());
   const [nodes, setNodes] = useState<ServerNode[]>([]);
   const [enrollCommand, setEnrollCommand] = useState('');
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [diagnosis, setDiagnosis] = useState<DiagnosisReport | null>(null);
 
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
-  const [dashboardSearch, setDashboardSearch] = useState('');
+  const [catalogError, setCatalogError] = useState(false);
+  const [overview, setOverview] = useState<StorageOverview | null>(null);
   const [online, setOnline] = useState(true);
   const [lastTelemetryAt, setLastTelemetryAt] = useState<number>(() => Date.now());
   const [initError, setInitError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [personalizationOpen, setPersonalizationOpen] = useState(false);
   const [wallpaperState, setWallpaperState] = useState<WallpaperState>(() => loadWallpaperState());
   const [wallSample, setWallSample] = useState<WallpaperSample>(() =>
     getPresetSample(loadWallpaperState().wallId)
   );
   const wallTriggerRef = useRef<HTMLButtonElement>(null);
-  const [openWindows, setOpenWindows] = useState<WindowId[]>([]);
-  const [minimizedWindows, setMinimizedWindows] = useState<WindowId[]>([]);
   const [activeWindow, setActiveWindow] = useState<WindowId | null>(null);
   const windowTriggerMap = useRef<Partial<Record<WindowId, HTMLElement | null>>>({});
+  const windowOriginMap = useRef<Partial<Record<WindowId, WindowOrigin>>>({});
+  const lastOriginRef = useRef<WindowOrigin | null>(null);
+  const [viewportW, setViewportW] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
   const [selectedDiagHostId, setSelectedDiagHostId] = useState<string | null>(null);
   const [preferredMode, setPreferredMode] = useState<UiMode>(() => loadUiMode());
-  const [setupState, setSetupState] = useState<BeginnerSetupState>(() => loadSetupState());
+  const [setupState, setSetupState] = useState<BeginnerSetupState>(DEFAULT_SETUP_STATE);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [inspectState, setInspectState] = useState<{ app: AppItem | null; tab: 'logs' | 'compose' }>({
     app: null,
     tab: 'logs',
   });
 
-  // Keep theme attribute synchronized on root HTML element
+  const hasMetrics = metrics !== null;
+  const sessionReady = !!auth && (!auth.authEnabled || auth.authenticated);
+  const isAdmin = sessionReady && (!auth?.authEnabled || auth.currentUser?.role === 'admin');
+  const isViewerOnly = !isAdmin;
+  const canUseAdvanced = isAdmin;
+  const uiMode = isAdmin ? preferredMode : 'simple';
+  const activePage: NavPage =
+    activeWindow && activeWindow !== 'appearance' && activeWindow !== 'files'
+      ? activeWindow
+      : 'dashboard';
+  const preferences = useDisplayPreferences();
+  const theme = preferences.followMode && uiMode === 'simple' && sessionReady ? 'light' : settings.theme;
+  const progress = getSetupProgress(setupState, metrics, overview, auth?.currentUser);
+  const sidebarOffset = uiMode === 'advanced' && viewportW >= 1024 ? (collapsed ? 76 : 204) : 0;
+
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', settings.theme);
-  }, [settings.theme]);
+    const onResize = () => setViewportW(window.innerWidth);
+    const onPointerDown = (e: PointerEvent) => {
+      const target = (e.target as HTMLElement | null)?.closest('button, a, [role="button"]') as HTMLElement | null;
+      if (target) {
+        const rect = target.getBoundingClientRect();
+        lastOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      } else {
+        lastOriginRef.current = { x: e.clientX, y: e.clientY };
+      }
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.dataset.motion = preferences.still ? 'reduce' : 'auto';
+    root.dataset.transparency = preferences.solid ? 'reduce' : 'auto';
+  }, [theme, preferences]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    const restore = () => {
+      const route = readLocation(location.hash, loadUiMode(), isAdmin);
+      setPreferredMode(route.mode);
+      setMobileOpen(false);
+      setPaletteOpen(false);
+      if (route.page === 'dashboard') {
+        setActiveWindow(null);
+      } else {
+        const targetId: WindowId = route.page;
+        setActiveWindow(targetId);
+      }
+      writeLocation(route.mode, route.page, true);
+    };
+    restore();
+    window.addEventListener('popstate', restore);
+    window.addEventListener('hashchange', restore);
+    return () => {
+      window.removeEventListener('popstate', restore);
+      window.removeEventListener('hashchange', restore);
+    };
+  }, [isAdmin, sessionReady]);
+
+  useEffect(() => {
+    document.getElementById('main-content')?.scrollTo(0, 0);
+  }, [uiMode]);
 
   const activeWallpaper = resolveActiveWallpaper(wallpaperState);
 
@@ -195,8 +296,8 @@ export function App() {
   }, [activeWallpaper.id, activeWallpaper.src]);
 
   const adaptiveTokens = useMemo(
-    () => computeAdaptiveTokens(wallSample, settings.theme, wallpaperState.dim),
-    [wallSample, settings.theme, wallpaperState.dim]
+    () => computeAdaptiveTokens(wallSample, theme, wallpaperState.dim),
+    [wallSample, theme, wallpaperState.dim]
   );
 
   // Apply computed WCAG-checked surface, scrim, text, and accent tokens
@@ -205,12 +306,23 @@ export function App() {
     applyAdaptiveTokens(document.documentElement, adaptiveTokens);
   }, [adaptiveTokens, wallpaperState.dim]);
 
+  const handleDismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   const pushToast = useCallback((level: ToastMessage['level'], text: string) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { id, level, text }]);
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      toastTimersRef.current.delete(id);
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3800);
+    toastTimersRef.current.set(id, timer);
   }, []);
 
   const refreshAuthAndData = useCallback(async () => {
@@ -219,34 +331,69 @@ export function App() {
       setAuth(authStatus);
       if (authStatus.authEnabled && !authStatus.authenticated) {
         setInitError(null);
+        setMetrics(null);
+        setActiveWindow(null);
+        setPaletteOpen(false);
+        setMobileOpen(false);
+        setInspectState({ app: null, tab: 'logs' });
+        setOverview(null);
+        setApps([]);
+        setNodes([]);
+        setDiagnosis(null);
+        setLogs([]);
+        setSetupState(DEFAULT_SETUP_STATE);
         return;
       }
 
       if (authStatus.currentUser?.role === 'viewer') {
+        setApps([]);
+        setLogs([]);
+        setDiagnosis(null);
+        setNodes([]);
+        setOverview(null);
+        setSetupState(DEFAULT_SETUP_STATE);
+        setActiveWindow(null);
         setMetrics(await api.getMetrics());
         setOnline(true);
         setInitError(null);
         return;
       }
-      const [cfg, m, a, f, l, d] = await Promise.all([
+      const [cfg, m, a, f, l, d, srvSetup, storage] = await Promise.all([
         api.getSettings(),
         api.getMetrics(),
-        api.getApps(),
+        api.getApps().catch(() => null),
         api.getFleetNodes(),
         api.getLogs(),
         api.diagnose(),
+        api.getSetupState().catch(() => null),
+        api.getStorageOverview().catch(() => null),
       ]);
       setSettings(cfg);
       setMetrics(m);
-      setApps(a.apps);
-      setStoreStatus(a.store ?? null);
-      if (a.hostArch) setHostArch(a.hostArch);
-      if (a.appDataDir) setAppDataDir(a.appDataDir);
-      setDockerAvailable(a.dockerAvailable);
+      setOverview(storage);
+      setCatalogError(!a);
+      setApps(a?.apps ?? []);
+      setStoreStatus(a?.store ?? null);
+      if (a?.hostArch) setHostArch(a.hostArch);
+      if (a?.appDataDir) setAppDataDir(a.appDataDir);
+      setDockerAvailable(a?.dockerAvailable ?? m.dockerAvailable);
       setNodes(f.nodes);
       setEnrollCommand(f.enrollCommand);
       setLogs(l);
       setDiagnosis(d);
+      const preview = isPreviewRuntime(m);
+      const local = loadSetupState(preview);
+      const saved = srvSetup?.state ? normalizeSetupState(srvSetup.state) : null;
+      // Older servers store an untagged setup object. Never reuse a known demo on a live host.
+      if (saved && (saved.demo == null || saved.demo === preview)) {
+        setSetupState(saved);
+        saveSetupState(saved, preview);
+      } else {
+        setSetupState(local);
+        if (!saved && srvSetup && (local.shareCreated || local.deviceChecked || local.currentStep > 1 || local.ownerAccountUsername)) {
+          api.saveSetupState({ ...local, demo: preview }).catch(() => {});
+        }
+      }
       setOnline(true);
       setLastTelemetryAt(Date.now());
       setInitError(null);
@@ -260,17 +407,24 @@ export function App() {
   }, [refreshAuthAndData]);
 
   useEffect(() => {
-    if (!auth || (auth.authEnabled && !auth.authenticated)) return;
+    if (!hasMetrics || !auth || (auth.authEnabled && !auth.authenticated)) return;
     const disconnect = connectTelemetryStream(
       (payload) => {
         setMetrics(payload.metrics);
-        setLogs(payload.logs);
+        if (isAdmin && Array.isArray(payload.logs)) setLogs(payload.logs);
         setLastTelemetryAt(Date.now());
       },
-      (isOnline) => setOnline(isOnline)
+      (isOnline) => {
+        setOnline(isOnline);
+        if (!isOnline && auth.authEnabled) {
+          api.getAuthStatus().then(status => {
+            if (!status.authenticated) refreshAuthAndData();
+          }).catch(() => {});
+        }
+      }
     );
     return disconnect;
-  }, [auth]);
+  }, [auth, hasMetrics, isAdmin, refreshAuthAndData]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -299,11 +453,25 @@ export function App() {
     return () => {
       jobUnsubsRef.current.forEach((unsub) => unsub());
       jobUnsubsRef.current.clear();
+      toastTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      toastTimersRef.current.clear();
+      jobCleanupTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      jobCleanupTimersRef.current.clear();
     };
   }, []);
 
+  useEffect(() => {
+    if (!isAdmin || !metrics || !['dashboard', 'my-files', 'applications'].includes(activePage)) return;
+    let disposed = false;
+    api.getStorageOverview().then(value => {
+      if (!disposed) setOverview(value);
+    }).catch(() => {});
+    return () => { disposed = true; };
+  }, [activePage, isAdmin, setupState.shareCreated, setupState.sharePath]);
+
   const refreshAppsState = useCallback(async () => {
     const [a, d, l] = await Promise.all([api.getApps(), api.diagnose(), api.getLogs()]);
+    setCatalogError(false);
     setApps(a.apps);
     setStoreStatus(a.store ?? null);
     if (a.hostArch) setHostArch(a.hostArch);
@@ -330,7 +498,10 @@ export function App() {
             jobUnsubsRef.current.delete(appId);
             refreshAppsState().catch(() => {});
             pushToast('success', ev.message || 'Operasi aplikasi selesai.');
-            window.setTimeout(() => {
+            const prevTimer = jobCleanupTimersRef.current.get(appId);
+            if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+            const timer = window.setTimeout(() => {
+              jobCleanupTimersRef.current.delete(appId);
               setActiveJobs((prev) => {
                 if (prev[appId]?.event?.jobId !== jobId) return prev;
                 const copy = { ...prev };
@@ -338,6 +509,7 @@ export function App() {
                 return copy;
               });
             }, 3500);
+            jobCleanupTimersRef.current.set(appId, timer);
           } else if (ev.status === 'error') {
             jobUnsubsRef.current.delete(appId);
             refreshAppsState().catch(() => {});
@@ -385,7 +557,7 @@ export function App() {
     pushToast('success', `Kidea Official Store disinkronkan (${res.appCount} aplikasi).`);
   }, [pushToast, refreshAppsState]);
 
-  const handleAppAction = async (id: string, action: string, deleteData = false) => {
+  const handleAppAction = useCallback(async (id: string, action: string, deleteData = false) => {
     setBusyAppId(id);
     try {
       await api.appAction(id, action, deleteData);
@@ -393,72 +565,118 @@ export function App() {
     } finally {
       setBusyAppId(null);
     }
-  };
+  }, [refreshAppsState]);
 
-  const handleLogout = async () => {
+  const handleLogout = useCallback(async () => {
     await api.logout();
     refreshAuthAndData();
-  };
+  }, [refreshAuthAndData]);
 
-  const handleToggleSidebar = () => {
-    const next = { ...settings, sidebarCollapsed: !collapsed };
-    setSettings(next);
-    api.updateSettings(next).catch(() => pushToast('error', 'Ukuran menu hanya berlaku untuk sesi ini.'));
-  };
+  const handleToggleSidebar = useCallback(() => {
+    setSettings((prev) => {
+      const next = { ...prev, sidebarCollapsed: !prev.sidebarCollapsed };
+      api.updateSettings(next).catch(() => pushToast('error', 'Ukuran menu hanya berlaku untuk sesi ini.'));
+      return next;
+    });
+  }, [pushToast]);
 
-  const handleToggleTheme = () => {
-    const nextTheme: ThemeMode = settings.theme === 'dark' ? 'light' : 'dark';
+  const handleToggleTheme = useCallback(() => {
+    setDisplayPreference('followMode', false);
+    const nextTheme: ThemeMode = theme === 'dark' ? 'light' : 'dark';
     const next = { ...settings, theme: nextTheme };
     setSettings(next);
-    api.updateSettings(next).catch(() => pushToast('error', 'Tema hanya berlaku untuk sesi ini.'));
-  };
+    if (isAdmin) api.updateSettings(next).catch(() => pushToast('error', 'Tema hanya berlaku untuk sesi ini.'));
+  }, [theme, settings, isAdmin, pushToast]);
 
-  const handleNavigate = useCallback((page: NavPage) => {
-    setActivePage(page);
-    setActiveWindow(null);
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    if (page !== 'dashboard') {
-      setDashboardSearch('');
-    }
+  const applySettings = useCallback((updated: ServerSettings) => {
+    setSettings((prev) => {
+      if (updated.theme !== prev.theme) setDisplayPreference('followMode', false);
+      return updated;
+    });
   }, []);
+
+  const handleInspectApp = useCallback((app: AppItem, tab: 'logs' | 'compose') => {
+    setInspectState({ app, tab });
+  }, []);
+
+  const handleCloseInspect = useCallback(() => {
+    setInspectState({ app: null, tab: 'logs' });
+  }, []);
+
+  const handleOpenSearch = useCallback(() => setPaletteOpen(true), []);
+  const handleCloseMobile = useCallback(() => setMobileOpen(false), []);
+  const handleOpenDrawer = useCallback(() => setMobileOpen(true), []);
+
+  const normalizeWinId = (id: WindowId): WindowId => (id === 'files' ? 'my-files' : id);
 
   const handleFocusDesktop = useCallback(() => {
-    handleNavigate('dashboard');
-    setMinimizedWindows(openWindows);
-  }, [openWindows, handleNavigate]);
+    setActiveWindow(null);
+    setMobileOpen(false);
+    writeLocation(uiMode, 'dashboard');
+    document.getElementById('main-content')?.scrollTo(0, 0);
+  }, [uiMode]);
 
-  const handleOpenWindow = useCallback((id: WindowId, trigger?: HTMLElement | null) => {
-    if (trigger) {
-      windowTriggerMap.current[id] = trigger;
-    }
-    setOpenWindows((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    setMinimizedWindows((prev) => prev.filter((x) => x !== id));
-    setActiveWindow(id);
-  }, []);
+  const handleOpenWindow = useCallback(
+    (rawId: WindowId, trigger?: HTMLElement | null) => {
+      const id = normalizeWinId(rawId);
+      if (!sessionReady) return;
+      if (id !== 'appearance' && !canVisit(id as NavPage, isAdmin)) return;
+      if (trigger) {
+        windowTriggerMap.current[id] = trigger;
+        const rect = trigger.getBoundingClientRect();
+        windowOriginMap.current[id] = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      } else if (lastOriginRef.current) {
+        windowOriginMap.current[id] = lastOriginRef.current;
+      }
+      setActiveWindow(id);
+      setMobileOpen(false);
+      writeLocation(uiMode, id === 'appearance' ? 'dashboard' : (id as NavPage));
+    },
+    [sessionReady, isAdmin, uiMode]
+  );
 
-  const handleCloseWindow = useCallback((id: WindowId) => {
-    setOpenWindows((prev) => prev.filter((x) => x !== id));
-    setMinimizedWindows((prev) => prev.filter((x) => x !== id));
-    setActiveWindow((cur) => (cur === id ? null : cur));
-  }, []);
+  const handleCloseWindow = useCallback(() => {
+    setActiveWindow(null);
+    writeLocation(uiMode, 'dashboard');
+  }, [uiMode]);
 
-  const handleMinimizeWindow = (id: WindowId) => {
-    setMinimizedWindows(prev => prev.includes(id) ? prev : [...prev, id]);
-    setActiveWindow(current => current === id ? null : current);
-  };
+  const handleNavigate = useCallback(
+    (page: NavPage) => {
+      if (!sessionReady || !canVisit(page, isAdmin)) return;
+      if (page === 'dashboard') {
+        handleFocusDesktop();
+        return;
+      }
+      handleOpenWindow(page);
+    },
+    [sessionReady, isAdmin, handleFocusDesktop, handleOpenWindow]
+  );
 
-  const handleOpenHostDiagnostics = useCallback((hostId: string) => {
-    setSelectedDiagHostId(hostId);
-    handleNavigate('diagnostics');
-  }, [handleNavigate]);
+  const handleOpenPersonalization = useCallback(
+    (trigger?: HTMLElement | null) => {
+      handleOpenWindow('appearance', trigger ?? wallTriggerRef.current);
+    },
+    [handleOpenWindow]
+  );
 
-  const handleUpdateSetup = useCallback((next: BeginnerSetupState) => {
-    setSetupState(next);
-    saveSetupState(next);
-  }, []);
+  const handleOpenHostDiagnostics = useCallback(
+    (hostId: string) => {
+      setSelectedDiagHostId(hostId);
+      handleNavigate('diagnostics');
+    },
+    [handleNavigate]
+  );
 
-  const canUseAdvanced = !auth?.authEnabled || auth.currentUser?.role === 'admin';
-  const uiMode = canUseAdvanced ? preferredMode : 'simple';
+  const preview = isPreviewRuntime(metrics);
+  const handleUpdateSetup = useCallback(
+    (next: BeginnerSetupState) => {
+      const updated = { ...next, demo: preview };
+      setSetupState(updated);
+      saveSetupState(updated, preview);
+      api.saveSetupState(updated).catch(() => {});
+    },
+    [preview]
+  );
 
   const handleChangeUiMode = useCallback(
     (nextMode: UiMode) => {
@@ -467,22 +685,16 @@ export function App() {
         return;
       }
       setPreferredMode(nextMode);
-      setDashboardSearch('');
+      setActiveWindow(null);
+      writeLocation(nextMode, 'dashboard');
       setMobileOpen(false);
       saveUiMode(nextMode);
-      handleFocusDesktop();
+      document.getElementById('main-content')?.scrollTo(0, 0);
     },
-    [canUseAdvanced, pushToast, handleFocusDesktop]
+    [canUseAdvanced, pushToast]
   );
 
-  const setupProgressText = `${countCompletedSetupMilestones(setupState)}/5`;
-
-  const handleUpdateCompose = useCallback(async (id: string, composeYaml: string) => {
-    await api.updateAppCompose(id, composeYaml);
-    const [a, d] = await Promise.all([api.getApps(), api.diagnose()]);
-    setApps(a.apps);
-    setDiagnosis(d);
-  }, []);
+  const setupProgressText = `${progress.completed}/5`;
 
   const handleSelectPresetWallpaper = useCallback((id: string) => {
     const preset = WALLPAPER_PRESETS.find((p) => p.id === id) ?? WALLPAPER_PRESETS[0];
@@ -564,45 +776,283 @@ export function App() {
     </>
   );
 
-  if (auth && auth.authEnabled && !auth.authenticated) {
-    return (
-      <>
-        {globalWallpaperLayers}
-        <LoginView setup={auth.setupRequired} serverName={settings.serverName} onSuccess={refreshAuthAndData} />
-        <ToastStack toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
-      </>
+  const renderWindowContent = (id: WindowId): WindowEntry | null => {
+    if (!metrics) return null;
+    const fallback = (
+      <div className="p-5">
+        <TableSkeleton />
+      </div>
     );
-  }
+    const wrap = (node: React.ReactNode) => <Suspense fallback={fallback}>{node}</Suspense>;
 
-  const isViewerOnly = Boolean(auth?.authEnabled && auth.currentUser?.role === 'viewer');
-  const isAdmin = !isViewerOnly;
-
-  const floatingWindows: WindowEntry[] = metrics
-    ? [
-        {
-          id: 'files',
-          title: 'Files — Penyimpanan NAS',
+    switch (id) {
+      case 'my-files':
+      case 'files':
+        return {
+          id: 'my-files',
+          title: 'File Saya — Penyimpanan NAS',
           icon: FolderOpen,
-          content: isViewerOnly ? <p className="p-5 text-sm">Akses berkas memerlukan akun administrator.</p> : (
-            <FilesWindowContent
-              readOnly={isViewerOnly}
+          size: 'wide',
+          content: isViewerOnly ? (
+            <p className="p-5 text-sm">Akses berkas memerlukan akun administrator.</p>
+          ) : (
+            wrap(
+              <MyFilesView
+                progress={progress}
+                simpleMode={uiMode === 'simple'}
+                readOnly={isViewerOnly}
+                setupState={setupState}
+                onNavigate={handleNavigate}
+                onToast={pushToast}
+              />
+            )
+          ),
+        };
+      case 'sharing':
+        return {
+          id: 'sharing',
+          title: 'Berbagi Folder',
+          icon: Share2,
+          size: 'medium',
+          content: wrap(
+            <SharingView
+              username={auth?.currentUser?.username}
+              progress={progress}
+              onOverview={setOverview}
+              metrics={metrics}
+              setupState={setupState}
+              onUpdateSetup={handleUpdateSetup}
+              onNavigate={handleNavigate}
               onToast={pushToast}
-              onOpenFullStorage={() => {
-                handleCloseWindow('files');
-                handleNavigate('storage');
-              }}
             />
           ),
-        },
-        {
+        };
+      case 'backups':
+        return {
+          id: 'backups',
+          title: 'Cadangan & Pemulihan',
+          icon: Archive,
+          size: 'medium',
+          content: wrap(
+            <BackupsView
+              onOpenGuide={() => handleNavigate('setup')}
+              advanced={uiMode === 'advanced'}
+              progress={progress}
+              compact={settings.compactTables}
+              metrics={metrics}
+              setupState={setupState}
+              onUpdateSetup={handleUpdateSetup}
+              onToast={pushToast}
+            />
+          ),
+        };
+      case 'setup':
+        return {
+          id: 'setup',
+          title: 'Panduan Setup',
+          icon: Compass,
+          size: 'wide',
+          content: wrap(
+            <SetupWizardView
+              progress={progress}
+              onOverview={setOverview}
+              metrics={metrics}
+              online={online}
+              authEnabled={Boolean(auth?.authEnabled)}
+              currentUser={auth?.currentUser}
+              setupState={setupState}
+              onUpdateSetup={handleUpdateSetup}
+              onAuthChanged={refreshAuthAndData}
+              onNavigate={handleNavigate}
+              onOpenWindow={handleOpenWindow}
+              onToast={pushToast}
+            />
+          ),
+        };
+      case 'applications':
+        return {
+          id: 'applications',
+          title: 'Kidea App Store',
+          icon: LayoutGrid,
+          size: 'store',
+          noBodyPadding: true,
+          content: wrap(
+            <ApplicationsView
+              apps={apps}
+              metrics={metrics}
+              storeStatus={storeStatus}
+              hostArch={hostArch}
+              appDataDir={appDataDir}
+              dockerAvailable={dockerAvailable}
+              compact={settings.compactTables}
+              activeJobs={activeJobs}
+              onStartInstallJob={handleStartInstallJob}
+              onUpdateAppJob={handleUpdateAppJob}
+              onUninstallAppJob={handleUninstallAppJob}
+              onSyncStore={handleSyncStore}
+              onTrackJob={trackAppJob}
+              onRefreshApps={refreshAppsState}
+              onInspectApp={handleInspectApp}
+              busyAppId={busyAppId}
+              setupCompleted={progress.completed === 5}
+              online={online}
+              catalogError={catalogError}
+              onNavigate={handleNavigate}
+              onToast={pushToast}
+            />
+          ),
+        };
+      case 'help':
+        return {
+          id: 'help',
+          title: 'Bantuan',
+          icon: HelpCircle,
+          size: 'compact',
+          content: wrap(<HelpView isAdmin={isAdmin} metrics={metrics} onNavigate={handleNavigate} />),
+        };
+      case 'activity':
+        return {
+          id: 'activity',
+          title: 'Aktivitas Sistem',
+          icon: Activity,
+          size: 'compact',
+          content: wrap(<ActivityView logs={logs} />),
+        };
+      case 'servers':
+        return {
+          id: 'servers',
+          title: 'Server & Node Hub',
+          icon: Server,
+          size: 'wide',
+          content: wrap(
+            <ServersView
+              nodes={nodes}
+              enrollCommand={enrollCommand}
+              compact={settings.compactTables}
+              authEnabled={Boolean(auth?.authEnabled)}
+              currentUser={auth?.currentUser}
+              onRefresh={refreshAuthAndData}
+              onOpenHostDiagnostics={handleOpenHostDiagnostics}
+              onToast={pushToast}
+            />
+          ),
+        };
+      case 'storage':
+        return {
+          id: 'storage',
+          title: 'Storage & Disk',
+          icon: HardDrive,
+          size: 'wide',
+          content: wrap(
+            <StorageView
+              simpleMode={uiMode === 'simple'}
+              compact={settings.compactTables}
+              onToast={pushToast}
+              readOnly={isViewerOnly}
+            />
+          ),
+        };
+      case 'network':
+        return {
+          id: 'network',
+          title: 'Jaringan',
+          icon: Network,
+          size: 'medium',
+          content: wrap(<NetworkView metrics={metrics} apps={apps} compact={settings.compactTables} />),
+        };
+      case 'containers':
+        return {
+          id: 'containers',
+          title: 'Kontainer Docker',
+          icon: Box,
+          size: 'wide',
+          content: wrap(
+            <ContainersView
+              apps={apps}
+              dockerAvailable={dockerAvailable}
+              compact={settings.compactTables}
+              onAppAction={handleAppAction}
+              onUpdateAppJob={handleUpdateAppJob}
+              onUninstallAppJob={handleUninstallAppJob}
+              onInspectApp={handleInspectApp}
+              onNavigate={handleNavigate}
+              busyAppId={busyAppId}
+              onToast={pushToast}
+            />
+          ),
+        };
+      case 'monitoring':
+        return {
+          id: 'monitoring',
+          title: 'Monitoring',
+          icon: LineChart,
+          size: 'wide',
+          content: wrap(<MonitoringView metrics={metrics} />),
+        };
+      case 'logs':
+        return {
+          id: 'logs',
+          title: 'Log Sistem',
+          icon: ScrollText,
+          size: 'wide',
+          content: wrap(<LogsView logs={logs} compact={settings.compactTables} />),
+        };
+      case 'diagnostics':
+        return {
+          id: 'diagnostics',
+          title: 'Diagnostik Host',
+          icon: Stethoscope,
+          size: 'wide',
+          content: wrap(
+            <DiagnosticsView
+              diagnosis={diagnosis}
+              metrics={metrics}
+              nodes={nodes}
+              online={online}
+              selectedHostId={selectedDiagHostId}
+              onSelectHostId={setSelectedDiagHostId}
+              onNavigate={handleNavigate}
+              onRefreshAll={refreshAuthAndData}
+              onToast={pushToast}
+            />
+          ),
+        };
+      case 'users':
+        return {
+          id: 'users',
+          title: 'Pengguna & Izin',
+          icon: Users,
+          size: 'medium',
+          content: wrap(
+            <UsersView
+              authEnabled={Boolean(auth?.authEnabled)}
+              compact={settings.compactTables}
+              setupState={setupState}
+              onUpdateSetup={handleUpdateSetup}
+              onAuthChanged={refreshAuthAndData}
+              onToast={pushToast}
+            />
+          ),
+        };
+      case 'terminal':
+        return {
+          id: 'terminal',
+          title: 'Terminal Aman',
+          icon: Terminal,
+          size: 'wide',
+          content: wrap(<TerminalView onRefreshLogs={refreshAuthAndData} onToast={pushToast} />),
+        };
+      case 'settings':
+        return {
           id: 'settings',
-          title: 'Pengaturan KIDEA',
+          title: 'Pengaturan',
           icon: SettingsIcon,
-          content: (
-            <SettingsWindowContent
+          size: 'medium',
+          content: wrap(
+            <SettingsView
               settings={settings}
               metrics={metrics}
-              onUpdateSettings={setSettings}
+              onUpdate={applySettings}
               onToast={pushToast}
               wallpaperState={wallpaperState}
               adaptiveToneLabel={adaptiveTokens.toneLabel}
@@ -610,37 +1060,118 @@ export function App() {
               onDimChange={handleDimChange}
               onPickCustomPhoto={handlePickCustomPhoto}
               onResetWallpaper={handleResetWallpaper}
-              onOpenFullStorage={() => {
-                handleCloseWindow('settings');
-                handleNavigate('storage');
-              }}
-              onOpenFullNetwork={() => {
-                handleCloseWindow('settings');
-                handleNavigate('network');
-              }}
             />
           ),
-        },
-      ]
-    : [];
+        };
+      case 'appearance':
+        return {
+          id: 'appearance',
+          title: 'Tampilan & Personalisasi',
+          icon: Palette,
+          size: 'compact',
+          content: (
+            <div className="p-4 sm:p-5 space-y-4">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Pilih wallpaper seluruh antarmuka, atur tingkat redup, dan sesuaikan preferensi kaca serta gerakan. Perubahan langsung terlihat dan tersimpan di browser ini.
+              </p>
+              {wrap(
+                <AppearanceControls
+                  state={wallpaperState}
+                  adaptiveToneLabel={adaptiveTokens.toneLabel}
+                  onSelectPreset={handleSelectPresetWallpaper}
+                  onDimChange={handleDimChange}
+                  onPickCustomPhoto={handlePickCustomPhoto}
+                  onReset={handleResetWallpaper}
+                />
+              )}
+            </div>
+          ),
+        };
+      default:
+        return null;
+    }
+  };
+
+  const activeWindowEntry = useMemo<WindowEntry | null>(
+    () => (activeWindow ? renderWindowContent(activeWindow) : null),
+    [
+      activeWindow,
+      metrics,
+      uiMode,
+      isViewerOnly,
+      progress,
+      setupState,
+      online,
+      auth,
+      refreshAuthAndData,
+      handleNavigate,
+      handleOpenWindow,
+      pushToast,
+      apps,
+      storeStatus,
+      hostArch,
+      appDataDir,
+      dockerAvailable,
+      settings,
+      activeJobs,
+      handleStartInstallJob,
+      handleUpdateAppJob,
+      handleUninstallAppJob,
+      handleSyncStore,
+      trackAppJob,
+      refreshAppsState,
+      handleInspectApp,
+      busyAppId,
+      nodes,
+      enrollCommand,
+      handleOpenHostDiagnostics,
+      logs,
+      diagnosis,
+      selectedDiagHostId,
+      applySettings,
+      wallpaperState,
+      adaptiveTokens.toneLabel,
+      handleSelectPresetWallpaper,
+      handleDimChange,
+      handlePickCustomPhoto,
+      handleResetWallpaper,
+    ]
+  );
+
+  if (auth && auth.authEnabled && !auth.authenticated) {
+    return (
+      <>
+        {globalWallpaperLayers}
+        <Suspense fallback={<div className="min-h-screen" />}>
+          <LoginView setup={auth.setupRequired} serverName={settings.serverName} onSuccess={refreshAuthAndData} />
+        </Suspense>
+        <ToastStack toasts={toasts} onDismiss={handleDismissToast} />
+      </>
+    );
+  }
 
   return (
     <FileTransfers>
-      {uiMode === 'simple' && globalWallpaperLayers}
+      {globalWallpaperLayers}
       <div
-        className="relative z-10 min-h-screen text-[var(--text-primary)] flex flex-col overflow-x-clip"
+        className="horizon-shell relative z-10 text-[var(--text-primary)]"
+        data-page={activePage}
         data-mode={uiMode}
         data-collapsed={collapsed}
       >
-        <a href="#main-content" className="kidea-skip-link">
+        <a href="#main-content" className="kidea-skip-link" onClick={e => {
+          e.preventDefault();
+          document.getElementById('main-content')?.focus();
+        }}>
           Lewati navigasi
         </a>
 
         <Sidebar
           activePage={activePage}
+          activeWindow={activeWindow}
           onNavigate={handleNavigate}
           mobileOpen={mobileOpen}
-          onCloseMobile={() => setMobileOpen(false)}
+          onCloseMobile={handleCloseMobile}
           serverName={settings.serverName}
           metrics={metrics}
           warningCount={warningCount}
@@ -649,14 +1180,14 @@ export function App() {
           onChangeUiMode={handleChangeUiMode}
           canUseAdvanced={canUseAdvanced}
           setupProgressText={setupProgressText}
+          onOpenSearch={handleOpenSearch}
+          onOpenPersonalization={handleOpenPersonalization}
         />
 
         <TopBar
-          activePage={activePage}
-          onOpenSearch={() => setPaletteOpen(true)}
-          onOpenMobileMenu={() => setMobileOpen(true)}
+          onOpenSearch={handleOpenSearch}
           onFocusDesktop={handleFocusDesktop}
-          onOpenPersonalization={() => setPersonalizationOpen(true)}
+          onOpenPersonalization={handleOpenPersonalization}
           onOpenWindow={handleOpenWindow}
           onOpenHostDiagnostics={handleOpenHostDiagnostics}
           wallTriggerRef={wallTriggerRef}
@@ -666,12 +1197,11 @@ export function App() {
           diagnosis={diagnosis}
           logs={logs}
           currentUser={auth?.currentUser}
-          authEnabled={Boolean(auth?.authEnabled)}
+          authEnabled={auth?.authEnabled ?? true}
           onLogout={handleLogout}
-          theme={settings.theme}
+          theme={theme}
           onToggleTheme={handleToggleTheme}
           online={online}
-          mobileOpen={mobileOpen}
           collapsed={collapsed}
           onToggleCollapse={handleToggleSidebar}
           onToast={pushToast}
@@ -680,25 +1210,24 @@ export function App() {
           canUseAdvanced={canUseAdvanced}
         />
 
-        {!online && activePage !== 'dashboard' && <OfflineBanner onRetry={refreshAuthAndData} />}
-
-        <main id="main-content" className={uiMode === 'simple' ? 'flex-1 relative z-10 kidea-enter' : 'flex-1'}>
-          {initError && !metrics ? (
-            <div className="p-6">
-              <ErrorState message={initError} onRetry={refreshAuthAndData} />
-            </div>
-          ) : !metrics ? (
-            <DashboardSkeleton />
-          ) : (
-            <Suspense
-              fallback={
-                <div className="p-5">
-                  <TableSkeleton />
-                </div>
-              }
-            >
-              {activePage === 'dashboard' &&
-                (uiMode === 'simple' ? (
+        <main id="main-content" tabIndex={-1}>
+          <ErrorBoundary variant="window" resetKey={uiMode} title="Beranda KideaOS">
+            {!online && <OfflineBanner onRetry={refreshAuthAndData} />}
+            {initError && !metrics ? (
+              <div className="p-6">
+                <ErrorState message={initError} onRetry={refreshAuthAndData} />
+              </div>
+            ) : !metrics ? (
+              <DashboardSkeleton />
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="p-5">
+                    <TableSkeleton />
+                  </div>
+                }
+              >
+                {uiMode === 'simple' ? (
                   <SimpleHomeView
                     serverName={settings.serverName}
                     metrics={metrics}
@@ -706,17 +1235,15 @@ export function App() {
                     currentUser={auth?.currentUser}
                     canUseAdvanced={canUseAdvanced}
                     setupState={setupState}
-                    searchQuery={dashboardSearch}
-                    onSearchChange={setDashboardSearch}
-                    onOpenSearch={() => setPaletteOpen(true)}
+                    progress={progress}
+                    overview={overview}
                     onNavigate={handleNavigate}
-                    onOpenWindow={handleOpenWindow}
-                    onSwitchToAdvanced={() => handleChangeUiMode('advanced')}
                     onRetryConnection={refreshAuthAndData}
                   />
                 ) : (
                   <DashboardView
-                    wallpaper={activeWallpaper}
+                    overview={overview}
+                    catalogError={catalogError}
                     metrics={metrics}
                     apps={apps}
                     nodes={nodes}
@@ -735,250 +1262,66 @@ export function App() {
                     onNavigate={handleNavigate}
                     onOpenWindow={handleOpenWindow}
                     onOpenHostDiagnostics={handleOpenHostDiagnostics}
-                    onInspectApp={(app, tab) => setInspectState({ app, tab })}
+                    onInspectApp={handleInspectApp}
                     busyAppId={busyAppId}
-                  />
-                ))}
-
-                {activePage === 'setup' && (
-                  <SetupWizardView
-                    metrics={metrics}
-                    online={online}
-                    authEnabled={Boolean(auth?.authEnabled)}
-                    currentUser={auth?.currentUser}
-                    setupState={setupState}
-                    onUpdateSetup={handleUpdateSetup}
-                    onAuthChanged={refreshAuthAndData}
-                    onNavigate={handleNavigate}
-                    onOpenWindow={handleOpenWindow}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'my-files' && isViewerOnly && (
-                  <p className="p-5 text-sm">Akses berkas memerlukan akun administrator.</p>
-                )}
-                {activePage === 'my-files' && !isViewerOnly && (
-                  <MyFilesView
-                    readOnly={isViewerOnly}
-                    setupState={setupState}
-                    onNavigate={handleNavigate}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'sharing' && (
-                  <SharingView
-                    metrics={metrics}
-                    setupState={setupState}
-                    onUpdateSetup={handleUpdateSetup}
-                    onNavigate={handleNavigate}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'help' && (
-                  <HelpView metrics={metrics} onNavigate={handleNavigate} />
-                )}
-
-                {activePage === 'activity' && <ActivityView logs={logs} />}
-
-                {activePage === 'servers' && (
-                  <ServersView
-                    nodes={nodes}
-                    enrollCommand={enrollCommand}
-                    compact={settings.compactTables}
-                    authEnabled={Boolean(auth?.authEnabled)}
-                    currentUser={auth?.currentUser}
-                    onRefresh={refreshAuthAndData}
-                    onOpenHostDiagnostics={handleOpenHostDiagnostics}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'storage' && (
-                  <StorageView compact={settings.compactTables} onToast={pushToast} readOnly={isViewerOnly} />
-                )}
-
-                {activePage === 'network' && (
-                  <NetworkView
-                    metrics={metrics}
-                    apps={apps}
-                    compact={settings.compactTables}
-                  />
-                )}
-
-                {activePage === 'containers' && (
-                  <ContainersView
-                    apps={apps}
-                    dockerAvailable={dockerAvailable}
-                    compact={settings.compactTables}
-                    onAppAction={handleAppAction}
-                    onUpdateAppJob={handleUpdateAppJob}
-                    onUninstallAppJob={handleUninstallAppJob}
-                    onInspectApp={(app, tab) => setInspectState({ app, tab })}
-                    onNavigate={handleNavigate}
-                    busyAppId={busyAppId}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'applications' && (
-                  <ApplicationsView
-                    apps={apps}
-                    metrics={metrics}
-                    storeStatus={storeStatus}
-                    hostArch={hostArch}
-                    appDataDir={appDataDir}
-                    dockerAvailable={dockerAvailable}
-                    compact={settings.compactTables}
-                    activeJobs={activeJobs}
-                    onStartInstallJob={handleStartInstallJob}
-                    onUpdateAppJob={handleUpdateAppJob}
-                    onUninstallAppJob={handleUninstallAppJob}
-                    onSyncStore={handleSyncStore}
-                    onTrackJob={trackAppJob}
-                    onRefreshApps={refreshAppsState}
-                    onInspectApp={(app, tab) => setInspectState({ app, tab })}
-                    busyAppId={busyAppId}
-                    setupCompleted={Boolean(setupState.sampleFileCreatedLocally && setupState.restoreTested)}
-                    onNavigate={handleNavigate}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'backups' && (
-                  <BackupsView
-                    compact={settings.compactTables}
-                    metrics={metrics}
-                    setupState={setupState}
-                    onUpdateSetup={handleUpdateSetup}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'monitoring' && <MonitoringView metrics={metrics} />}
-
-                {activePage === 'logs' && (
-                  <LogsView logs={logs} compact={settings.compactTables} />
-                )}
-
-                {activePage === 'diagnostics' && (
-                  <DiagnosticsView
-                    diagnosis={diagnosis}
-                    metrics={metrics}
-                    nodes={nodes}
-                    online={online}
-                    selectedHostId={selectedDiagHostId}
-                    onSelectHostId={setSelectedDiagHostId}
-                    onNavigate={handleNavigate}
-                    onRefreshAll={refreshAuthAndData}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'users' && (
-                  <UsersView
-                    authEnabled={Boolean(auth?.authEnabled)}
-                    compact={settings.compactTables}
-                    setupState={setupState}
-                    onUpdateSetup={handleUpdateSetup}
-                    onAuthChanged={refreshAuthAndData}
-                    onToast={pushToast}
-                  />
-                )}
-
-                {activePage === 'terminal' && (
-                  <TerminalView onRefreshLogs={refreshAuthAndData} onToast={pushToast} />
-                )}
-
-                {activePage === 'settings' && (
-                  <SettingsView
-                    settings={settings}
-                    metrics={metrics}
-                    onUpdate={setSettings}
-                    onToast={pushToast}
-                    wallpaperState={wallpaperState}
-                    adaptiveToneLabel={adaptiveTokens.toneLabel}
-                    onSelectPresetWallpaper={handleSelectPresetWallpaper}
-                    onDimChange={handleDimChange}
-                    onPickCustomPhoto={handlePickCustomPhoto}
-                    onResetWallpaper={handleResetWallpaper}
                   />
                 )}
               </Suspense>
             )}
+          </ErrorBoundary>
         </main>
 
         <FloatingDock
           activePage={activePage}
           uiMode={uiMode}
           isAdmin={isAdmin}
-          isViewerOnly={isViewerOnly}
-          openWindows={openWindows}
-          minimizedWindows={minimizedWindows}
           activeWindow={activeWindow}
           onFocusDesktop={handleFocusDesktop}
-          onNavigate={page => {
-            setMinimizedWindows(openWindows);
-            handleNavigate(page);
-          }}
-          onOpenWindow={(id, trigger) => {
-            if (activeWindow === id) handleMinimizeWindow(id);
-            else handleOpenWindow(id, trigger);
-          }}
+          onNavigate={handleNavigate}
+          onOpenWindow={handleOpenWindow}
+          onOpenPersonalization={handleOpenPersonalization}
           drawerOpen={mobileOpen}
-          onOpenDrawer={() => setMobileOpen(true)}
+          onOpenDrawer={handleOpenDrawer}
         />
 
         <WindowManager
-          windows={floatingWindows}
-          openIds={openWindows}
-          minimizedIds={minimizedWindows}
-          activeId={activeWindow}
-          onFocus={(id) => setActiveWindow(id)}
-          onMinimize={handleMinimizeWindow}
-          onRestore={(id) => {
-            setMinimizedWindows((prev) => prev.filter((x) => x !== id));
-            setActiveWindow(id);
-          }}
+          windowEntry={activeWindowEntry}
+          originMap={windowOriginMap}
+          sidebarOffset={sidebarOffset}
           onClose={handleCloseWindow}
           lastTriggerMap={windowTriggerMap}
         />
 
-        <PersonalizationModal
-          open={personalizationOpen}
-          onClose={() => setPersonalizationOpen(false)}
-          triggerRef={wallTriggerRef}
-          state={wallpaperState}
-          adaptiveToneLabel={adaptiveTokens.toneLabel}
-          onSelectPreset={handleSelectPresetWallpaper}
-          onDimChange={handleDimChange}
-          onPickCustomPhoto={handlePickCustomPhoto}
-          onReset={handleResetWallpaper}
-        />
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <CommandPalette
+              isAdmin={isAdmin}
+              open={paletteOpen}
+              onClose={() => setPaletteOpen(false)}
+              onNavigate={handleNavigate}
+              onToggleTheme={handleToggleTheme}
+              onOpenPersonalization={() => handleOpenPersonalization()}
+              apps={apps}
+              nodes={nodes}
+            />
+          </Suspense>
+        )}
 
-        <CommandPalette
-          open={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          onNavigate={handleNavigate}
-          onToggleTheme={handleToggleTheme}
-          onOpenPersonalization={() => setPersonalizationOpen(true)}
-          apps={apps}
-          nodes={nodes}
-        />
-
-        <AppInspectModal
-          app={inspectState.app}
-          initialTab={inspectState.tab}
-          onClose={() => setInspectState({ app: null, tab: 'logs' })}
-          onSaved={refreshAppsState}
-          onRedeployJob={(jobId, appId) => trackAppJob(jobId, appId)}
-        />
+        {inspectState.app && (
+          <Suspense fallback={null}>
+            <AppInspectModal
+              app={inspectState.app}
+              initialTab={inspectState.tab}
+              onClose={handleCloseInspect}
+              onSaved={refreshAppsState}
+              onRedeployJob={trackAppJob}
+            />
+          </Suspense>
+        )}
 
         <ToastStack
           toasts={toasts}
-          onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+          onDismiss={handleDismissToast}
         />
       </div>
     </FileTransfers>

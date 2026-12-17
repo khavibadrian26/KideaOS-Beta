@@ -19,6 +19,10 @@ type Executor interface {
 	Reboot(ctx context.Context) (helperproto.PowerResult, error)
 	Shutdown(ctx context.Context) (helperproto.PowerResult, error)
 	RestartService(ctx context.Context, unit string) (helperproto.ServiceRestartResult, error)
+	SMBStatus(ctx context.Context) (helperproto.SMBStatusData, error)
+	SMBSync(ctx context.Context, params helperproto.SMBSyncParams) (helperproto.SMBSyncResult, error)
+	SMBSetUser(ctx context.Context, params helperproto.SMBUserSetParams) (helperproto.SMBUserResult, error)
+	SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error)
 }
 
 // ResolveSystemdUnit maps allowlisted short names to exact systemd unit names.
@@ -88,5 +92,46 @@ func (d *DryRunExecutor) RestartService(ctx context.Context, unit string) (helpe
 		Unit:      unit,
 		Restarted: false,
 		Scheduled: false,
+	}, nil
+}
+
+func (d *DryRunExecutor) SMBStatus(ctx context.Context) (helperproto.SMBStatusData, error) {
+	return helperproto.SMBStatusData{
+		Installed: false,
+		Running:   false,
+		Detail:    "Mode dry-run helper (Samba host tidak diubah)",
+	}, nil
+}
+
+func (d *DryRunExecutor) SMBSync(ctx context.Context, params helperproto.SMBSyncParams) (helperproto.SMBSyncResult, error) {
+	_, applied, err := RenderSMBConfig(DefaultNASRoot, params.Shares)
+	if err != nil {
+		return helperproto.SMBSyncResult{}, err
+	}
+	return helperproto.SMBSyncResult{
+		AppliedShares: applied,
+		Reloaded:      false,
+		Detail:        "dry-run: konfigurasi SMB tervalidasi tanpa menulis ke /etc/samba",
+	}, nil
+}
+
+func (d *DryRunExecutor) SMBSetUser(ctx context.Context, params helperproto.SMBUserSetParams) (helperproto.SMBUserResult, error) {
+	if err := helperproto.ValidateSMBUserSetParams(&params); err != nil {
+		return helperproto.SMBUserResult{}, err
+	}
+	return helperproto.SMBUserResult{
+		Username: params.Username,
+		Detail:   "dry-run: akun SMB tidak ditulis ke sistem host",
+	}, nil
+}
+
+func (d *DryRunExecutor) SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error) {
+	if err := helperproto.ValidateSMBUserRemoveParams(&params); err != nil {
+		return helperproto.SMBUserResult{}, err
+	}
+	return helperproto.SMBUserResult{
+		Username: params.Username,
+		Removed:  true,
+		Detail:   "dry-run: penghapusan akun SMB disimulasikan",
 	}, nil
 }

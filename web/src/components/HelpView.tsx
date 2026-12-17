@@ -7,12 +7,15 @@ import { OFFLINE_TROUBLESHOOTING_GUIDES } from '../utils/friendlyErrors';
 import { isPreviewRuntime } from '../utils/runtimeMode';
 import { LearnButton } from './ui/LearnButton';
 
+import { canVisit } from '../utils/horizonNavigation';
+
 interface HelpViewProps {
+  isAdmin: boolean;
   metrics: SystemMetrics;
   onNavigate: (page: NavPage) => void;
 }
 
-export const HelpView: React.FC<HelpViewProps> = ({ metrics, onNavigate }) => {
+export const HelpView: React.FC<HelpViewProps> = ({ metrics, onNavigate, isAdmin }) => {
   const isPreview = isPreviewRuntime(metrics);
 
   return (
@@ -28,14 +31,14 @@ export const HelpView: React.FC<HelpViewProps> = ({ metrics, onNavigate }) => {
           </p>
         </div>
 
-        <button
+        {isAdmin && <button
           type="button"
           onClick={() => onNavigate('setup')}
           className="kidea-btn-primary inline-flex items-center gap-1.5 px-3.5 min-h-[44px] md:min-h-0 md:h-8 text-xs"
         >
           <span>Buka Panduan Setup</span>
           <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
-        </button>
+        </button>}
       </div>
 
       {/* Offline problem -> concrete next steps */}
@@ -61,7 +64,7 @@ export const HelpView: React.FC<HelpViewProps> = ({ metrics, onNavigate }) => {
                   ))}
                 </ol>
               </div>
-              <div className="pt-2 border-t border-[var(--border-subtle)] flex justify-end">
+              {canVisit(g.targetPage, isAdmin) && <div className="pt-2 border-t border-[var(--border-subtle)] flex justify-end">
                 <button
                   type="button"
                   onClick={() => onNavigate(g.targetPage)}
@@ -70,7 +73,7 @@ export const HelpView: React.FC<HelpViewProps> = ({ metrics, onNavigate }) => {
                   <span>{g.actionLabel}</span>
                   <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
                 </button>
-              </div>
+              </div>}
             </article>
           ))}
         </div>

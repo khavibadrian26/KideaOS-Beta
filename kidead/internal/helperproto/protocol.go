@@ -12,7 +12,7 @@ import (
 
 const (
 	DefaultSocketPath = "/run/kidea/helper.sock"
-	MaxRequestBytes   = 4096
+	MaxRequestBytes   = 16384
 	MaxResponseBytes  = 65536
 
 	ActionHelperPing           = "helper.ping"
@@ -78,8 +78,11 @@ type ServiceRestartResult struct {
 
 // ValidatedRequest is the sanitized output of DecodeAndValidateRequest.
 type ValidatedRequest struct {
-	Action string
-	Unit   string
+	Action        string
+	Unit          string
+	SMBSync       *SMBSyncParams
+	SMBUserSet    *SMBUserSetParams
+	SMBUserRemove *SMBUserRemoveParams
 }
 
 // ValidateServiceUnit checks exact unit identity against the fixed allowlist.
@@ -124,7 +127,7 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 	}
 
 	switch req.Action {
-	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown:
+	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus:
 		p := bytes.TrimSpace(req.Params)
 		if len(p) > 0 && !bytes.Equal(p, []byte("null")) {
 			var empty EmptyParams
@@ -148,6 +151,48 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 		}
 		return ValidatedRequest{Action: req.Action, Unit: sp.Unit}, nil
 
+	case ActionSMBSync:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'shares' wajib diisi untuk smb.sync")
+		}
+		var sp SMBSyncParams
+		if err := decodeStrictJSON(p, &sp); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter smb.sync tidak valid: %w", err)
+		}
+		if err := ValidateSMBSyncParams(&sp); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, SMBSync: &sp}, nil
+
+	case ActionSMBUserSet:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'username' dan 'password' wajib diisi untuk smb.user.set")
+		}
+		var sp SMBUserSetParams
+		if err := decodeStrictJSON(p, &sp); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter smb.user.set tidak valid: %w", err)
+		}
+		if err := ValidateSMBUserSetParams(&sp); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, SMBUserSet: &sp}, nil
+
+	case ActionSMBUserRemove:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'username' wajib diisi untuk smb.user.remove")
+		}
+		var sp SMBUserRemoveParams
+		if err := decodeStrictJSON(p, &sp); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter smb.user.remove tidak valid: %w", err)
+		}
+		if err := ValidateSMBUserRemoveParams(&sp); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, SMBUserRemove: &sp}, nil
+
 	default:
 		return ValidatedRequest{}, fmt.Errorf("aksi tidak dikenal: %q", req.Action)
 	}
@@ -155,8 +200,23 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 
 // SummarizeParams returns a safe non-sensitive parameter summary for audit logging.
 func SummarizeParams(v ValidatedRequest) string {
-	if v.Action == ActionServiceRestart && v.Unit != "" {
-		return "unit=" + v.Unit
+	switch v.Action {
+	case ActionServiceRestart:
+		if v.Unit != "" {
+			return "unit=" + v.Unit
+		}
+	case ActionSMBSync:
+		if v.SMBSync != nil {
+			return fmt.Sprintf("shares=%d", len(v.SMBSync.Shares))
+		}
+	case ActionSMBUserSet:
+		if v.SMBUserSet != nil {
+			return "username=" + v.SMBUserSet.Username
+		}
+	case ActionSMBUserRemove:
+		if v.SMBUserRemove != nil {
+			return "username=" + v.SMBUserRemove.Username
+		}
 	}
 	return "-"
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Save, RefreshCw, Radio } from 'lucide-react';
 import { api, streamAppLogs } from '../../api';
 import type { AppItem } from '../../types';
@@ -29,18 +29,53 @@ export const AppInspectModal: React.FC<AppInspectModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setTab(initialTab);
     setLiveStream(false);
     setErrorMsg(null);
-    if (app) {
-      setYaml(app.composeYaml);
-      setLogs(app.recentLogs);
-      setSavedNotice(null);
-      fetchLogs(app.id);
-    }
+    if (!app) return;
+    setYaml(app.composeYaml);
+    setLogs(app.recentLogs);
+    setSavedNotice(null);
+    let cancelled = false;
+    setLoadingLogs(true);
+    api
+      .getAppLogs(app.id)
+      .then((res) => {
+        if (!cancelled) setLogs(res.logs);
+      })
+      .catch(() => {
+        // keep fallback logs
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLogs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [app?.id, initialTab]);
+
+  useEffect(() => {
+    if (!app) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [app, onClose]);
 
   useEffect(() => {
     if (!app || tab !== 'logs' || !liveStream) return;
@@ -81,7 +116,11 @@ export const AppInspectModal: React.FC<AppInspectModalProps> = ({
         onRedeployJob(res.jobId, app.id);
       }
       onSaved();
-      setTimeout(() => setSavedNotice(null), 3000);
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        setSavedNotice(null);
+      }, 3000);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi.');
     } finally {

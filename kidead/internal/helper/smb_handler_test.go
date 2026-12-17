@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package helper
+
+import (
+	"context"
+	"encoding/json"
+	"kidead/internal/helperproto"
+	"strings"
+	"testing"
+)
+
+func (f *fakeExecutor) SMBStatus(ctx context.Context) (helperproto.SMBStatusData, error) {
+	f.record(helperproto.ActionSMBStatus)
+	return helperproto.SMBStatusData{
+		Installed:    true,
+		Running:      true,
+		ShareCount:   1,
+		ActiveShares: []string{"Keluarga"},
+		SMBUsers:     []string{"admin"},
+	}, nil
+}
+
+func (f *fakeExecutor) SMBSync(ctx context.Context, params helperproto.SMBSyncParams) (helperproto.SMBSyncResult, error) {
+	f.record(helperproto.ActionSMBSync)
+	applied := make([]string, 0, len(params.Shares))
+	for _, s := range params.Shares {
+		if s.Enabled {
+			applied = append(applied, s.Name)
+		}
+	}
+	return helperproto.SMBSyncResult{
+		AppliedShares: applied,
+		Reloaded:      true,
+	}, nil
+}
+
+func (f *fakeExecutor) SMBSetUser(ctx context.Context, params helperproto.SMBUserSetParams) (helperproto.SMBUserResult, error) {
+	f.record(helperproto.ActionSMBUserSet)
+	return helperproto.SMBUserResult{Username: params.Username}, nil
+}
+
+func (f *fakeExecutor) SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error) {
+	f.record(helperproto.ActionSMBUserRemove)
+	return helperproto.SMBUserResult{Username: params.Username, Removed: true}, nil
+}
+
+func runHandlerRoundTrip(t *testing.T, exec Executor, dryRun bool, payload string) (helperproto.Response, []AuditEntry) {
+	t.Helper()
+	audit := &fakeAuditLogger{}
+	h := NewHandler(HandlerConfig{
+		AllowedUIDs: map[uint32]bool{1000: true},
+		CredGetter:  fakeCredGetter{cred: PeerCred{UID: 1000, PID: 4242}},
+		Executor:    exec,
+		Audit:       audit,
+		DryRun:      dryRun,
+	})
+	resp, ok := sendHalfCloseRequest(t, h, payload)
+	if !ok {
+		t.Fatalf("expected JSON response from handler for payload %s", payload)
+	}
+	return resp, audit.Snapshot()
+}
+
+func TestHandlerSMBActionsAndAuditRedaction(t *testing.T) {
+	exec := &fakeExecutor{}
+
+	resp, entries := runHandlerRoundTrip(t, exec, false, `{"action":"smb.status"}`)
+	if !resp.OK {
+		t.Fatalf("smb.status failed: %s", resp.Error)
+	}
+	var st helperproto.SMBStatusData
+	if err := json.Unmarshal(resp.Data, &st); err != nil || !st.Installed || !st.Running {
+		t.Fatalf("unexpected smb.status data: %s (%v)", string(resp.Data), err)
+	}
+
+	syncPayload := `{"action":"smb.sync","params":{"shares":[{"id":"s1","name":"Keluarga","path":"/Keluarga","access":"Read/Write","enabled":true,"allowedUsers":["admin"]}]}}`
+	resp, _ = runHandlerRoundTrip(t, exec, false, syncPayload)
+	if !resp.OK {
+		t.Fatalf("smb.sync failed: %s", resp.Error)
+	}
+
+	secret := "SuperSecretSamba!99"
+	setPayload := `{"action":"smb.user.set","params":{"username":"admin","password":"` + secret + `"}}`
+	resp, entries = runHandlerRoundTrip(t, exec, false, setPayload)
+	if !resp.OK {
+		t.Fatalf("smb.user.set failed: %s", resp.Error)
+	}
+	if len(entries) != 1 || entries[0].ParamSummary != "username=admin" || strings.Contains(entries[0].ParamSummary+entries[0].Error, secret) {
+		t.Fatalf("password leaked into audit log: %+v", entries)
+	}
+
+	resp, _ = runHandlerRoundTrip(t, exec, false, `{"action":"smb.user.remove","params":{"username":"admin"}}`)
+	if !resp.OK {
+		t.Fatalf("smb.user.remove failed: %s", resp.Error)
+	}
+
+	// DryRunExecutor validates RenderSMBConfig without touching /etc/samba.
+	dry := &DryRunExecutor{}
+	resp, _ = runHandlerRoundTrip(t, dry, true, syncPayload)
+	if !resp.OK {
+		t.Fatalf("dry-run smb.sync failed: %s", resp.Error)
+	}
+	if _, err := dry.SMBStatus(context.Background()); err != nil {
+		t.Fatalf("dry-run SMBStatus failed: %v", err)
+	}
+	if _, err := dry.SMBRemoveUser(context.Background(), helperproto.SMBUserRemoveParams{Username: "admin"}); err != nil {
+		t.Fatalf("dry-run SMBRemoveUser failed: %v", err)
+	}
+}

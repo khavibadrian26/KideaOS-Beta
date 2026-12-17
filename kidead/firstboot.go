@@ -41,11 +41,33 @@ func lanAddresses() []net.IP {
 }
 
 // Persist a single combined PEM atomically. Never ship a shared private key in an ISO.
+func certCoversLANIPs(leaf *x509.Certificate, ips []net.IP) bool {
+	if leaf == nil {
+		return false
+	}
+	for _, want := range ips {
+		if want == nil || want.IsLoopback() {
+			continue
+		}
+		covered := false
+		for _, have := range leaf.IPAddresses {
+			if have.Equal(want) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return false
+		}
+	}
+	return true
+}
+
 func serverCertificate(dir string, ips []net.IP) (tls.Certificate, error) {
 	path := filepath.Join(dir, "server.pem")
 	if pair, err := tls.LoadX509KeyPair(path, path); err == nil {
 		leaf, e := x509.ParseCertificate(pair.Certificate[0])
-		if e == nil && time.Until(leaf.NotAfter) > 24*time.Hour {
+		if e == nil && time.Until(leaf.NotAfter) > 24*time.Hour && certCoversLANIPs(leaf, ips) {
 			return pair, nil
 		}
 	} else if !os.IsNotExist(err) {
@@ -60,7 +82,10 @@ func serverCertificate(dir string, ips []net.IP) (tls.Certificate, error) {
 		return tls.Certificate{}, err
 	}
 	host, _ := os.Hostname()
-	tmpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "KIDEA OS"}, NotBefore: time.Now().Add(-24 * time.Hour), NotAfter: time.Now().AddDate(1, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, DNSNames: []string{"localhost", host + ".local"}, IPAddresses: append(ips, net.IPv4(127, 0, 0, 1))}
+	sanIPs := make([]net.IP, 0, len(ips)+1)
+	sanIPs = append(sanIPs, ips...)
+	sanIPs = append(sanIPs, net.IPv4(127, 0, 0, 1))
+	tmpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "KIDEA OS"}, NotBefore: time.Now().Add(-24 * time.Hour), NotAfter: time.Now().AddDate(1, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, DNSNames: []string{"localhost", host + ".local"}, IPAddresses: sanIPs}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		return tls.Certificate{}, err

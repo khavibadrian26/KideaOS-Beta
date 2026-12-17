@@ -14,16 +14,18 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../api';
-import type { NavPage, ShareConfig, SystemMetrics } from '../types';
+import type { NavPage, ShareConfig, SMBRuntimeStatus, StorageOverview, SystemMetrics, UserAccount } from '../types';
 import { isPreviewRuntime } from '../utils/runtimeMode';
 import {
-  getRemoteAccessStatus,
-  getSampleFileStatus,
+  type SetupProgress,
   type BeginnerSetupState,
 } from '../utils/setupStore';
 import { LearnButton } from './ui/LearnButton';
 
 interface SharingViewProps {
+  username?: string;
+  progress: SetupProgress;
+  onOverview: (value: StorageOverview) => void;
   metrics: SystemMetrics;
   setupState: BeginnerSetupState;
   onUpdateSetup: (next: BeginnerSetupState) => void;
@@ -33,13 +35,20 @@ interface SharingViewProps {
 
 export const SharingView: React.FC<SharingViewProps> = ({
   metrics,
-  setupState,
+  setupState, progress, onOverview, username,
   onUpdateSetup,
   onNavigate,
   onToast,
 }) => {
   const isPreview = isPreviewRuntime(metrics);
+  const [failed, setFailed] = useState(false);
   const [shares, setShares] = useState<ShareConfig[]>([]);
+  const [smbStatus, setSmbStatus] = useState<SMBRuntimeStatus | undefined>(undefined);
+  const [users, setUsers] = useState<UserAccount[]>([]);
+  const [smbDrafts, setSmbDrafts] = useState<Record<string, string>>({});
+  const [busyUser, setBusyUser] = useState<string | null>(null);
+  const [busySync, setBusySync] = useState(false);
+  const [savingShareUsersId, setSavingShareUsersId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -48,13 +57,26 @@ export const SharingView: React.FC<SharingViewProps> = ({
     (typeof window !== 'undefined' ? window.location.hostname : 'kidea.local') ||
     'kidea.local';
 
+  const smbLive = Boolean(
+    !isPreview && smbStatus?.helperAvailable && smbStatus?.installed && smbStatus?.running
+  );
+
   const loadShares = async () => {
     setLoading(true);
+    setFailed(false);
     try {
-      const ov = await api.getStorageOverview();
+      const [ov, uList] = await Promise.all([
+        api.getStorageOverview(),
+        api.listUsers().catch(() => [] as UserAccount[]),
+      ]);
       setShares(ov.shares);
+      onOverview(ov);
+      setSmbStatus(ov.smbStatus);
+      setUsers(uList);
     } catch {
+      setFailed(true);
       setShares([]);
+      setSmbStatus(undefined);
     } finally {
       setLoading(false);
     }
@@ -71,8 +93,7 @@ export const SharingView: React.FC<SharingViewProps> = ({
     window.setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const sampleStatus = getSampleFileStatus(setupState, isPreview);
-  const remoteStatus = getRemoteAccessStatus(setupState, isPreview);
+  const { sample: sampleStatus, remote: remoteStatus } = progress;
 
   return (
     <div className="max-w-[1160px] mx-auto px-3 sm:px-5 lg:px-6 pt-4 pb-12 space-y-4">
@@ -110,7 +131,7 @@ export const SharingView: React.FC<SharingViewProps> = ({
         </div>
       </div>
 
-      {/* Honest Preview Mode Notice: DO NOT show fake usable network addresses */}
+      {/* Honest Runtime SMB Status Notice: DO NOT show fake usable network addresses */}
       {isPreview ? (
         <div
           role="status"
@@ -122,12 +143,59 @@ export const SharingView: React.FC<SharingViewProps> = ({
           />
           <div className="space-y-1.5">
             <div className="text-sm font-medium text-[var(--text-primary)]">
-              Mode demo: berbagi ke perangkat lain belum aktif
+              Demo · Berbagi jaringan belum aktif
             </div>
             <p className="text-[var(--text-secondary)] leading-relaxed">
-              Anda sedang membuka KIDEA Control di Windows Preview. Layanan berbagi folder jaringan Linux belum berjalan di mesin ini, sehingga alamat berbagi tidak ditampilkan agar tidak menyesatkan Anda. Anda tetap dapat menyiapkan nama folder dan daftar pengguna; saat dipasang di VM/perangkat Linux KideaOS, alamat folder siap pakai dan tombol salin akan aktif otomatis.
+              Atur folder dan pengguna di sini. Alamat jaringan baru tersedia saat Samba aktif dan folder tersinkron di NAS.
             </p>
           </div>
+        </div>
+      ) : !smbLive && !loading ? (
+        <div
+          role="status"
+          className="kidea-panel border border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] p-4 flex flex-wrap items-start justify-between gap-3 text-xs"
+        >
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <AlertTriangle
+              className="w-5 h-5 text-[var(--status-warning)] shrink-0 mt-0.5"
+              strokeWidth={1.5}
+            />
+            <div className="space-y-1">
+              <div className="text-sm font-medium text-[var(--text-primary)]">
+                {!smbStatus?.helperAvailable
+                  ? 'Helper SMB tidak terhubung — berbagi jaringan belum aktif'
+                  : !smbStatus?.installed
+                  ? 'Paket Samba (smbd) belum terpasang'
+                  : 'Layanan Samba (smbd) sedang berhenti'}
+              </div>
+              <p className="text-[var(--text-secondary)] leading-relaxed">
+                {smbStatus?.detail ||
+                  'Konfigurasi folder tersimpan di KIDEA Control, tetapi Samba host belum melayani koneksi dari Windows Explorer atau Mac Finder.'}
+              </p>
+            </div>
+          </div>
+          {smbStatus?.helperAvailable && smbStatus?.installed && (
+            <button
+              type="button"
+              disabled={busySync}
+              onClick={async () => {
+                setBusySync(true);
+                try {
+                  const res = await api.syncSMBShares();
+                  setSmbStatus(res.smbStatus);
+                  onToast('success', 'Konfigurasi SMB disinkronkan ke Samba.');
+                  loadShares();
+                } catch (err) {
+                  onToast('error', err instanceof Error ? err.message : 'Gagal menyinkronkan Samba.');
+                } finally {
+                  setBusySync(false);
+                }
+              }}
+              className="kidea-btn-primary px-3 min-h-[38px] text-xs"
+            >
+              {busySync ? 'Menyinkronkan...' : 'Sinkronkan & Aktifkan SMB'}
+            </button>
+          )}
         </div>
       ) : null}
 
@@ -163,7 +231,7 @@ export const SharingView: React.FC<SharingViewProps> = ({
             </div>
             {setupState.remoteAccessConfirmedAt && !isPreview && (
               <div className="kidea-caption">
-                Dikonfirmasi pengguna pada {setupState.remoteAccessConfirmedAt}
+                {setupState.remoteAccessConfirmedAt}
               </div>
             )}
           </div>
@@ -175,9 +243,10 @@ export const SharingView: React.FC<SharingViewProps> = ({
                 onUpdateSetup({
                   ...setupState,
                   remoteAccessConfirmedByUser: true,
+                  remoteConfirmedBy: username,
                   remoteAccessConfirmedAt: new Date().toLocaleString('id-ID'),
                 });
-                onToast('success', 'Akses dari perangkat lain dicatat sebagai Dikonfirmasi pengguna.');
+                onToast('success', 'Konfirmasi akses dari perangkat lain dicatat.');
               }}
               className="kidea-btn-primary px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs shrink-0"
             >
@@ -213,7 +282,7 @@ export const SharingView: React.FC<SharingViewProps> = ({
               onClick={() => onNavigate('setup')}
               className="kidea-btn-primary px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs"
             >
-              {setupState.shareCreated ? 'Kelola via Panduan Setup' : 'Siapkan folder pertama'}
+              {progress.configured ? 'Lihat Panduan Setup' : progress.action}
             </button>
           </div>
         </div>
@@ -222,6 +291,8 @@ export const SharingView: React.FC<SharingViewProps> = ({
           <div className="py-8 text-center text-xs text-[var(--text-secondary)]">
             Memeriksa konfigurasi folder berbagi...
           </div>
+        ) : failed ? (
+          <div role="alert">Data berbagi gagal dimuat. <button type="button" className="kidea-btn-secondary" onClick={loadShares}>Coba lagi</button></div>
         ) : shares.length === 0 ? (
           <div className="py-8 text-center space-y-3 text-xs">
             <div className="text-sm font-medium text-[var(--text-primary)]">
@@ -244,7 +315,28 @@ export const SharingView: React.FC<SharingViewProps> = ({
               const folderLabel = s.name;
               const winAddr = `\\\\${primaryIp}\\${folderLabel}`;
               const macAddr = `smb://${primaryIp}/${folderLabel}`;
-              const trulyActive = !isPreview && s.enabled;
+              const allowed = s.allowedUsers ?? [];
+              const rights = /^read\/write$/i.test(s.access) ? 'Baca dan edit'
+                : /^read[ -]?only$/i.test(s.access) ? 'Hanya baca' : (s.access || 'Belum diketahui');
+              const inSamba = (smbStatus?.activeShares ?? []).some(
+                (activeName) => activeName.toLowerCase() === s.name.toLowerCase()
+              );
+              const isPublished = Boolean(smbLive && s.enabled && allowed.length > 0 && inSamba);
+              const statusLabel = isPublished
+                ? 'Aktif di jaringan lokal (SMB)'
+                : isPreview
+                ? 'Mode demo (Belum aktif di jaringan)'
+                : !smbStatus?.helperAvailable
+                ? 'Tersimpan lokal (Helper tidak aktif)'
+                : !smbStatus?.installed
+                ? 'Samba belum terpasang'
+                : !smbStatus?.running
+                ? 'Layanan SMB berhenti'
+                : !s.enabled
+                ? 'Nonaktif'
+                : allowed.length === 0
+                ? 'Pilih minimal 1 pengguna'
+                : 'Belum tersinkronkan ke Samba';
 
               return (
                 <div
@@ -259,38 +351,77 @@ export const SharingView: React.FC<SharingViewProps> = ({
                         </span>
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
-                            trulyActive
+                            isPublished
                               ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
                               : 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
                           }`}
                         >
-                          {trulyActive ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3" strokeWidth={1.5} />
-                              <span>Aktif di jaringan lokal</span>
-                            </>
-                          ) : isPreview ? (
-                            <span>Mode demo (Belum aktif di jaringan)</span>
-                          ) : (
-                            <span>Nonaktif</span>
+                          {isPublished && (
+                            <CheckCircle2 className="w-3 h-3" strokeWidth={1.5} />
                           )}
+                          <span>{statusLabel}</span>
                         </span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 text-[var(--text-secondary)]">
                         <span className="inline-flex items-center gap-1">
                           <Users className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
-                          <span>Boleh membuka: {s.access}</span>
+                          <span>
+                            Pengguna diizinkan:{' '}
+                            {allowed.length > 0 ? allowed.join(', ') : 'Belum dipilih'}
+                          </span>
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Lock className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
-                          <span>Guest nonaktif · Jaringan lokal saja</span>
+                          <span>Hak akses · {rights}</span>
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  {trulyActive ? (
+                  {users.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-[var(--text-muted)] mr-1">Izin pengguna:</span>
+                      {users.map((u) => {
+                        const checked = allowed.includes(u.username);
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            disabled={savingShareUsersId === s.id}
+                            onClick={async () => {
+                              const next = checked
+                                ? allowed.filter((name) => name !== u.username)
+                                : [...allowed, u.username];
+                              setSavingShareUsersId(s.id);
+                              try {
+                                const res = await api.updateShareUsers(s.id, next);
+                                if (res.smbError && smbStatus?.helperAvailable) {
+                                  onToast('info', res.smbError);
+                                } else {
+                                  onToast('success', `Izin pengguna untuk ${s.name} diperbarui.`);
+                                }
+                                await loadShares();
+                              } catch (err) {
+                                onToast('error', err instanceof Error ? err.message : 'Gagal memperbarui izin.');
+                              } finally {
+                                setSavingShareUsersId(null);
+                              }
+                            }}
+                            className={`px-2 py-1 rounded-lg border text-[11px] transition-colors ${
+                              checked
+                                ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--text-primary)] font-medium'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {checked ? '✓ ' : '+ '}@{u.username}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {isPublished ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[var(--border-subtle)]">
                       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
@@ -352,9 +483,120 @@ export const SharingView: React.FC<SharingViewProps> = ({
                     <div className="pt-2 border-t border-[var(--border-subtle)] text-[var(--text-secondary)]">
                       {isPreview
                         ? 'Alamat jaringan dan tombol Salin alamat folder tidak aktif pada Mode demo Windows Preview karena layanan berbagi file lintas perangkat belum berjalan.'
-                        : 'Berbagi untuk folder ini sedang dinonaktifkan.'}
+                        : !s.enabled
+                        ? 'Berbagi untuk folder ini sedang dinonaktifkan.'
+                        : allowed.length === 0
+                        ? 'Pilih minimal satu pengguna di atas agar folder ini dibagikan lewat SMB dengan aman.'
+                        : 'Alamat berbagi SMB disembunyikan hingga layanan Samba dan sinkronisasi folder aktif.'}
                     </div>
                   )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* SMB Password Management for Safe Local Network Sign-In */}
+      <div className="kidea-panel p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="kidea-widget-title text-[var(--text-primary)]">
+              Kata Sandi Akses Folder (SMB)
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Atur kata sandi khusus berbagi folder (min. 8 karakter) agar pengguna dapat masuk dari Windows Explorer atau Finder Mac memakai username KIDEA-nya.
+            </p>
+          </div>
+        </div>
+
+        {!smbStatus?.helperAvailable || !smbStatus?.installed ? (
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] px-3.5 py-3 text-xs text-[var(--text-secondary)]">
+            {smbStatus?.detail ||
+              'Pengaturan kata sandi SMB membutuhkan kidea-helper dan paket Samba (smbd) aktif pada KIDEA OS.'}
+          </div>
+        ) : users.length === 0 ? (
+          <div className="text-xs text-[var(--text-secondary)]">Belum ada akun pengguna KIDEA.</div>
+        ) : (
+          <div className="space-y-2.5">
+            {users.map((u) => {
+              const hasSmb = (smbStatus.smbUsers ?? []).includes(u.username);
+              const draft = smbDrafts[u.username] ?? '';
+              return (
+                <div
+                  key={u.id}
+                  className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-[180px]">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {u.displayName} (@{u.username})
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                          hasSmb
+                            ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                            : 'bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {hasSmb ? 'Sandi SMB aktif' : 'Belum diatur'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="password"
+                      value={draft}
+                      onChange={(e) =>
+                        setSmbDrafts((prev) => ({ ...prev, [u.username]: e.target.value }))
+                      }
+                      placeholder="Kata sandi SMB baru (min. 8 karakter)"
+                      aria-label={`Kata sandi SMB untuk ${u.username}`}
+                      className="kidea-input px-2.5 py-1.5 text-xs min-w-[210px]"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyUser === u.username || draft.length < 8}
+                      onClick={async () => {
+                        setBusyUser(u.username);
+                        try {
+                          const res = await api.setSMBUser(u.username, draft);
+                          setSmbStatus(res.smbStatus);
+                          setSmbDrafts((prev) => ({ ...prev, [u.username]: '' }));
+                          onToast('success', `Kata sandi SMB untuk @${u.username} berhasil disimpan.`);
+                        } catch (err) {
+                          onToast('error', err instanceof Error ? err.message : 'Gagal menyimpan sandi SMB.');
+                        } finally {
+                          setBusyUser(null);
+                        }
+                      }}
+                      className="kidea-btn-primary px-3 min-h-[36px] text-xs disabled:opacity-45"
+                    >
+                      {hasSmb ? 'Ubah Sandi' : 'Aktifkan SMB'}
+                    </button>
+                    {hasSmb && (
+                      <button
+                        type="button"
+                        disabled={busyUser === u.username}
+                        onClick={async () => {
+                          setBusyUser(u.username);
+                          try {
+                            const res = await api.removeSMBUser(u.username);
+                            setSmbStatus(res.smbStatus);
+                            onToast('info', `Akses SMB untuk @${u.username} dicabut.`);
+                          } catch (err) {
+                            onToast('error', err instanceof Error ? err.message : 'Gagal mencabut akses SMB.');
+                          } finally {
+                            setBusyUser(null);
+                          }
+                        }}
+                        className="kidea-btn-secondary px-2.5 min-h-[36px] text-xs"
+                      >
+                        Cabut
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}

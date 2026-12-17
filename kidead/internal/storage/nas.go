@@ -31,16 +31,17 @@ type FileItem struct {
 }
 
 type ShareConfig struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Path        string `json:"path"`
-	Protocol    string `json:"protocol"` // SMB, NFS, SMB + NFS
-	Access      string `json:"access"`   // Read/Write, Read-Only
-	Enabled     bool   `json:"enabled"`
-	MountWin    string `json:"mountWin"`
-	MountMac    string `json:"mountMac"`
-	MountLinux  string `json:"mountLinux"`
-	Description string `json:"description"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Path         string   `json:"path"`
+	Protocol     string   `json:"protocol"` // SMB, NFS, SMB + NFS
+	Access       string   `json:"access"`   // Read/Write, Read-Only
+	Enabled      bool     `json:"enabled"`
+	AllowedUsers []string `json:"allowedUsers,omitempty"`
+	MountWin     string   `json:"mountWin"`
+	MountMac     string   `json:"mountMac"`
+	MountLinux   string   `json:"mountLinux"`
+	Description  string   `json:"description"`
 }
 
 type StoragePool struct {
@@ -326,7 +327,34 @@ func (m *Manager) ToggleShare(id string) (*ShareConfig, error) {
 	return nil, fmt.Errorf("share not found")
 }
 
+func normalizeShareUsers(users []string) []string {
+	if len(users) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(users))
+	out := make([]string, 0, len(users))
+	for _, u := range users {
+		trimmed := strings.TrimSpace(u)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (m *Manager) AddShare(name, path, protocol, access, desc string) ShareConfig {
+	return m.AddShareWithUsers(name, path, protocol, access, desc, nil)
+}
+
+func (m *Manager) AddShareWithUsers(name, path, protocol, access, desc string, allowedUsers []string) ShareConfig {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cleanName := strings.TrimSpace(name)
@@ -344,20 +372,35 @@ func (m *Manager) AddShare(name, path, protocol, access, desc string) ShareConfi
 		access = "Read/Write"
 	}
 	s := ShareConfig{
-		ID:          fmt.Sprintf("share-%d", time.Now().UnixNano()),
-		Name:        cleanName,
-		Path:        path,
-		Protocol:    protocol,
-		Access:      access,
-		Enabled:     true,
-		MountWin:    fmt.Sprintf(`\\kidea.local\%s`, cleanName),
-		MountMac:    fmt.Sprintf("smb://kidea.local/%s", cleanName),
-		MountLinux:  fmt.Sprintf("sudo mount -t nfs kidea.local:/nas%s /mnt/%s", path, strings.ToLower(cleanName)),
-		Description: desc,
+		ID:           fmt.Sprintf("share-%d", time.Now().UnixNano()),
+		Name:         cleanName,
+		Path:         path,
+		Protocol:     protocol,
+		Access:       access,
+		Enabled:      true,
+		AllowedUsers: normalizeShareUsers(allowedUsers),
+		MountWin:     fmt.Sprintf(`\\kidea.local\%s`, cleanName),
+		MountMac:     fmt.Sprintf("smb://kidea.local/%s", cleanName),
+		MountLinux:   fmt.Sprintf("sudo mount -t nfs kidea.local:/nas%s /mnt/%s", path, strings.ToLower(cleanName)),
+		Description:  desc,
 	}
 	m.shares = append(m.shares, s)
 	m.saveSharesLocked()
 	return s
+}
+
+func (m *Manager) UpdateShareUsers(id string, allowedUsers []string) (*ShareConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.shares {
+		if m.shares[i].ID == id {
+			m.shares[i].AllowedUsers = normalizeShareUsers(allowedUsers)
+			cp := m.shares[i]
+			m.saveSharesLocked()
+			return &cp, nil
+		}
+	}
+	return nil, fmt.Errorf("share not found")
 }
 
 func (m *Manager) DeleteShare(id string) error {

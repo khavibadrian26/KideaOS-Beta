@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useEffect, useRef } from 'react';
+import React, { memo } from 'react';
+import { useModalDialog } from './ui/useModalDialog';
 import {
   Home,
+  Palette,
+  Search,
   LayoutDashboard,
   ArrowLeft,
   LayoutGrid,
@@ -30,8 +33,11 @@ import { getRuntimeLabel, getRuntimeMode } from '../utils/runtimeMode';
 import type { UiMode } from '../utils/setupStore';
 import { KideaLogo } from './ui/KideaLogo';
 
+import type { WindowId } from './ui/WindowManager';
+
 interface SidebarProps {
   activePage: NavPage;
+  activeWindow: WindowId | null;
   onNavigate: (page: NavPage) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -43,6 +49,8 @@ interface SidebarProps {
   onChangeUiMode: (mode: UiMode) => void;
   canUseAdvanced: boolean;
   setupProgressText: string;
+  onOpenSearch: () => void;
+  onOpenPersonalization: () => void;
 }
 
 interface NavGroup {
@@ -62,7 +70,8 @@ export const SIMPLE_NAV_GROUPS: NavGroup[] = [
       { id: 'setup', label: 'Panduan Setup', icon: Compass },
       { id: 'my-files', label: 'File Saya', icon: FolderOpen },
       { id: 'sharing', label: 'Berbagi', icon: Share2 },
-      { id: 'backups', label: 'Backup', icon: Archive },
+      { id: 'backups', label: 'Cadangan', icon: Archive },
+      { id: 'applications', label: 'App Store', icon: LayoutGrid },
       { id: 'help', label: 'Bantuan', icon: HelpCircle },
     ],
   },
@@ -70,37 +79,39 @@ export const SIMPLE_NAV_GROUPS: NavGroup[] = [
     title: 'Akses & Tampilan',
     items: [
       { id: 'users', label: 'Pemilik & Pengguna', icon: Users },
-      { id: 'settings', label: 'Tampilan', icon: Settings },
+      { id: 'settings', label: 'Pengaturan', icon: Settings },
     ],
   },
 ];
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    title: 'Area Lanjutan',
+    title: 'Ruang kerja',
     items: [
       { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
-      { id: 'monitoring', label: 'Monitoring', icon: LineChart },
-      { id: 'activity', label: 'Aktivitas', icon: Activity },
-      { id: 'diagnostics', label: 'Diagnostik', icon: Stethoscope },
-    ],
-  },
-  {
-    title: 'Infrastruktur',
-    items: [
-      { id: 'servers', label: 'Server', icon: Server },
-      { id: 'storage', label: 'Penyimpanan', icon: HardDrive },
-      { id: 'network', label: 'Jaringan', icon: Network },
-      { id: 'containers', label: 'Kontainer', icon: Box },
       { id: 'applications', label: 'App Store', icon: LayoutGrid },
-      { id: 'backups', label: 'Backup', icon: Archive },
+      { id: 'my-files', label: 'File Saya', icon: FolderOpen },
+      { id: 'sharing', label: 'Berbagi', icon: Share2 },
     ],
   },
   {
     title: 'Sistem',
     items: [
+      { id: 'storage', label: 'Storage', icon: HardDrive },
+      { id: 'monitoring', label: 'Monitoring', icon: LineChart },
+      { id: 'backups', label: 'Cadangan', icon: Archive },
+      { id: 'activity', label: 'Aktivitas', icon: Activity },
+      { id: 'servers', label: 'Server', icon: Server },
+      { id: 'network', label: 'Jaringan', icon: Network },
+      { id: 'containers', label: 'Kontainer', icon: Box },
+      { id: 'diagnostics', label: 'Diagnostik', icon: Stethoscope },
       { id: 'logs', label: 'Log sistem', icon: ScrollText },
       { id: 'terminal', label: 'Terminal', icon: Terminal },
+    ],
+  },
+  {
+    title: 'Preferensi',
+    items: [
       { id: 'users', label: 'Pengguna & izin', icon: Users },
       { id: 'settings', label: 'Pengaturan', icon: Settings },
       { id: 'setup', label: 'Panduan setup', icon: Compass },
@@ -109,8 +120,9 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-export const Sidebar: React.FC<SidebarProps> = ({
+const SidebarImpl: React.FC<SidebarProps> = ({
   activePage,
+  activeWindow,
   onNavigate,
   mobileOpen,
   onCloseMobile,
@@ -122,16 +134,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onChangeUiMode,
   canUseAdvanced,
   setupProgressText,
+  onOpenSearch,
+  onOpenPersonalization,
 }) => {
   const advanced = uiMode === 'advanced';
-  const drawer = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = drawer.current;
-    if (!dialog || !mobileOpen) return;
-    dialog.showModal();
-    return () => dialog.close();
-  }, [mobileOpen]);
+  const drawer = useModalDialog(mobileOpen, '[aria-label="Tutup navigasi"]');
 
   const runtimeMode = getRuntimeMode(metrics, online);
   const runtimeLabel = getRuntimeLabel(runtimeMode);
@@ -152,7 +159,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onCloseMobile();
   };
 
-  const groupsToRender = uiMode === 'simple' ? SIMPLE_NAV_GROUPS : NAV_GROUPS;
+  const groupsToRender: NavGroup[] = !canUseAdvanced ? [{
+    title: 'Hanya baca',
+    items: [
+      {id: 'dashboard', label: 'Beranda', icon: Home},
+      {id: 'monitoring', label: 'Monitoring', icon: LineChart},
+      {id: 'network', label: 'Jaringan', icon: Network},
+      {id: 'help', label: 'Bantuan', icon: HelpCircle},
+    ],
+  }] : advanced ? NAV_GROUPS : [...SIMPLE_NAV_GROUPS];
+  if (canUseAdvanced && !advanced) {
+    const included = new Set(groupsToRender.flatMap(g => g.items.map(item => item.id)));
+    const extras = NAV_GROUPS.flatMap(g => g.items).filter(item => !included.has(item.id));
+    if (extras.length) groupsToRender.push({ title: 'Lanjutan', items: extras });
+  }
 
   if (!advanced && !mobileOpen) return null;
 
@@ -182,7 +202,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           {mobileOpen && <button
-            autoFocus
             type="button"
             onClick={onCloseMobile}
             className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:w-8 md:h-8 grid place-items-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
@@ -194,6 +213,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Grouped Navigation */}
         <nav className="flex-1 overflow-y-auto pr-0.5" aria-label="Navigasi utama">
+          {mobileOpen && (
+            <div className="horizon-drawer-actions">
+              <button type="button" onClick={() => { onCloseMobile(); onOpenSearch(); }}>
+                <Search size={17} /> Cari menu
+              </button>
+              <button type="button" onClick={() => { onCloseMobile(); onOpenPersonalization(); }}>
+                <Palette size={17} /> Tampilan
+              </button>
+            </div>
+          )}
           {groupsToRender.map((group, groupIdx) => (
             <div key={group.title} className={advanced ? 'advanced-group' : groupIdx === 0 ? 'mt-0' : 'mt-4'}>
               <div className="px-2 mb-2 text-xs font-medium text-[var(--text-muted)]">
@@ -224,7 +253,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         strokeWidth={1.5}
                       />
                       <span className="truncate flex-1">{item.label}</span>
-                      {item.id === 'setup' && !advanced && (
+                      {item.id === 'setup' && (
                         <span className="text-xs kidea-metric-mono text-[var(--accent)]">
                           {setupProgressText}
                         </span>
@@ -237,6 +266,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </button>
                   );
                 })}
+                {group.title === 'Preferensi' && canUseAdvanced && (
+                  <button
+                    type="button"
+                    title="Tampilan"
+                    aria-label={advanced ? 'Tampilan' : undefined}
+                    onClick={() => {
+                      onCloseMobile();
+                      onOpenPersonalization();
+                    }}
+                    aria-current={activeWindow === 'appearance' ? 'page' : undefined}
+                    className={`w-full min-h-[44px] md:min-h-0 md:h-9 flex items-center gap-2 rounded-lg border transition-[background-color,border-color,color] duration-150 text-sm px-2 text-left ${
+                      activeWindow === 'appearance'
+                        ? 'bg-[var(--nav-active-bg)] border-[var(--nav-active-border)] text-[var(--text-primary)] font-medium'
+                        : 'border-transparent text-[var(--text-secondary)] font-normal hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <Palette
+                      className={`w-4 h-4 shrink-0 ${
+                        activeWindow === 'appearance' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                      }`}
+                      strokeWidth={1.5}
+                    />
+                    <span className="truncate flex-1">Tampilan</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -308,3 +362,5 @@ export const Sidebar: React.FC<SidebarProps> = ({
     </dialog>
   );
 };
+
+export const Sidebar = memo(SidebarImpl);

@@ -1,37 +1,55 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, memo, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Compass,
-  Download,
+  ArrowLeft,
+  Cctv,
+  CheckCircle2,
+  Code2,
   ExternalLink,
-  Info,
-  LayoutGrid,
-  List,
+  FolderOpen,
+  Layers,
+  Play,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Square,
+  TerminalSquare,
   Trash2,
+  X,
 } from 'lucide-react';
-import { buildAppLaunchUrl } from '../api';
+import { api, buildAppLaunchUrl } from '../api';
 import type {
   AppItem,
   AppJobEvent,
   InstallRequest,
   NavPage,
+  PortOverride,
+  PreflightResult,
   StoreStatus,
   SystemMetrics,
+  VolumeOverride,
 } from '../types';
+import { getRuntimeLabel, getRuntimeMode, isPreviewRuntime } from '../utils/runtimeMode';
 import { AppBrandIcon } from './ui/AppBrandIcon';
-import { AppDetailDrawer } from './ui/AppDetailDrawer';
 import { AppInstallProgress } from './ui/AppInstallProgress';
-import { AppUninstallDialog } from './ui/AppUninstallDialog';
-import { CustomAppModal } from './ui/CustomAppModal';
-import { DataTable, type ColumnDef } from './ui/DataTable';
-import { EmptyState } from './ui/StateViews';
+import './ApplicationsView.css';
+
+const AppUninstallDialog = lazy(() =>
+  import('./ui/AppUninstallDialog').then((m) => ({ default: m.AppUninstallDialog }))
+);
+const CustomAppModal = lazy(() =>
+  import('./ui/CustomAppModal').then((m) => ({ default: m.CustomAppModal }))
+);
 
 interface ApplicationsViewProps {
+  online: boolean;
+  catalogError: boolean;
   apps: AppItem[];
   metrics: SystemMetrics;
   storeStatus: StoreStatus | null;
@@ -53,7 +71,27 @@ interface ApplicationsViewProps {
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
 
-export const ApplicationsView: React.FC<ApplicationsViewProps> = ({
+type CategoryFilter = '__discover__' | '__installed__' | string;
+type DetailTab = 'overview' | 'info' | 'customize';
+
+function pickFeaturedApp(apps: AppItem[]): AppItem | null {
+  if (apps.length === 0) return null;
+  return (
+    apps.find((a) => a.featured) ||
+    apps.find((a) => a.id === 'immich') ||
+    apps.find((a) => a.id === 'jellyfin') ||
+    apps[0]
+  );
+}
+
+function normalizeArchLabel(archs?: string[]): string {
+  if (!archs || archs.length === 0) return 'amd64 / arm64';
+  return archs.join(', ');
+}
+
+const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
+  online,
+  catalogError,
   apps,
   metrics,
   storeStatus,
@@ -74,647 +112,1356 @@ export const ApplicationsView: React.FC<ApplicationsViewProps> = ({
   onNavigate,
   onToast,
 }) => {
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('Semua');
+  const [activeCategory, setActiveCategory] = useState<CategoryFilter>('__discover__');
+  const [search, setSearch] = useState('');
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
-  const [uninstallTarget, setUninstallTarget] = useState<AppItem | null>(null);
-  const [customModalOpen, setCustomModalOpen] = useState(false);
-  const [customJobAppId, setCustomJobAppId] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<DetailTab>('overview');
+  const [activeShotIdx, setActiveShotIdx] = useState(0);
   const [syncing, setSyncing] = useState(false);
-  const [featuredIdx, setFeaturedIdx] = useState(0);
+
+  const [customOpen, setCustomOpen] = useState(false);
+  const [lastCustomAppId, setLastCustomAppId] = useState<string | null>(null);
+  const [uninstallTarget, setUninstallTarget] = useState<AppItem | null>(null);
+
+  // Detail preflight & customization state
+  const [preflight, setPreflight] = useState<PreflightResult | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(false);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
+  const [autoResolvePorts, setAutoResolvePorts] = useState(true);
+  const [portDrafts, setPortDrafts] = useState<PortOverride[]>([]);
+  const [volDrafts, setVolDrafts] = useState<VolumeOverride[]>([]);
+  const [envDrafts, setEnvDrafts] = useState<Record<string, string>>({});
+  const [ackSecurityWarning, setAckSecurityWarning] = useState(false);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+
+  const runtimeMode = getRuntimeMode(metrics, online);
+  const runtimeLabel = getRuntimeLabel(runtimeMode);
+  const preview = isPreviewRuntime(metrics);
+  const resolvedHostArch = hostArch || metrics.arch || storeStatus?.hostArch || 'amd64';
+  const resolvedAppDataDir = appDataDir || storeStatus?.appDataDir || '/DATA/AppData';
+  const canMutateDocker = online && dockerAvailable && !preview;
 
   const selectedApp = useMemo(
-    () => apps.find((a) => a.id === selectedAppId) ?? null,
+    () => (selectedAppId ? apps.find((a) => a.id === selectedAppId) ?? null : null),
     [apps, selectedAppId]
   );
 
-  const featuredApps = useMemo(() => apps.filter((a) => a.featured), [apps]);
-  const activeFeatured = featuredApps[featuredIdx % Math.max(1, featuredApps.length)] ?? null;
-
+  // Build ordered category list
   const categories = useMemo(() => {
-    const base = storeStatus?.categories?.length
-      ? storeStatus.categories
-      : Array.from(new Set(apps.map((a) => a.category).filter(Boolean)));
-    const allCats = Array.from(new Set([...base, ...apps.map((a) => a.category).filter(Boolean)]));
-    return ['Semua', 'Terpasang', ...allCats];
+    const map = new Map<string, number>();
+    for (const cat of storeStatus?.categories ?? []) {
+      if (cat && !map.has(cat)) map.set(cat, 0);
+    }
+    for (const app of apps) {
+      if (app.category) {
+        map.set(app.category, (map.get(app.category) ?? 0) + 1);
+      }
+    }
+    return Array.from(map.entries())
+      .filter(([, count]) => count > 0)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'));
   }, [apps, storeStatus?.categories]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+  const installedCount = useMemo(() => apps.filter((a) => a.installed).length, [apps]);
+
+  const featuredApp = useMemo(() => pickFeaturedApp(apps), [apps]);
+
+  const filteredApps = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return apps.filter((app) => {
-      const matchQ =
-        !q ||
+      if (activeCategory === '__installed__' && !app.installed) return false;
+      if (
+        activeCategory !== '__discover__' &&
+        activeCategory !== '__installed__' &&
+        app.category !== activeCategory
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         app.name.toLowerCase().includes(q) ||
         app.tagline.toLowerCase().includes(q) ||
-        app.description.toLowerCase().includes(q) ||
-        app.image.toLowerCase().includes(q);
-      if (!matchQ) return false;
-      if (category === 'Semua') return true;
-      if (category === 'Terpasang') return app.installed;
-      return app.category === category;
+        app.category.toLowerCase().includes(q) ||
+        app.id.toLowerCase().includes(q)
+      );
     });
-  }, [apps, query, category]);
+  }, [apps, activeCategory, search]);
 
-  const runningJobs = useMemo(
-    () =>
-      Object.entries(activeJobs).filter(
-        ([, st]) => st.event && st.event.status === 'running'
-      ),
-    [activeJobs]
-  );
+  // Reset detail sub-state when switching apps & load preflight
+  useEffect(() => {
+    if (!selectedApp) {
+      setPreflight(null);
+      setPreflightError(null);
+      setPreflightLoading(false);
+      return;
+    }
 
-  const effectiveArch = hostArch || storeStatus?.hostArch || metrics.arch;
+    let cancelled = false;
+    setDetailTab('overview');
+    setActiveShotIdx(0);
+    setAutoResolvePorts(true);
+    setAckSecurityWarning(false);
+    setPreflightLoading(true);
+    setPreflightError(null);
 
-  const handleSync = async () => {
+    api
+      .preflightApp(selectedApp.id)
+      .then((pf) => {
+        if (cancelled) return;
+        setPreflight(pf);
+        setPortDrafts(
+          (pf.ports ?? []).map((p) => {
+            const conflict = (pf.conflicts ?? []).find(
+              (c) =>
+                c.port === p.hostPort &&
+                c.protocol.toLowerCase() === (p.protocol || 'tcp').toLowerCase()
+            );
+            return {
+              containerPort: p.containerPort,
+              hostPort: conflict?.suggestedPort || p.hostPort,
+              protocol: p.protocol || 'tcp',
+            };
+          })
+        );
+        setVolDrafts(
+          (pf.volumes ?? []).map((v) => ({
+            containerPath: v.containerPath,
+            hostPath: v.hostPath,
+            mode: v.mode,
+          }))
+        );
+        const initialEnv: Record<string, string> = {};
+        for (const ev of pf.envVars ?? selectedApp.envVars ?? []) {
+          initialEnv[ev.key] = ev.defaultValue ?? '';
+        }
+        setEnvDrafts(initialEnv);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setPreflight(null);
+        setPreflightError(
+          err instanceof Error ? err.message : 'Pratinjau konfigurasi belum tersedia.'
+        );
+        setPortDrafts(
+          (selectedApp.portMappings ?? []).map((p) => ({
+            containerPort: p.containerPort,
+            hostPort: p.hostPort,
+            protocol: p.protocol || 'tcp',
+          }))
+        );
+        setVolDrafts(
+          (selectedApp.volumeMappings ?? []).map((v) => ({
+            containerPath: v.containerPath,
+            hostPath: v.hostPath,
+            mode: v.mode,
+          }))
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setPreflightLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedApp?.id]);
+
+  // Escape navigates back from Product Detail Page to Storefront before WindowManager closes window
+  useEffect(() => {
+    if (!selectedApp || customOpen || uninstallTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]:not(.kidea-window)')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSelectedAppId(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [selectedApp, customOpen, uninstallTarget]);
+
+  const handleSyncClick = async () => {
+    if (!online || syncing) return;
     setSyncing(true);
     try {
       await onSyncStore();
-    } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Gagal menyinkronkan Kidea App Store.');
     } finally {
       setSyncing(false);
     }
   };
 
-  const quickInstall = async (app: AppItem) => {
-    if (app.archCompatible === false || app.review?.critical || app.review?.high || app.review?.targets === 0) {
-      setSelectedAppId(app.id);
+  const handleOpenApp = (app: AppItem) => {
+    const url = buildAppLaunchUrl(app);
+    if (app.scheme === 'tcp') {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(url).catch(() => {});
+      }
+      onToast('info', `Alamat TCP ${app.name}: ${url}`);
       return;
     }
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleToggleRunning = async (app: AppItem) => {
+    if (!canMutateDocker) {
+      onToast(
+        'info',
+        preview
+          ? `${app.name} berjalan dalam mode Simulasi.`
+          : 'Docker belum aktif di server untuk menjalankan kontainer.'
+      );
+      return;
+    }
+    const action = app.status === 'running' ? 'stop' : 'start';
+    setActionBusyId(app.id);
     try {
-      await onStartInstallJob({ id: app.id, autoResolvePorts: true });
+      await api.appAction(app.id, action);
+      await onRefreshApps();
+      onToast(
+        'success',
+        action === 'start' ? `${app.name} berhasil dinyalakan.` : `${app.name} dihentikan.`
+      );
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Gagal memulai instalasi.');
+      onToast('error', err instanceof Error ? err.message : `Gagal mengubah status ${app.name}.`);
+    } finally {
+      setActionBusyId(null);
     }
   };
 
-  const columns = useMemo<ColumnDef<AppItem>[]>(
-    () => [
-      {
-        id: 'name',
-        header: 'Aplikasi',
-        accessor: (a) => a.name,
-        render: (a) => (
+  const handleInstall = async (app: AppItem, customized: boolean) => {
+    if (!canMutateDocker) {
+      onToast(
+        'info',
+        preview
+          ? `Mode Simulasi aktif — pasang ${app.name} hanya tersedia di server Linux dengan Docker.`
+          : 'Docker Engine belum tersedia di server.'
+      );
+      return;
+    }
+    if (app.archCompatible === false) {
+      onToast('error', `${app.name} belum mendukung arsitektur CPU ${resolvedHostArch}.`);
+      return;
+    }
+    const req: InstallRequest = {
+      id: app.id,
+      autoResolvePorts: customized ? autoResolvePorts : true,
+      ...(customized
+        ? {
+            portOverrides: portDrafts,
+            volumeOverrides: volDrafts,
+            env: envDrafts,
+          }
+        : {}),
+    };
+    await onStartInstallJob(req);
+  };
+
+  const handleConfirmUninstall = async (deleteData: boolean) => {
+    if (!uninstallTarget) return;
+    const target = uninstallTarget;
+    setUninstallTarget(null);
+    await onUninstallAppJob(target.id, deleteData);
+  };
+
+  const renderPrimaryRowAction = (app: AppItem) => {
+    const job = activeJobs[app.id];
+    const jobRunning = job?.event?.status === 'running';
+    const isBusy = busyAppId === app.id || actionBusyId === app.id || jobRunning;
+
+    if (jobRunning && job.event) {
+      return (
+        <button
+          type="button"
+          className="appstore-pill appstore-pill-tint"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedAppId(app.id);
+          }}
+        >
+          <span className="tabular-nums">{Math.round(job.event.percent ?? 0)}%</span>
+        </button>
+      );
+    }
+
+    if (app.installed) {
+      if (app.status === 'running') {
+        return (
           <button
             type="button"
-            onClick={() => setSelectedAppId(a.id)}
-            className="flex items-center gap-2.5 text-left hover:opacity-85"
+            className="appstore-pill appstore-pill-primary"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (preview) {
+                setSelectedAppId(app.id);
+                return;
+              }
+              handleOpenApp(app);
+            }}
           >
-            <AppBrandIcon appId={a.id} iconUrl={a.iconUrl} size="sm" />
-            <div className="min-w-0">
-              <div className="font-medium text-[var(--text-primary)] truncate">{a.name}</div>
-              <div className="kidea-caption truncate">{a.tagline}</div>
-            </div>
+            {preview ? 'Lihat' : 'Buka'}
           </button>
-        ),
-      },
-      {
-        id: 'category',
-        header: 'Kategori',
-        accessor: (a) => a.category,
-        render: (a) => <span className="text-[var(--text-secondary)]">{a.category}</span>,
-      },
-      {
-        id: 'port',
-        header: 'Port',
-        accessor: (a) => a.port,
-        render: (a) => (
-          <span className="font-mono tabular-nums text-[var(--text-primary)]">
-            {a.port > 0 ? `:${a.port}` : '-'}
-          </span>
-        ),
-      },
-      {
-        id: 'ram',
-        header: 'Est. RAM',
-        accessor: (a) => a.ramEstimateMB,
-        render: (a) => (
-          <span className="font-mono tabular-nums text-[var(--text-secondary)]">
-            {a.ramEstimateMB} MB
-          </span>
-        ),
-      },
-      {
-        id: 'status',
-        header: 'Status',
-        accessor: (a) => (a.installed ? a.status : 'tersedia'),
-        render: (a) => (
-          <div className="flex items-center gap-1.5">
-            <span
-              className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                a.installed
-                  ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
-                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
-              }`}
-            >
-              {a.installed ? (dockerAvailable ? a.status : `${a.status} · Simulasi`) : 'tersedia'}
-            </span>
-            {a.archCompatible === false && (
-              <span className="px-1.5 py-0.5 rounded bg-[var(--status-warning-bg)] text-[var(--status-warning)] text-[11px]">
-                CPU tidak cocok
-              </span>
-            )}
-          </div>
-        ),
-      },
-      {
-        id: 'actions',
-        header: 'Aksi',
-        sortable: false,
-        align: 'right',
-        accessor: (a) => a.id,
-        render: (a) => {
-          const busy = busyAppId === a.id || activeJobs[a.id]?.event?.status === 'running';
-          return (
-            <div className="flex items-center justify-end gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedAppId(a.id)}
-                className="kidea-btn-secondary px-2 py-1 text-[11px]"
-              >
-                Detail
-              </button>
-              {!a.installed ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => quickInstall(a)}
-                  className="kidea-btn-primary px-2.5 py-1 text-[11px] font-medium"
-                >
-                  {busy ? 'Memproses' : 'Pasang'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setUninstallTarget(a)}
-                  className="p-1.5 rounded hover:bg-[var(--status-danger-bg)] text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
-                  title="Uninstall"
-                  aria-label={`Uninstall ${a.name}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                </button>
-              )}
-            </div>
-          );
-        },
-      },
-    ],
-    [activeJobs, busyAppId, dockerAvailable]
-  );
+        );
+      }
+      return (
+        <button
+          type="button"
+          className="appstore-pill appstore-pill-tint"
+          disabled={isBusy || !canMutateDocker}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggleRunning(app);
+          }}
+        >
+          {isBusy ? 'Memulai…' : 'Nyalakan'}
+        </button>
+      );
+    }
 
-  const featuredImage = activeFeatured?.thumbnailUrl || activeFeatured?.screenshots?.[0] || '';
+    if (preview) {
+      return (
+        <button
+          type="button"
+          className="appstore-pill appstore-pill-neutral"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedAppId(app.id);
+          }}
+        >
+          Lihat
+        </button>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        className="appstore-pill appstore-pill-tint"
+        disabled={isBusy || !canMutateDocker || app.archCompatible === false}
+        title={
+          app.archCompatible === false
+            ? `Tidak kompatibel dengan CPU ${resolvedHostArch}`
+            : !dockerAvailable
+              ? 'Docker Engine belum aktif'
+              : `Pasang ${app.name}`
+        }
+        onClick={(e) => {
+          e.stopPropagation();
+          handleInstall(app, false);
+        }}
+      >
+        {isBusy ? 'Memasang…' : 'Pasang'}
+      </button>
+    );
+  };
+
+  const activeCategoryTitle =
+    activeCategory === '__discover__'
+      ? 'Temukan Aplikasi'
+      : activeCategory === '__installed__'
+        ? 'Aplikasi Terpasang'
+        : activeCategory;
+
+  const selectedJob = selectedApp ? activeJobs[selectedApp.id] ?? null : null;
+  const selectedJobRunning = selectedJob?.event?.status === 'running';
+  const selectedBusy = Boolean(
+    selectedApp &&
+      (busyAppId === selectedApp.id || actionBusyId === selectedApp.id || selectedJobRunning)
+  );
+  const needsSecurityAck = Boolean(
+    selectedApp?.review &&
+      (selectedApp.review.critical > 0 || selectedApp.review.high > 0) &&
+      !selectedApp.installed
+  );
+  const selectedArchCompat = selectedApp ? selectedApp.archCompatible !== false : true;
+  const screenshots = selectedApp?.screenshots ?? [];
 
   return (
-    <div className="p-4 md:p-6 space-y-5 max-w-[1600px] mx-auto">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-medium text-[var(--text-primary)]">Kidea App Store</h1>
-          <p className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
-            {storeStatus?.name || 'Kidea Official Store'} · {apps.length} aplikasi · CPU {effectiveArch}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={handleSync}
-            className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[40px] md:min-h-0 md:h-8 text-xs disabled:opacity-50"
-            title="Sinkronkan katalog Kidea Official Store"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} strokeWidth={1.5} />
-            <span>{syncing ? 'Menyinkronkan…' : 'Sinkronkan'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setCustomJobAppId(null);
-              setCustomModalOpen(true);
-            }}
-            className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 min-h-[40px] md:min-h-0 md:h-8 text-xs"
-          >
-            <Plus className="w-3.5 h-3.5" strokeWidth={1.5} />
-            <span>Aplikasi Kustom</span>
-          </button>
-
-          <div className="inline-flex bg-[var(--bg-inset)] border border-[var(--border-default)] p-1 rounded-lg">
+    <div className="appstore-shell">
+      {/* Left Sidebar (Apple App Store inspired categories + search) */}
+      <aside className="appstore-sidebar" aria-label="Navigasi App Store">
+        <div className="appstore-search">
+          <Search className="appstore-search-icon" strokeWidth={1.6} aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari aplikasi…"
+            aria-label="Cari aplikasi di App Store"
+            className="appstore-search-input"
+          />
+          {search && (
             <button
               type="button"
-              onClick={() => setViewMode('grid')}
-              className={`p-1.5 rounded-md ${
-                viewMode === 'grid'
-                  ? 'kidea-tab-active'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-              title="Tampilan grid"
-              aria-label="Tampilan grid"
+              className="appstore-search-clear"
+              onClick={() => setSearch('')}
+              aria-label="Bersihkan pencarian"
             >
-              <LayoutGrid className="w-4 h-4" strokeWidth={1.5} />
+              <X className="w-3.5 h-3.5" strokeWidth={1.7} />
             </button>
+          )}
+        </div>
+
+        <div className="appstore-nav-scroll">
+          <nav className="appstore-nav-section" aria-label="Kategori App Store">
+            <div className="appstore-nav-heading">Jelajahi</div>
             <button
               type="button"
-              onClick={() => setViewMode('table')}
-              className={`p-1.5 rounded-md ${
-                viewMode === 'table'
-                  ? 'kidea-tab-active'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-              title="Tampilan tabel"
-              aria-label="Tampilan tabel"
+              className="appstore-nav-btn"
+              data-active={activeCategory === '__discover__' && !selectedApp}
+              aria-current={activeCategory === '__discover__' && !selectedApp ? 'page' : undefined}
+              onClick={() => {
+                setActiveCategory('__discover__');
+                setSelectedAppId(null);
+              }}
             >
-              <List className="w-4 h-4" strokeWidth={1.5} />
+              <span className="appstore-nav-btn-left">
+                <Sparkles className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                <span>Temukan</span>
+              </span>
+              <span className="appstore-nav-count">{apps.length}</span>
+            </button>
+
+            <button
+              type="button"
+              className="appstore-nav-btn"
+              data-active={activeCategory === '__installed__' && !selectedApp}
+              aria-current={activeCategory === '__installed__' && !selectedApp ? 'page' : undefined}
+              onClick={() => {
+                setActiveCategory('__installed__');
+                setSelectedAppId(null);
+              }}
+            >
+              <span className="appstore-nav-btn-left">
+                <Layers className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                <span>Terpasang</span>
+              </span>
+              <span className="appstore-nav-count">{installedCount}</span>
+            </button>
+
+            {categories.length > 0 && <div className="appstore-nav-heading mt-2">Kategori</div>}
+            {categories.map(([cat, count]) => {
+              const active = activeCategory === cat && !selectedApp;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  className="appstore-nav-btn"
+                  data-active={active}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    setActiveCategory(cat);
+                    setSelectedAppId(null);
+                  }}
+                >
+                  <span className="appstore-nav-btn-left">
+                    {cat === 'CCTV' ? (
+                      <Cctv className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" strokeWidth={1.7} />
+                    ) : (
+                      <FolderOpen className="w-3.5 h-3.5 shrink-0 opacity-75" strokeWidth={1.6} />
+                    )}
+                    <span>{cat}</span>
+                  </span>
+                  <span className="appstore-nav-count">{count}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="appstore-sidebar-foot">
+          <div className="appstore-runtime-row">
+            <span className="truncate font-medium">Kidea App Store</span>
+            <span className="appstore-sim-tag">
+              {preview ? 'Simulasi' : runtimeLabel} · {resolvedHostArch}
+            </span>
+          </div>
+
+          <div className="appstore-foot-actions">
+            <button
+              type="button"
+              className="appstore-pill appstore-pill-neutral text-xs"
+              disabled={!online || syncing}
+              onClick={handleSyncClick}
+              title={
+                storeStatus?.lastSyncedAt
+                  ? `Terakhir sinkron: ${new Date(storeStatus.lastSyncedAt).toLocaleString('id-ID')}`
+                  : 'Sinkronkan katalog Kidea App Store'
+              }
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
+                strokeWidth={1.6}
+              />
+              <span>{syncing ? 'Menyinkron…' : 'Sinkron'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="appstore-pill appstore-pill-tint text-xs"
+              onClick={() => setCustomOpen(true)}
+              title="Pasang kontainer Compose mandiri"
+            >
+              <Plus className="w-3.5 h-3.5" strokeWidth={1.8} />
+              <span>Kustom</span>
             </button>
           </div>
         </div>
-      </div>
+      </aside>
 
-      {/* Onboarding hint banner */}
-      {!setupCompleted && (
-        <div className="kidea-panel border border-[var(--accent)]/35 bg-[var(--accent-subtle)] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div>
-            <span className="font-medium text-[var(--text-primary)]">
-              Prioritaskan Folder Berbagi & Pemulihan File Pertama —{' '}
-            </span>
-            <span className="text-[var(--text-secondary)]">
-              Selesaikan uji buka folder & pemulihan file agar penyimpanan dasar siap sebelum memasang banyak layanan.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('setup')}
-            className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs shrink-0"
-          >
-            <Compass className="w-3.5 h-3.5" strokeWidth={1.5} />
-            <span>Buka Panduan Setup</span>
-          </button>
-        </div>
-      )}
-
-      {/* Preview Runtime notice */}
-      {!dockerAvailable && (
-        <div
-          role="status"
-          className="kidea-panel border border-[var(--border-default)] bg-[var(--bg-inset)] p-3.5 flex items-start gap-2.5 text-xs"
-        >
-          <Info className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" strokeWidth={1.5} />
-          <div>
-            <span className="font-medium text-[var(--text-primary)]">
-              Preview Runtime aktif tanpa Docker Engine di host {metrics.hostname}.{' '}
-            </span>
-            <span className="text-[var(--text-secondary)]">
-              Aplikasi terpasang diberi penanda Simulasi. Pemindaian port host dan pratinjau progres berjalan lokal, sementara kontainer Docker nyata aktif saat dijalankan di host Linux.
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Active SSE Job Progress Strip */}
-      {runningJobs.length > 0 && (
-        <div className="space-y-2">
-          {runningJobs.map(([appId, st]) => (
-            <div key={appId} onClick={() => setSelectedAppId(appId)} className="cursor-pointer">
-              <AppInstallProgress event={st.event} lines={st.lines} compact />
+      {/* Main Content Canvas: either Storefront OR In-Window Product Detail */}
+      {selectedApp ? (
+        <div className="appstore-detail-pane">
+          <div className="appstore-detail-bar">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                className="appstore-pill appstore-pill-neutral"
+                onClick={() => setSelectedAppId(null)}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>Kembali</span>
+              </button>
+              <span className="text-xs text-[var(--text-muted)] truncate hidden sm:inline">
+                {selectedApp.category} / {selectedApp.name}
+              </span>
             </div>
-          ))}
-        </div>
-      )}
 
-      {viewMode === 'table' ? (
-        <DataTable
-          data={apps}
-          columns={columns}
-          rowKey={(a) => a.id}
-          compact={compact}
-          searchPlaceholder="Cari aplikasi di Kidea App Store"
-        />
-      ) : (
-        <>
-          {/* Calm Featured Spotlight */}
-          {!query.trim() && category === 'Semua' && activeFeatured && (
-            <section
-              aria-label="Aplikasi Unggulan"
-              className="kidea-panel p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
-            >
-              <div className="space-y-3 min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                  <span>Unggulan Kidea Official Store</span>
-                  {featuredApps.length > 1 && (
-                    <div className="flex items-center gap-1 ml-1">
-                      {featuredApps.map((fa, idx) => (
-                        <button
-                          key={fa.id}
-                          type="button"
-                          onClick={() => setFeaturedIdx(idx)}
-                          className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
-                            fa.id === activeFeatured.id
-                              ? 'kidea-tab-active'
-                              : 'hover:bg-[var(--bg-hover)] text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {fa.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+            {selectedApp.installed && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  className="appstore-pill appstore-pill-neutral"
+                  onClick={() => onInspectApp(selectedApp, 'logs')}
+                >
+                  <TerminalSquare className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span>Log</span>
+                </button>
+                <button
+                  type="button"
+                  className="appstore-pill appstore-pill-neutral"
+                  onClick={() => onInspectApp(selectedApp, 'compose')}
+                >
+                  <Code2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span>Compose</span>
+                </button>
+                <button
+                  type="button"
+                  className="appstore-pill appstore-pill-danger"
+                  disabled={selectedBusy || !canMutateDocker}
+                  onClick={() => setUninstallTarget(selectedApp)}
+                >
+                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span>Hapus</span>
+                </button>
+              </div>
+            )}
+          </div>
 
-                <div className="flex items-start gap-3.5">
-                  <AppBrandIcon appId={activeFeatured.id} iconUrl={activeFeatured.iconUrl} size="lg" />
-                  <div className="min-w-0 space-y-1">
-                    <h2 className="text-lg font-medium text-[var(--text-primary)] truncate">
-                      {activeFeatured.name}
+          <div className="appstore-detail-body">
+            <div className="appstore-detail-inner">
+            {/* Hero Header */}
+            <div className="appstore-detail-hero">
+              <div className="appstore-detail-hero-left">
+                <AppBrandIcon
+                  appId={selectedApp.id}
+                  iconUrl={selectedApp.iconUrl}
+                  size="xl"
+                />
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-xl font-bold tracking-tight text-[var(--text-primary)] m-0">
+                      {selectedApp.name}
                     </h2>
-                    <p className="text-xs text-[var(--text-secondary)] max-w-2xl leading-relaxed">
-                      {activeFeatured.tagline || activeFeatured.description}
-                    </p>
-                    <div className="kidea-caption font-mono tabular-nums pt-0.5">
-                      {activeFeatured.category}
-                      {activeFeatured.port > 0 ? ` · :${activeFeatured.port}` : ''} · ~{activeFeatured.ramEstimateMB} MB RAM
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {activeFeatured.installed ? (
-                    <button
-                      type="button"
-                      disabled={!dockerAvailable}
-                      onClick={() =>
-                        window.open(buildAppLaunchUrl(activeFeatured), '_blank', 'noopener,noreferrer')
-                      }
-                      className="kidea-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs disabled:opacity-45 disabled:cursor-not-allowed"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      <span>Buka Aplikasi</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={activeJobs[activeFeatured.id]?.event?.status === 'running'}
-                      onClick={() => quickInstall(activeFeatured)}
-                      className="kidea-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs disabled:opacity-50"
-                    >
-                      <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      <span>
-                        {activeJobs[activeFeatured.id]?.event?.status === 'running'
-                          ? 'Memasang…'
-                          : dockerAvailable
-                          ? 'Pasang Sekali Klik'
-                          : 'Pasang (Simulasi)'}
+                    {preview && <span className="appstore-sim-tag">Simulasi</span>}
+                    {selectedApp.custom && <span className="appstore-sim-tag">Kustom</span>}
+                    {selectedApp.installed && (
+                      <span
+                        className="appstore-sim-tag"
+                        style={{
+                          color:
+                            selectedApp.status === 'running'
+                              ? 'var(--status-success)'
+                              : 'var(--text-muted)',
+                        }}
+                      >
+                        {selectedApp.status === 'running' ? 'Berjalan' : 'Berhenti'}
                       </span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAppId(activeFeatured.id)}
-                    className="kidea-btn-secondary px-3.5 py-1.5 text-xs"
-                  >
-                    Detail & Pengaturan
-                  </button>
+                    )}
+                  </div>
+                  <p className="text-sm text-[var(--text-secondary)] mt-1 mb-0">
+                    {selectedApp.tagline}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)] mt-1 mb-0">
+                    Pengembang: {selectedApp.developer || selectedApp.author || 'Kurasi Resmi Kidea'}
+                  </p>
                 </div>
               </div>
 
-              {featuredImage && (
-                <div className="w-full lg:w-72 aspect-video rounded-xl overflow-hidden border border-[var(--border-default)] bg-[var(--bg-inset)] shrink-0">
-                  <img
-                    src={featuredImage}
-                    alt={activeFeatured.name}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* Search & Category Filter */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-4">
-            <div className="relative flex-1 max-w-sm">
-              <Search
-                className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2"
-                strokeWidth={1.5}
-              />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari aplikasi"
-                aria-label="Cari aplikasi"
-                className="kidea-input w-full pl-9 pr-3 py-1.5 text-xs"
-              />
-            </div>
-            <span className="kidea-caption tabular-nums">{filtered.length} dari {apps.length} aplikasi</span>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {categories.map((cat) => (
-                <button
-                  type="button"
-                  key={cat}
-                  onClick={() => setCategory(cat)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
-                    category === cat
-                      ? 'kidea-tab-active'
-                      : 'bg-[var(--bg-surface)] border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* App Cards Grid */}
-          {filtered.length === 0 ? (
-            <EmptyState
-              icon={Search}
-              title="Tidak ada aplikasi yang cocok"
-              description="Ubah kata kunci pencarian atau pilih kategori lain."
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {filtered.map((app) => {
-                const jobEv = activeJobs[app.id]?.event;
-                const isRunningJob = jobEv?.status === 'running';
-                const busy = busyAppId === app.id || isRunningJob;
-                const incompatibleArch = app.archCompatible === false;
-
-                return (
-                  <div
-                    key={app.id}
-                    className="kidea-panel p-4 flex flex-col justify-between gap-4 transition-colors hover:border-[var(--accent)]/40"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAppId(app.id)}
-                      className="text-left space-y-3 group"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <AppBrandIcon appId={app.id} iconUrl={app.iconUrl} size="md" />
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-medium text-[var(--text-primary)] truncate group-hover:text-[var(--accent)] transition-colors">
-                              {app.name}
-                            </h3>
-                            <div className="kidea-caption font-mono mt-0.5 tabular-nums truncate">
-                              {app.category}
-                              {app.image.includes('@sha256:') ? ' · ' + app.image.split('@')[0].split(':').pop() : ''}
-                              {app.scheme === 'tcp' ? ' · TCP' : ''}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Single quiet status indicator */}
-                        <div className="shrink-0">
-                          {incompatibleArch ? (
-                            <span
-                              title={`Membutuhkan arsitektur ${(app.architectures || []).join(', ')}`}
-                              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-[var(--status-warning-bg)] text-[var(--status-warning)]"
-                            >
-                              <AlertTriangle className="w-3 h-3" strokeWidth={1.5} />
-                              <span>CPU</span>
-                            </span>
-                          ) : app.installed ? (
-                            <span
-                              className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded ${
-                                app.status === 'running'
-                                  ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
-                                  : app.status === 'error'
-                                  ? 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]'
-                                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
-                              }`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  app.status === 'running'
-                                    ? 'bg-[var(--status-success)]'
-                                    : app.status === 'error'
-                                    ? 'bg-[var(--status-danger)]'
-                                    : 'bg-[var(--text-muted)]'
-                                }`}
-                              />
-                              <span>{app.status === 'running' ? 'Berjalan' : app.status}</span>
-                            </span>
-                          ) : app.custom ? (
-                            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-                              Kustom
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-2">
-                        {app.tagline || app.description}
-                      </p>
-                    </button>
-
-                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)]">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAppId(app.id)}
-                        className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      >
-                        Detail
-                      </button>
-
-                      {isRunningJob ? (
-                        <span className="text-xs font-mono tabular-nums text-[var(--accent)]">
-                          {jobEv.percent}% · {jobEv.phase}
-                        </span>
-                      ) : !app.installed ? (
+              {/* Primary CTA cluster */}
+              <div className="appstore-detail-cta">
+                {selectedApp.installed ? (
+                  <>
+                    {selectedApp.status === 'running' ? (
+                      <>
                         <button
                           type="button"
-                          disabled={busy}
-                          onClick={() => quickInstall(app)}
-                          className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-50"
+                          className="appstore-pill appstore-pill-primary"
+                          disabled={preview}
+                          title={
+                            preview
+                              ? 'Aplikasi tidak dijalankan nyata pada Mode Simulasi'
+                              : `Buka ${buildAppLaunchUrl(selectedApp)}`
+                          }
+                          onClick={() => handleOpenApp(selectedApp)}
                         >
-                          <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          <span>{app.review?.critical || app.review?.high || app.review?.targets === 0 ? 'Tinjau' : 'Pasang'}</span>
+                          <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.7} />
+                          <span>{preview ? 'Pratinjau Simulasi' : 'Buka Aplikasi'}</span>
                         </button>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={!dockerAvailable}
-                            onClick={() =>
-                              app.scheme === 'tcp' ? setSelectedAppId(app.id) : window.open(buildAppLaunchUrl(app), '_blank', 'noopener,noreferrer')
-                            }
-                            className="kidea-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-xs disabled:opacity-45 disabled:cursor-not-allowed"
-                            title={
-                              dockerAvailable
-                                ? `Buka ${buildAppLaunchUrl(app)}`
-                                : 'Buka dinonaktifkan pada Preview Runtime'
-                            }
-                          >
-                            <ExternalLink className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
-                            <span>{app.scheme === 'tcp' ? 'Koneksi' : 'Buka'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setUninstallTarget(app)}
-                            className="p-1.5 rounded-lg hover:bg-[var(--status-danger-bg)] text-[var(--text-muted)] hover:text-[var(--status-danger)]"
-                            title="Uninstall aplikasi"
-                            aria-label={`Uninstall ${app.name}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          </button>
+                        <button
+                          type="button"
+                          className="appstore-pill appstore-pill-neutral"
+                          disabled={selectedBusy || !canMutateDocker}
+                          onClick={() => handleToggleRunning(selectedApp)}
+                        >
+                          <Square className="w-3.5 h-3.5" strokeWidth={1.6} />
+                          <span>Hentikan</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="appstore-pill appstore-pill-primary"
+                        disabled={selectedBusy || !canMutateDocker}
+                        onClick={() => handleToggleRunning(selectedApp)}
+                      >
+                        <Play className="w-3.5 h-3.5" strokeWidth={1.7} />
+                        <span>Nyalakan</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="appstore-pill appstore-pill-neutral"
+                      disabled={selectedBusy || !canMutateDocker}
+                      onClick={() => onUpdateAppJob(selectedApp.id)}
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${selectedJobRunning ? 'animate-spin' : ''}`}
+                        strokeWidth={1.6}
+                      />
+                      <span>Perbarui</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="appstore-pill appstore-pill-primary"
+                    disabled={
+                      selectedBusy ||
+                      !canMutateDocker ||
+                      !selectedArchCompat ||
+                      (needsSecurityAck && !ackSecurityWarning)
+                    }
+                    onClick={() => handleInstall(selectedApp, false)}
+                  >
+                    <span>
+                      {selectedBusy
+                        ? 'Memasang…'
+                        : preview
+                          ? 'Pasang (Simulasi)'
+                          : 'Pasang Sekarang'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Live Install / Update Progress */}
+            {selectedJob && (
+              <AppInstallProgress event={selectedJob.event} lines={selectedJob.lines} />
+            )}
+
+            {/* Honest Status / Compatibility Banners */}
+            {(!online || preview || !dockerAvailable) && (
+              <div className="appstore-notice" data-tone={preview ? 'info' : 'warning'}>
+                <div className="flex items-start gap-2.5">
+                  <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent)]" />
+                  <div>
+                    <div className="font-semibold text-[var(--text-primary)]">
+                      {!online
+                        ? 'Koneksi ke server KideaOS terputus'
+                        : preview
+                          ? 'Mode Simulasi aktif'
+                          : 'Docker Engine belum tersedia di server'}
+                    </div>
+                    <p className="m-0 mt-0.5 text-xs text-[var(--text-secondary)]">
+                      {!online
+                        ? 'Menunggu koneksi kembali sebelum dapat menjalankan pemasangan atau kontrol kontainer.'
+                        : preview
+                          ? 'Aplikasi contoh ditampilkan untuk pratinjau antarmuka. Pemasangan kontainer nyata hanya berjalan pada server Linux dengan Docker.'
+                          : 'Aktifkan atau instal Docker Engine di server Linux untuk memasang aplikasi dari Kidea App Store.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {!selectedArchCompat && (
+              <div className="appstore-notice" data-tone="warning">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle
+                    className="w-4 h-4 shrink-0 mt-0.5 text-[var(--status-warning)]"
+                    strokeWidth={1.7}
+                  />
+                  <div>
+                    <div className="font-semibold text-[var(--text-primary)]">
+                      Arsitektur CPU tidak cocok ({resolvedHostArch})
+                    </div>
+                    <p className="m-0 mt-0.5 text-xs text-[var(--text-secondary)]">
+                      Aplikasi ini mendukung arsitektur {normalizeArchLabel(selectedApp.architectures)}
+                      , sedangkan server Anda menggunakan {resolvedHostArch}. Pemasangan dinonaktifkan
+                      agar kontainer tidak gagal saat start.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {needsSecurityAck && selectedApp.review && (
+              <div className="appstore-notice" data-tone="warning">
+                <div className="space-y-2">
+                  <div className="flex items-start gap-2">
+                    <ShieldAlert
+                      className="w-4 h-4 shrink-0 mt-0.5 text-[var(--status-warning)]"
+                      strokeWidth={1.7}
+                    />
+                    <div className="text-xs">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        Catatan pemindaian image:
+                      </span>{' '}
+                      terdeteksi {selectedApp.review.critical} temuan kritis dan{' '}
+                      {selectedApp.review.high} temuan tinggi pada pemindaian{' '}
+                      {selectedApp.review.scannedAt}. Pastikan hanya mengekspos layanan di jaringan
+                      lokal atau balik proxy tepercaya.
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ackSecurityWarning}
+                      onChange={(e) => setAckSecurityWarning(e.target.checked)}
+                      className="rounded border-[var(--border-default)]"
+                    />
+                    <span>Saya memahami risiko ini dan tetap ingin memasang</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* Apple App Store–style Metadata Strip */}
+            <div className="appstore-meta-strip" role="list" aria-label="Informasi ringkas aplikasi">
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Kategori</span>
+                <span className="appstore-meta-value">{selectedApp.category}</span>
+              </div>
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Port & Akses</span>
+                <span className="appstore-meta-value font-mono tabular-nums">
+                  {selectedApp.port > 0
+                    ? `:${selectedApp.port} (${(selectedApp.scheme || 'http').toUpperCase()})`
+                    : 'Host / Internal'}
+                </span>
+              </div>
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Estimasi RAM</span>
+                <span className="appstore-meta-value tabular-nums">
+                  {selectedApp.ramEstimateMB > 0 ? `~${selectedApp.ramEstimateMB} MB` : 'Ringan'}
+                </span>
+              </div>
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Arsitektur</span>
+                <span className="appstore-meta-value">
+                  {normalizeArchLabel(selectedApp.architectures)}
+                </span>
+              </div>
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Kurasi</span>
+                <span className="appstore-meta-value inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-success)] shrink-0" />
+                  <span>{selectedApp.custom ? 'Compose Kustom' : 'Kidea Official'}</span>
+                </span>
+              </div>
+            </div>
+
+            {/* Segmented Tab Bar inside Detail */}
+            <div className="appstore-tabs" role="tablist" aria-label="Detail aplikasi">
+              <button
+                type="button"
+                role="tab"
+                className="appstore-tab"
+                aria-selected={detailTab === 'overview'}
+                onClick={() => setDetailTab('overview')}
+              >
+                Pratinjau & Deskripsi
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="appstore-tab"
+                aria-selected={detailTab === 'info'}
+                onClick={() => setDetailTab('info')}
+              >
+                Informasi & Penyimpanan
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="appstore-tab"
+                aria-selected={detailTab === 'customize'}
+                onClick={() => setDetailTab('customize')}
+              >
+                Kustomisasi Port & Env
+              </button>
+            </div>
+
+            {detailTab === 'overview' && (
+              <div className="space-y-5">
+                {/* Preview / Screenshots Section */}
+                <section className="space-y-3">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)] m-0">
+                    Pratinjau
+                  </h3>
+                  {screenshots.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <div className="appstore-shot-frame">
+                        <img
+                          src={screenshots[Math.min(activeShotIdx, screenshots.length - 1)]}
+                          alt={`Pratinjau ${selectedApp.name}`}
+                          className="w-full max-h-[320px] object-contain mx-auto"
+                        />
+                      </div>
+                      {screenshots.length > 1 && (
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                          {screenshots.map((shot, idx) => (
+                            <button
+                              key={shot}
+                              type="button"
+                              onClick={() => setActiveShotIdx(idx)}
+                              className={`rounded-xl overflow-hidden border shrink-0 transition-opacity ${
+                                idx === activeShotIdx
+                                  ? 'border-[var(--accent)] opacity-100'
+                                  : 'border-[var(--border-subtle)] opacity-70 hover:opacity-100'
+                              }`}
+                            >
+                              <img
+                                src={shot}
+                                alt=""
+                                className="w-24 h-14 object-cover"
+                                loading="lazy"
+                              />
+                            </button>
+                          ))}
                         </div>
                       )}
                     </div>
+                  ) : (
+                    <div className="appstore-card-subtle grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <div className="text-xs font-semibold text-[var(--text-primary)]">
+                          Akses Layanan
+                        </div>
+                        <div className="mt-1 font-mono text-xs text-[var(--text-secondary)] break-all">
+                          {buildAppLaunchUrl(selectedApp)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs font-semibold text-[var(--text-primary)]">
+                          Folder Data Persisten
+                        </div>
+                        <div className="mt-1 font-mono text-xs text-[var(--text-secondary)] break-all">
+                          {preflight?.appDataPath ||
+                            selectedApp.appDataPath ||
+                            `${resolvedAppDataDir}/${selectedApp.id}`}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Description */}
+                <section className="space-y-2 max-w-[68ch]">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)] m-0">
+                    Tentang {selectedApp.name}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-[var(--text-secondary)] m-0">
+                    {selectedApp.description || selectedApp.tagline}
+                  </p>
+                </section>
+
+                {(selectedApp.tipsBeforeInstall || selectedApp.beginnerTip) && (
+                  <section className="appstore-card-subtle max-w-[68ch] space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Panduan Pemula & Tips</span>
+                    </div>
+                    {selectedApp.tipsBeforeInstall && (
+                      <p className="text-xs leading-relaxed text-[var(--text-secondary)] m-0 whitespace-pre-line">
+                        {selectedApp.tipsBeforeInstall}
+                      </p>
+                    )}
+                    {selectedApp.beginnerTip && (
+                      <p className="text-xs leading-relaxed text-[var(--text-secondary)] m-0">
+                        {selectedApp.beginnerTip}
+                      </p>
+                    )}
+                  </section>
+                )}
+              </div>
+            )}
+
+            {detailTab === 'info' && (
+              <div className="space-y-4">
+                <div className="appstore-card-subtle space-y-3">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)] m-0">
+                    Spesifikasi Kontainer
+                  </h3>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs m-0">
+                    <div>
+                      <dt className="text-[var(--text-muted)]">Image Docker</dt>
+                      <dd className="mt-0.5 font-mono text-[var(--text-primary)] break-all m-0">
+                        {selectedApp.image}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[var(--text-muted)]">Lokasi AppData</dt>
+                      <dd className="mt-0.5 font-mono text-[var(--text-primary)] break-all m-0">
+                        {preflight?.appDataPath ||
+                          selectedApp.appDataPath ||
+                          `${resolvedAppDataDir}/${selectedApp.id}`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[var(--text-muted)]">Pengembang</dt>
+                      <dd className="mt-0.5 text-[var(--text-primary)] m-0">
+                        {selectedApp.developer || selectedApp.author || 'Kidea Official'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[var(--text-muted)]">Diperbarui</dt>
+                      <dd className="mt-0.5 text-[var(--text-primary)] m-0">
+                        {selectedApp.updatedAt
+                          ? new Date(selectedApp.updatedAt).toLocaleDateString('id-ID')
+                          : 'Katalog resmi'}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                {(preflight?.volumes?.length || selectedApp.volumeMappings?.length) ? (
+                  <div className="appstore-card-subtle space-y-2.5">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)] m-0">
+                      Pemetaan Volume
+                    </h3>
+                    <div className="space-y-1.5 text-xs font-mono">
+                      {(preflight?.volumes ?? selectedApp.volumeMappings ?? []).map((v) => (
+                        <div
+                          key={`${v.containerPath}-${v.hostPath}`}
+                          className="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-[var(--border-subtle)] last:border-b-0"
+                        >
+                          <span className="text-[var(--text-primary)] break-all">{v.hostPath}</span>
+                          <span className="text-[var(--text-muted)] break-all">
+                            {'->'} {v.containerPath} ({v.mode || 'rw'})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                );
-              })}
+                ) : null}
+              </div>
+            )}
+
+            {detailTab === 'customize' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)] m-0 flex items-center gap-1.5">
+                      <Sliders className="w-4 h-4 text-[var(--accent)]" />
+                      <span>Kustomisasi Sebelum Pasang</span>
+                    </h3>
+                    <p className="text-xs text-[var(--text-muted)] m-0 mt-0.5">
+                      Sesuaikan port host, jalur penyimpanan data, dan variabel lingkungan bila diperlukan.
+                    </p>
+                  </div>
+                  {preflightLoading && (
+                    <span className="text-xs text-[var(--text-muted)]">Memeriksa port…</span>
+                  )}
+                </div>
+
+                {preflightError && (
+                  <div className="appstore-notice" data-tone="warning">
+                    <span className="text-xs">{preflightError}</span>
+                  </div>
+                )}
+
+                {preflight && preflight.conflicts.length > 0 && (
+                  <div className="appstore-notice" data-tone="warning">
+                    <div className="text-xs space-y-1">
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        Konflik port terdeteksi — saran penyesuaian otomatis siap diterapkan
+                      </div>
+                      {preflight.conflicts.map((c) => (
+                        <div key={`${c.port}-${c.protocol}`}>
+                          Port <span className="font-mono">{c.port}/{c.protocol}</span> dipakai oleh{' '}
+                          <span className="font-medium">{c.conflictWith}</span> — disarankan{' '}
+                          <span className="font-mono font-semibold">{c.suggestedPort}</span>.
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <label className="flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoResolvePorts}
+                    onChange={(e) => setAutoResolvePorts(e.target.checked)}
+                    className="rounded border-[var(--border-default)]"
+                  />
+                  <span>Alihkan port otomatis jika bentrok dengan layanan lain</span>
+                </label>
+
+                {portDrafts.length > 0 && (
+                  <div className="appstore-card-subtle space-y-2.5">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">Port Host</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {portDrafts.map((p, idx) => (
+                        <label
+                          key={`${p.containerPort}-${idx}`}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="font-mono text-[var(--text-secondary)]">
+                            Kontainer {p.containerPort}/{p.protocol || 'tcp'}
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={65535}
+                            value={p.hostPort}
+                            onChange={(e) => {
+                              const nextVal = Number(e.target.value) || p.hostPort;
+                              setPortDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, hostPort: nextVal } : item
+                                )
+                              );
+                            }}
+                            className="w-24 px-2.5 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-elevated)] font-mono text-xs text-[var(--text-primary)]"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {volDrafts.length > 0 && (
+                  <div className="appstore-card-subtle space-y-2.5">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      Volume Penyimpanan
+                    </div>
+                    <div className="space-y-2">
+                      {volDrafts.map((v, idx) => (
+                        <div key={`${v.containerPath}-${idx}`} className="space-y-1">
+                          <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                            Tujuan di kontainer: {v.containerPath} ({v.mode || 'rw'})
+                          </div>
+                          <input
+                            type="text"
+                            value={v.hostPath}
+                            onChange={(e) => {
+                              const nextPath = e.target.value;
+                              setVolDrafts((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, hostPath: nextPath } : item
+                                )
+                              );
+                            }}
+                            className="w-full px-3 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-elevated)] font-mono text-xs text-[var(--text-primary)]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {Object.keys(envDrafts).length > 0 && (
+                  <div className="appstore-card-subtle space-y-2.5">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      Variabel Lingkungan
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {Object.entries(envDrafts).map(([key, val]) => (
+                        <label key={key} className="space-y-1 text-xs">
+                          <span className="block font-mono text-[11px] text-[var(--text-muted)]">
+                            {key}
+                          </span>
+                          <input
+                            type="text"
+                            value={val}
+                            onChange={(e) =>
+                              setEnvDrafts((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-elevated)] font-mono text-xs text-[var(--text-primary)]"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    className="appstore-pill appstore-pill-primary"
+                    disabled={
+                      selectedBusy ||
+                      !canMutateDocker ||
+                      !selectedArchCompat ||
+                      selectedApp.installed ||
+                      (needsSecurityAck && !ackSecurityWarning)
+                    }
+                    onClick={() => handleInstall(selectedApp, true)}
+                  >
+                    <span>
+                      {selectedApp.installed
+                        ? 'Sudah Terpasang'
+                        : preview
+                          ? 'Simulasi — Pasang Nonaktif'
+                          : 'Terapkan Pengaturan & Pasang'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="appstore-canvas">
+          <div className="appstore-canvas-inner">
+          <div className="appstore-head">
+            <div>
+              <h2 className="appstore-title">{activeCategoryTitle}</h2>
+              <p className="appstore-subtitle">
+                Katalog kurasi Kidea Official Store — {apps.length} aplikasi siap dipasang di NAS Anda.
+              </p>
+            </div>
+            {storeStatus?.lastError && (
+              <span className="appstore-sim-tag" title={storeStatus.lastError}>
+                Cache offline aktif
+              </span>
+            )}
+          </div>
+
+          {!setupCompleted && compact && (
+            <div className="appstore-notice" data-tone="info">
+              <span>
+                Pastikan folder bersama pertama Anda sudah siap sebelum memasang aplikasi besar.
+              </span>
+              <button
+                type="button"
+                className="appstore-pill appstore-pill-tint"
+                onClick={() => onNavigate('setup')}
+              >
+                Lanjutkan Panduan
+              </button>
             </div>
           )}
-        </>
+
+          {(preview || !dockerAvailable || catalogError) && (
+            <div className="appstore-notice" data-tone={preview ? 'info' : 'warning'}>
+              <span>
+                {catalogError
+                  ? 'Gagal menyinkronkan katalog jarak jauh; menampilkan daftar bawaan yang tersedia.'
+                  : preview
+                    ? 'Mode Simulasi aktif — katalog dan halaman detail aplikasi berfungsi untuk pratinjau, sementara pemasangan nyata memerlukan server Linux dengan Docker.'
+                    : 'Docker Engine belum aktif di server ini. Periksa instalasi Docker di pengaturan server sebelum memasang kontainer.'}
+              </span>
+            </div>
+          )}
+
+          {/* Single Minimalist Featured Banner on Temukan when not searching */}
+          {activeCategory === '__discover__' && !search.trim() && featuredApp && (
+            <div
+              className="appstore-hero"
+              role="button"
+              tabIndex={0}
+              onClick={() => setSelectedAppId(featuredApp.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSelectedAppId(featuredApp.id);
+                }
+              }}
+            >
+              <div className="appstore-hero-media">
+                <AppBrandIcon
+                  appId={featuredApp.id}
+                  iconUrl={featuredApp.iconUrl}
+                  size="xl"
+                />
+                <div className="min-w-0">
+                  <div className="appstore-hero-eyebrow">
+                    <span>Unggulan Kidea</span>
+                    <span>·</span>
+                    <span>{featuredApp.category}</span>
+                    {preview && <span className="appstore-sim-tag">Simulasi</span>}
+                  </div>
+                  <h3 className="appstore-hero-title">{featuredApp.name}</h3>
+                  <p className="appstore-hero-desc">
+                    {featuredApp.description || featuredApp.tagline}
+                  </p>
+                  <div className="appstore-hero-meta">
+                    {featuredApp.ramEstimateMB > 0 && (
+                      <span className="tabular-nums">~{featuredApp.ramEstimateMB} MB RAM</span>
+                    )}
+                    {featuredApp.port > 0 && (
+                      <>
+                        {featuredApp.ramEstimateMB > 0 && <span>·</span>}
+                        <span className="font-mono tabular-nums">Port :{featuredApp.port}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="appstore-hero-actions">{renderPrimaryRowAction(featuredApp)}</div>
+            </div>
+          )}
+
+          {/* Proportional Glass App Grid */}
+          <section className="space-y-3.5">
+            <div className="appstore-section-head">
+              <h3 className="appstore-section-title">
+                {search.trim()
+                  ? `Hasil pencarian "${search.trim()}" (${filteredApps.length})`
+                  : activeCategory === '__installed__'
+                    ? `Terpasang di server (${filteredApps.length})`
+                    : `Daftar Aplikasi (${filteredApps.length})`}
+              </h3>
+            </div>
+
+            {filteredApps.length === 0 ? (
+              <div className="appstore-card-subtle text-center py-8 space-y-2">
+                <p className="text-sm font-medium text-[var(--text-primary)] m-0">
+                  {activeCategory === '__installed__'
+                    ? 'Belum ada aplikasi yang terpasang.'
+                    : 'Tidak ada aplikasi yang cocok dengan pencarian Anda.'}
+                </p>
+                <p className="text-xs text-[var(--text-muted)] m-0">
+                  {activeCategory === '__installed__'
+                    ? 'Buka tab Temukan untuk memilih dan memasang aplikasi pertama.'
+                    : 'Coba kata kunci lain atau pilih kategori Temukan.'}
+                </p>
+              </div>
+            ) : (
+              <div className="appstore-grid">
+                {filteredApps.map((app) => {
+                  const statusColor =
+                    app.status === 'running'
+                      ? 'var(--status-success)'
+                      : app.status === 'error'
+                        ? 'var(--status-danger)'
+                        : 'var(--text-muted)';
+
+                  return (
+                    <div
+                      key={app.id}
+                      role="button"
+                      tabIndex={0}
+                      className="appstore-card"
+                      onClick={() => setSelectedAppId(app.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedAppId(app.id);
+                        }
+                      }}
+                    >
+                      <div className="appstore-card-top">
+                        <AppBrandIcon appId={app.id} iconUrl={app.iconUrl} size="lg" />
+                        <div className="appstore-card-body">
+                          <div className="appstore-card-title-row">
+                            <span className="appstore-card-name">{app.name}</span>
+                            {app.installed && (
+                              <span
+                                className="appstore-status-dot"
+                                style={{ background: statusColor }}
+                                title={app.status === 'running' ? 'Berjalan' : 'Berhenti'}
+                              />
+                            )}
+                          </div>
+                          <p className="appstore-card-tagline">{app.tagline}</p>
+                        </div>
+                      </div>
+
+                      <div className="appstore-card-foot">
+                        <div className="appstore-card-meta">
+                          <span className="truncate">{app.category}</span>
+                          {app.ramEstimateMB > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="tabular-nums">~{app.ramEstimateMB} MB</span>
+                            </>
+                          )}
+                          {preview && <span className="appstore-sim-tag">Simulasi</span>}
+                        </div>
+
+                        {renderPrimaryRowAction(app)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+          </div>
+        </div>
       )}
 
-      {/* App Detail Drawer (with Screenshot Gallery, Arch Warning, Customize Tab & SSE Progress) */}
-      <AppDetailDrawer
-        app={selectedApp}
-        metrics={metrics}
-        hostArch={effectiveArch}
-        dockerAvailable={dockerAvailable}
-        jobState={selectedApp ? activeJobs[selectedApp.id] : undefined}
-        onClose={() => setSelectedAppId(null)}
-        onStartInstall={onStartInstallJob}
-        onUpdateApp={onUpdateAppJob}
-        onRequestUninstall={(app) => setUninstallTarget(app)}
-        onInspectApp={onInspectApp}
-        onToast={onToast}
-      />
+      {/* Lazy-loaded Custom Compose App Modal */}
+      {customOpen && (
+        <Suspense fallback={null}>
+          <CustomAppModal
+            open={customOpen}
+            appDataDir={resolvedAppDataDir}
+            dockerAvailable={dockerAvailable}
+            onClose={() => setCustomOpen(false)}
+            activeJob={lastCustomAppId ? activeJobs[lastCustomAppId] ?? null : null}
+            onDeployed={(jobId, app) => {
+              setLastCustomAppId(app.id);
+              onTrackJob(jobId, app.id);
+              setCustomOpen(false);
+              setSelectedAppId(app.id);
+              onToast('info', `Menyiapkan ${app.name}...`);
+            }}
+          />
+        </Suspense>
+      )}
 
-      {/* Custom App Composer (Form + Compose YAML) */}
-      <CustomAppModal
-        open={customModalOpen}
-        appDataDir={appDataDir}
-        dockerAvailable={dockerAvailable}
-        onClose={() => setCustomModalOpen(false)}
-        activeJob={customJobAppId ? activeJobs[customJobAppId] : null}
-        onDeployed={(jobId, app) => {
-          setCustomJobAppId(app.id);
-          onTrackJob(jobId, app.id);
-          onRefreshApps();
-        }}
-      />
-
-      {/* Safe-by-Default Uninstall Dialog */}
-      <AppUninstallDialog
-        app={uninstallTarget}
-        busy={Boolean(uninstallTarget && (busyAppId === uninstallTarget.id || activeJobs[uninstallTarget.id]?.event?.status === 'running'))}
-        onCancel={() => setUninstallTarget(null)}
-        onConfirm={async (deleteData) => {
-          if (!uninstallTarget) return;
-          const target = uninstallTarget;
-          setUninstallTarget(null);
-          await onUninstallAppJob(target.id, deleteData);
-        }}
-      />
+      {/* Lazy-loaded Safe-by-default Uninstall Confirmation Dialog */}
+      {uninstallTarget && (
+        <Suspense fallback={null}>
+          <AppUninstallDialog
+            app={uninstallTarget}
+            busy={Boolean(uninstallTarget && busyAppId === uninstallTarget.id)}
+            onCancel={() => setUninstallTarget(null)}
+            onConfirm={handleConfirmUninstall}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
+
+export const ApplicationsView = memo(ApplicationsViewImpl);

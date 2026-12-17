@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ExternalLink,
   FileCode2,
@@ -25,6 +25,8 @@ export interface DashboardAppsProps {
   apps: AppItem[];
   currentUser?: UserAccount;
   dockerAvailable: boolean;
+  preview?: boolean;
+  catalogError?: boolean;
   busyAppId: string | null;
   activeJobs?: Record<string, { event: AppJobEvent | null; lines: string[] }>;
   onNavigate: (page: NavPage) => void;
@@ -48,6 +50,7 @@ export function DashboardApps({
   apps,
   currentUser,
   dockerAvailable,
+  preview, catalogError,
   busyAppId,
   activeJobs,
   onNavigate,
@@ -75,7 +78,7 @@ export function DashboardApps({
     try {
       await onAppAction(app.id, action);
       const result = { start: 'dijalankan', stop: 'dihentikan', restart: 'dimulai ulang' };
-      onToast('success', `${dockerAvailable ? '' : 'Simulasi · '}${app.name} berhasil ${result[action]}.`);
+      onToast('success', `${preview ? 'Simulasi · ' : ''}${app.name} berhasil ${result[action]}.`);
     } catch (error) {
       onToast('error', error instanceof Error ? error.message : 'Status aplikasi gagal diperbarui.');
     }
@@ -95,7 +98,7 @@ export function DashboardApps({
           <h2 id="installed-heading">Aplikasi terpasang</h2>
           <p>
             {running} dari {installed.length} berjalan
-            {!dockerAvailable && ' · Simulasi'}
+            {preview ? ' · Simulasi' : !dockerAvailable && ' · Docker tidak tersedia'}
           </p>
         </div>
         <div className="flex gap-2 items-center">
@@ -140,7 +143,7 @@ export function DashboardApps({
 
       {!visible.length && (
         <p className="overview-empty" role="status">
-          {query
+          {catalogError ? 'Data aplikasi gagal dimuat.' : query
             ? 'Tidak ada aplikasi yang cocok.'
             : 'Belum ada aplikasi. Pilih aplikasi di Kidea App Store untuk memulai.'}
         </p>
@@ -202,7 +205,7 @@ export function DashboardApps({
                       title={
                         dockerAvailable
                           ? `Buka ${buildAppLaunchUrl(app)}`
-                          : 'Tidak tersedia dalam simulasi'
+                          : preview ? 'Tidak tersedia dalam simulasi' : 'Docker tidak tersedia'
                       }
                       onClick={() => {
                         setActive(null);

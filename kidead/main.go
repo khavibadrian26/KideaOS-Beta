@@ -20,10 +20,12 @@ import (
 	"kidead/internal/storage"
 	"kidead/internal/system"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -82,6 +84,9 @@ func migrateLegacyDataDir(dataDir string) {
 }
 
 func main() {
+	if strings.TrimSpace(os.Getenv("GOMEMLIMIT")) == "" {
+		debug.SetMemoryLimit(256 << 20)
+	}
 	defaultPort := 8088
 	if envPort := os.Getenv("KIDEA_PORT"); envPort != "" {
 		if p, err := strconv.Atoi(envPort); err == nil {
@@ -230,9 +235,19 @@ func main() {
 			writeJSON(w, http.StatusOK, u)
 		case http.MethodDelete:
 			id := r.URL.Query().Get("id")
+			var targetUsername string
+			for _, u := range authMgr.ListUsers() {
+				if u.ID == id {
+					targetUsername = u.Username
+					break
+				}
+			}
 			if err := authMgr.DeleteUser(id); err != nil {
 				writeErr(w, http.StatusBadRequest, err.Error())
 				return
+			}
+			if targetUsername != "" && helperClient != nil && helperproto.ValidateSMBUsername(targetUsername) == nil {
+				_, _ = helperClient.SMBRemoveUser(r.Context(), helperproto.SMBUserRemoveParams{Username: targetUsername})
 			}
 			collector.AddLog("WARN", "users", "Deleted user account "+id)
 			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -319,19 +334,24 @@ func main() {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
 
-		sendSnapshot := func(m system.SystemMetrics) {
-			logs := collector.GetLogs()
-			if user := authMgr.CurrentUserFromRequest(r); user == nil || user.Role != "admin" {
-				logs = logs[:0]
+		lastLogSeq := collector.LogSeq()
+		sendSnapshot := func(m system.SystemMetrics, includeLogs bool) {
+			out := map[string]any{
+				"metrics": m,
 			}
-			payload, _ := json.Marshal(map[string]any{
-				"metrics": m, "logs": logs,
-			})
+			if includeLogs {
+				logs := collector.GetLogs()
+				if user := authMgr.CurrentUserFromRequest(r); user == nil || user.Role != "admin" {
+					logs = logs[:0]
+				}
+				out["logs"] = logs
+			}
+			payload, _ := json.Marshal(out)
 			_, _ = fmt.Fprintf(w, "event: telemetry\ndata: %s\n\n", payload)
 			flusher.Flush()
 		}
 
-		sendSnapshot(collector.GetMetrics())
+		sendSnapshot(collector.GetMetrics(), true)
 		ch := collector.Subscribe()
 		defer collector.Unsubscribe(ch)
 
@@ -344,7 +364,12 @@ func main() {
 				if !open || !authMgr.IsAuthorizedRequest(r) {
 					return
 				}
-				sendSnapshot(m)
+				curSeq := collector.LogSeq()
+				includeLogs := curSeq != lastLogSeq
+				if includeLogs {
+					lastLogSeq = curSeq
+				}
+				sendSnapshot(m, includeLogs)
 			}
 		}
 	}))
@@ -425,11 +450,13 @@ func main() {
 	// --- Storage & NAS API ---
 	mux.HandleFunc("/api/storage/overview", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"nasVolume": nasMgr.VolumeFor("/"),
-			"disks": collector.GetMetrics().Disks,
-			"pools": nasMgr.GetPools(), "physicalDrives": system.PhysicalDrives(r.Context()),
-			"shares":  nasMgr.GetShares(),
-			"rootDir": nasMgr.RootDir(),
+			"nasVolume":      nasMgr.VolumeFor("/"),
+			"disks":          collector.GetMetrics().Disks,
+			"pools":          nasMgr.GetPools(),
+			"physicalDrives": system.PhysicalDrives(r.Context()),
+			"shares":         nasMgr.GetShares(),
+			"rootDir":        nasMgr.RootDir(),
+			"smbStatus":      querySMBStatus(r.Context(), helperClient),
 		})
 	}))
 
@@ -497,49 +524,10 @@ func main() {
 		}
 	}))
 
-	mux.HandleFunc("/api/storage/shares", requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			writeJSON(w, http.StatusOK, nasMgr.GetShares())
-		case http.MethodPost:
-			var req struct {
-				Action      string `json:"action"`
-				ID          string `json:"id"`
-				Name        string `json:"name"`
-				Path        string `json:"path"`
-				Protocol    string `json:"protocol"`
-				Access      string `json:"access"`
-				Description string `json:"description"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeErr(w, http.StatusBadRequest, "invalid json")
-				return
-			}
-			if req.Action == "toggle" {
-				s, err := nasMgr.ToggleShare(req.ID)
-				if err != nil {
-					writeErr(w, http.StatusNotFound, err.Error())
-					return
-				}
-				collector.AddLog("INFO", "storage-nas", fmt.Sprintf("Toggled share %s -> enabled=%v", s.Name, s.Enabled))
-				writeJSON(w, http.StatusOK, s)
-				return
-			}
-			s := nasMgr.AddShare(req.Name, req.Path, req.Protocol, req.Access, req.Description)
-			collector.AddLog("INFO", "storage-nas", "Added NAS share "+s.Name+" ("+s.Protocol+")")
-			writeJSON(w, http.StatusOK, s)
-		case http.MethodDelete:
-			id := r.URL.Query().Get("id")
-			if err := nasMgr.DeleteShare(id); err != nil {
-				writeErr(w, http.StatusNotFound, err.Error())
-				return
-			}
-			collector.AddLog("WARN", "storage-nas", "Removed NAS share "+id)
-			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-		default:
-			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		}
-	}))
+	mux.HandleFunc("/api/storage/shares", requireAuth(newSharesHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/shares/sync", requireAuth(newSharesSyncHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/smb-users", requireAuth(newSMBUsersHandler(authMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/setup/state", requireAuth(newSetupStateHandler(authMgr)))
 
 	// --- Applications & Containers API ---
 	mux.HandleFunc("/api/apps", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1028,12 +1016,18 @@ func main() {
 		absTarget, err := filepath.Abs(target)
 		if err == nil && (absTarget == absWebDir || strings.HasPrefix(absTarget, absWebDir+string(os.PathSeparator))) {
 			if info, err := os.Stat(absTarget); err == nil && !info.IsDir() {
+				if strings.HasPrefix(reqPath, "/assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else if reqPath == "/index.html" {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				http.ServeFile(w, r, absTarget)
 				return
 			}
 		}
 		indexFile := filepath.Join(absWebDir, "index.html")
 		if _, err := os.Stat(indexFile); err == nil {
+			w.Header().Set("Cache-Control", "no-cache")
 			http.ServeFile(w, r, indexFile)
 			return
 		}
@@ -1057,7 +1051,11 @@ func main() {
 
 	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	if *https {
-		pair, err := serverCertificate(*dataDir, lanAddresses())
+		var certIPs []net.IP
+		if ip := net.ParseIP(*bind); ip == nil || !ip.IsLoopback() {
+			certIPs = lanAddresses()
+		}
+		pair, err := serverCertificate(*dataDir, certIPs)
 		if err != nil {
 			log.Fatal(err)
 		}

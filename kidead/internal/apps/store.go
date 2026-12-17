@@ -14,18 +14,23 @@ import (
 	"time"
 )
 
+const dockerStatesCacheTTL = 4 * time.Second
+
 type Store struct {
-	mu           sync.RWMutex
-	state        map[string]AppItem
-	dataDir      string
-	appDataDir   string
-	hostArch     string
-	dockerActive bool
-	composeBin   []string
-	catalog      *CatalogManager
-	jobs         *JobManager
-	portProbe    PortProbeFunc
-	logFn        func(level, source, msg string)
+	mu             sync.RWMutex
+	state          map[string]AppItem
+	dataDir        string
+	appDataDir     string
+	hostArch       string
+	dockerActive   bool
+	composeBin     []string
+	catalog        *CatalogManager
+	jobs           *JobManager
+	portProbe      PortProbeFunc
+	logFn          func(level, source, msg string)
+	dockerStatesMu sync.Mutex
+	dockerStates   map[string]string
+	dockerStatesAt time.Time
 }
 
 func detectComposeCmd() []string {
@@ -463,6 +468,54 @@ func (s *Store) findOrPromoteAppLocked(id string) (*AppItem, bool) {
 	return nil, false
 }
 
+func (s *Store) invalidateDockerStates() {
+	s.dockerStatesMu.Lock()
+	s.dockerStates = nil
+	s.dockerStatesAt = time.Time{}
+	s.dockerStatesMu.Unlock()
+}
+
+func (s *Store) getDockerStates() map[string]string {
+	s.dockerStatesMu.Lock()
+	defer s.dockerStatesMu.Unlock()
+
+	if s.dockerStates != nil && time.Since(s.dockerStatesAt) < dockerStatesCacheTTL {
+		cp := make(map[string]string, len(s.dockerStates))
+		for k, v := range s.dockerStates {
+			cp[k] = v
+		}
+		return cp
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	data, err := exec.CommandContext(ctx, "docker", "ps", "-a", "--format", `{{.Label "com.docker.compose.project"}} {{.State}}`).Output()
+	cancel()
+	if err != nil {
+		return map[string]string{}
+	}
+
+	parsed := make(map[string]string)
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 {
+			continue
+		}
+		if f[1] != "running" {
+			parsed[f[0]] = "stopped"
+		} else if parsed[f[0]] == "" {
+			parsed[f[0]] = "running"
+		}
+	}
+	s.dockerStates = parsed
+	s.dockerStatesAt = time.Now()
+
+	cp := make(map[string]string, len(parsed))
+	for k, v := range parsed {
+		cp[k] = v
+	}
+	return cp
+}
+
 func (s *Store) List() []AppItem {
 	s.mu.RLock()
 	out := s.mergedAppsLocked()
@@ -478,23 +531,7 @@ func (s *Store) List() []AppItem {
 			continue
 		}
 		if states == nil {
-			states = map[string]string{}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			data, err := exec.CommandContext(ctx, "docker", "ps", "-a", "--format", `{{.Label "com.docker.compose.project"}} {{.State}}`).Output()
-			cancel()
-			if err == nil {
-				for _, line := range strings.Split(string(data), "\n") {
-					f := strings.Fields(line)
-					if len(f) != 2 {
-						continue
-					}
-					if f[1] != "running" {
-						states[f[0]] = "stopped"
-					} else if states[f[0]] == "" {
-						states[f[0]] = "running"
-					}
-				}
-			}
+			states = s.getDockerStates()
 		}
 		out[i].Status = states[app.ID]
 		if out[i].Status == "" {
@@ -703,6 +740,7 @@ func (s *Store) ActionWithOptions(id, action string, deleteData bool) (*AppItem,
 		s.state[app.ID] = *app
 	}
 	s.saveStateLocked()
+	s.invalidateDockerStates()
 	cp := *app
 	return &cp, nil
 }
@@ -736,6 +774,7 @@ func (s *Store) RestartStoppedOrErrored() int {
 	}
 	if count > 0 {
 		s.saveStateLocked()
+		s.invalidateDockerStates()
 		s.logFn("INFO", "kidea-ai", fmt.Sprintf("Diagnostics recovered %d stopped/failed service(s)", count))
 	}
 	return count

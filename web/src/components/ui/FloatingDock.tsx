@@ -1,74 +1,81 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import React from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Activity,
-  Archive,
-  Box,
+  CloudUpload,
   Compass,
-  FolderOpen,
+  FolderClosed,
+  Grip,
   HardDrive,
   HelpCircle,
+  History,
   Home,
+  LayoutDashboard,
   LayoutGrid,
-  LineChart,
-  Grip,
   Network,
-  ScrollText,
-  Server,
-  Settings,
-  Share2,
-  SlidersHorizontal,
-  Stethoscope,
-  Terminal,
+  Palette,
   Users,
+  type LucideIcon,
 } from 'lucide-react';
 import type { NavPage } from '../../types';
 import type { UiMode } from '../../utils/setupStore';
 import type { WindowId } from './WindowManager';
+import './FloatingDock.css';
 
 interface FloatingDockProps {
   activePage: NavPage;
   uiMode: UiMode;
   isAdmin: boolean;
-  isViewerOnly: boolean;
-  openWindows: WindowId[];
-  minimizedWindows: WindowId[];
   activeWindow: WindowId | null;
   onFocusDesktop: () => void;
   onNavigate: (page: NavPage) => void;
   onOpenWindow: (id: WindowId, trigger?: HTMLElement | null) => void;
+  onOpenPersonalization: (trigger?: HTMLElement | null) => void;
   drawerOpen: boolean;
   onOpenDrawer: () => void;
 }
 
-type IconComp = React.ComponentType<{ className?: string; strokeWidth?: number | string }>;
+type Shortcut = [NavPage | 'appearance' | 'menu', string, LucideIcon];
 
-const PAGE_META: Record<NavPage, { label: string; icon: IconComp }> = {
-  dashboard: { label: 'Beranda', icon: Home },
-  setup: { label: 'Panduan Setup', icon: Compass },
-  'my-files': { label: 'File Saya', icon: FolderOpen },
-  sharing: { label: 'Berbagi', icon: Share2 },
-  help: { label: 'Bantuan', icon: HelpCircle },
-  activity: { label: 'Aktivitas', icon: Activity },
-  servers: { label: 'Servers', icon: Server },
-  storage: { label: 'Storage', icon: HardDrive },
-  network: { label: 'Jaringan', icon: Network },
-  containers: { label: 'Kontainer', icon: Box },
-  applications: { label: 'App Store', icon: LayoutGrid },
-  backups: { label: 'Backup', icon: Archive },
-  monitoring: { label: 'Monitoring', icon: LineChart },
-  logs: { label: 'Log Sistem', icon: ScrollText },
-  diagnostics: { label: 'Diagnostik', icon: Stethoscope },
-  users: { label: 'Pengguna', icon: Users },
-  terminal: { label: 'Terminal', icon: Terminal },
-  settings: { label: 'Pengaturan', icon: SlidersHorizontal },
-};
+const simple: Shortcut[] = [
+  ['dashboard', 'Beranda', Home],
+  ['my-files', 'File Saya', FolderClosed],
+  ['sharing', 'Berbagi', Users],
+  ['backups', 'Cadangan', CloudUpload],
+  ['setup', 'Panduan', Compass],
+  ['applications', 'App Store', LayoutGrid],
+];
 
-type DockEntry =
-  | { kind: 'page'; id: NavPage; disabled?: boolean }
-  | { kind: 'window'; id: WindowId; label: string }
-  | { kind: 'drawer'; id: 'menu' };
+const advanced: Shortcut[] = [
+  ['dashboard', 'Ringkasan', LayoutDashboard],
+  ['applications', 'Aplikasi', LayoutGrid],
+  ['storage', 'Storage', HardDrive],
+  ['monitoring', 'Monitoring', Activity],
+  ['activity', 'Aktivitas', History],
+  ['my-files', 'File Saya', FolderClosed],
+];
+
+const viewer: Shortcut[] = [
+  ['dashboard', 'Beranda', Home],
+  ['monitoring', 'Monitoring', Activity],
+  ['network', 'Jaringan', Network],
+  ['help', 'Bantuan', HelpCircle],
+];
+
+const phone = matchMedia('(max-width: 720px)');
+const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+
+function subscribePhone(update: () => void) {
+  phone.addEventListener('change', update);
+  return () => phone.removeEventListener('change', update);
+}
+
+function reducedMotionActive(): boolean {
+  if (typeof window === 'undefined') return true;
+  if (document.documentElement.dataset.motion === 'reduce') return true;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 function moveFocus(event: React.KeyboardEvent<HTMLElement>) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -78,103 +85,299 @@ function moveFocus(event: React.KeyboardEvent<HTMLElement>) {
   const last = buttons.length - 1;
   let next: number;
   switch (event.key) {
-    case 'ArrowLeft': next = index === 0 ? last : index - 1; break;
-    case 'ArrowRight': next = index === last ? 0 : index + 1; break;
-    case 'Home': next = 0; break;
-    case 'End': next = last; break;
-    default: return;
+    case 'ArrowLeft':
+      next = index === 0 ? last : index - 1;
+      break;
+    case 'ArrowRight':
+      next = index === last ? 0 : index + 1;
+      break;
+    case 'Home':
+      next = 0;
+      break;
+    case 'End':
+      next = last;
+      break;
+    default:
+      return;
   }
   event.preventDefault();
   buttons[next].focus();
 }
 
-export function FloatingDock({
-  activePage, uiMode, isAdmin, isViewerOnly, openWindows, minimizedWindows, activeWindow,
-  onFocusDesktop, onNavigate, onOpenWindow, drawerOpen, onOpenDrawer,
+function FloatingDockImpl({
+  activePage,
+  uiMode,
+  isAdmin,
+  activeWindow,
+  onFocusDesktop,
+  onOpenWindow,
+  onOpenPersonalization,
+  drawerOpen,
+  onOpenDrawer,
 }: FloatingDockProps) {
-  const advanced = uiMode === 'advanced';
-  const items: DockEntry[] = [{ kind: 'page', id: 'dashboard' }];
-  if (advanced) {
-    items.push({ kind: 'page', id: 'applications' });
-    if (!isViewerOnly) items.push({ kind: 'window', id: 'files', label: 'Files' });
-    items.push(
-      { kind: 'page', id: 'monitoring' },
-      { kind: 'page', id: 'storage' },
-      { kind: 'page', id: 'terminal', disabled: !isAdmin },
-    );
-  } else {
-    if (!isViewerOnly) items.push({ kind: 'page', id: 'my-files' });
-    items.push(
-      { kind: 'page', id: 'sharing' },
-      { kind: 'page', id: 'backups' },
-      { kind: 'page', id: 'setup' },
-      { kind: 'page', id: 'help' },
-    );
-    if (!isViewerOnly && openWindows.includes('files')) {
-      items.push({ kind: 'window', id: 'files', label: 'Files' });
-    }
-  }
-  items.push({ kind: 'window', id: 'settings', label: advanced ? 'Settings' : 'Tampilan' });
-  if (!items.some(item => item.kind === 'page' && item.id === activePage)) {
-    items.push({ kind: 'page', id: activePage });
-  }
-  items.push({ kind: 'drawer', id: 'menu' });
+  const compact = useSyncExternalStore(subscribePhone, () => phone.matches);
+  const [visible, setVisible] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
 
-  const foreground = activeWindow && !minimizedWindows.includes(activeWindow) ? activeWindow : null;
+  const dockPosRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const hideTimerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const pointerHoveredRef = useRef(false);
+  const touchStartYRef = useRef<number | null>(null);
+
+  const items = (!isAdmin ? viewer : uiMode === 'advanced' ? advanced : simple).slice(
+    0,
+    compact ? 4 : 6
+  );
+  if (!compact) items.push(['appearance', 'Tampilan', Palette]);
+  const otherPage = !items.some(([id]) => id === activePage);
+  items.push(['menu', 'Lainnya', Grip]);
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
+  const revealDock = useCallback(() => {
+    clearHideTimer();
+    setVisible(true);
+  }, [clearHideTimer]);
+
+  const scheduleHide = useCallback(() => {
+    clearHideTimer();
+    hideTimerRef.current = window.setTimeout(() => {
+      hideTimerRef.current = null;
+      if (!pointerHoveredRef.current && !focusWithin && !drawerOpen) {
+        setVisible(false);
+      }
+    }, 500);
+  }, [clearHideTimer, focusWithin, drawerOpen]);
+
+  useEffect(() => {
+    if (focusWithin || drawerOpen) {
+      clearHideTimer();
+      setVisible(true);
+    } else if (!pointerHoveredRef.current && visible) {
+      scheduleHide();
+    }
+  }, [focusWithin, drawerOpen, visible, clearHideTimer, scheduleHide]);
+
+  // Hide dock when tapping/clicking outside on touch or non-hovered screens.
+  useEffect(() => {
+    if (!visible) return;
+    const onOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (dockPosRef.current?.contains(target)) return;
+      if ((e.target as HTMLElement | null)?.closest?.('.kidea-dock-trigger')) return;
+      pointerHoveredRef.current = false;
+      setVisible(false);
+    };
+    document.addEventListener('pointerdown', onOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', onOutsidePointerDown);
+  }, [visible]);
+
+  useEffect(() => {
+    return () => {
+      clearHideTimer();
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    };
+  }, [clearHideTimer]);
+
+  const resetMagnification = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const nav = navRef.current;
+    if (!nav) return;
+    nav.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
+      btn.style.removeProperty('--mag-scale');
+      btn.style.removeProperty('--mag-lift');
+    });
+  }, []);
+
+  const handleDockPointerMove = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (!finePointer.matches || reducedMotionActive()) return;
+    const clientX = e.clientX;
+    if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      const nav = navRef.current;
+      if (!nav) return;
+      const radius = 132;
+      const buttons = nav.querySelectorAll<HTMLButtonElement>('button');
+      buttons.forEach((btn) => {
+        const rect = btn.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const dist = Math.abs(clientX - centerX);
+        if (dist >= radius) {
+          btn.style.setProperty('--mag-scale', '1');
+          btn.style.setProperty('--mag-lift', '0px');
+          return;
+        }
+        const ratio = Math.cos((dist / radius) * (Math.PI / 2));
+        const scale = 1 + ratio * 0.28;
+        const lift = -Math.round(ratio * 10 * 10) / 10;
+        btn.style.setProperty('--mag-scale', scale.toFixed(3));
+        btn.style.setProperty('--mag-lift', `${lift}px`);
+      });
+    });
+  }, []);
+
+  const handleTriggerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleTriggerTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartYRef.current === null) return;
+    const dy = touchStartYRef.current - (e.touches[0]?.clientY ?? touchStartYRef.current);
+    if (dy > 20) {
+      touchStartYRef.current = null;
+      revealDock();
+    }
+  };
 
   return (
-    <div className="kidea-dock-position">
-      <nav
-        aria-label="Dock cepat KIDEA"
-        className="kidea-dock"
-        style={{ '--dock-count': items.length } as React.CSSProperties}
-        onKeyDown={moveFocus}
+    <>
+      {/* Bottom-edge hot-zone + subtle pill indicator (does not occupy content layout space) */}
+      <div
+        className="kidea-dock-trigger"
+        data-hidden-dock={!visible || undefined}
+        onMouseEnter={() => {
+          pointerHoveredRef.current = true;
+          revealDock();
+        }}
+        onMouseLeave={() => {
+          pointerHoveredRef.current = false;
+          scheduleHide();
+        }}
+        onTouchStart={handleTriggerTouchStart}
+        onTouchMove={handleTriggerTouchMove}
       >
-        {items.map(item => {
-          const { icon: Icon, label } = item.kind === 'page'
-            ? PAGE_META[item.id]
-            : item.kind === 'drawer'
-              ? { icon: Grip, label: 'Semua Menu' }
-              : { icon: item.id === 'files' ? FolderOpen : Settings, label: item.label };
-          const current = item.kind === 'page' && item.id === activePage && !foreground;
-          const focused = item.kind === 'window' && item.id === foreground;
-          const open = item.kind === 'window' && openWindows.includes(item.id);
-          const minimized = item.kind === 'window' && minimizedWindows.includes(item.id);
-          const hint = minimized ? 'Diciutkan' : open && !focused ? 'Terbuka' : '';
+        <button
+          type="button"
+          className="kidea-dock-indicator"
+          aria-label={visible ? 'Sembunyikan Dock cepat KIDEA' : 'Tampilkan Dock cepat KIDEA'}
+          aria-expanded={visible}
+          onFocus={revealDock}
+          onClick={() => {
+            if (visible) setVisible(false);
+            else revealDock();
+          }}
+        >
+          <span aria-hidden="true" />
+        </button>
+      </div>
 
-          return (
-            <button
-              key={item.kind + '-' + item.id}
-              type="button"
-              className="kidea-dock-item"
-              data-shortcut={item.id}
-              data-open={open || undefined}
-              data-active={current || focused || undefined}
-              aria-label={label}
-              aria-current={current ? 'page' : undefined}
-              aria-pressed={item.kind === 'window' ? focused : undefined}
-              aria-description={hint || undefined}
-              aria-haspopup={item.kind !== 'page' ? 'dialog' : undefined}
-              aria-expanded={item.kind === 'drawer' ? drawerOpen : undefined}
-              aria-controls={item.kind === 'drawer' && drawerOpen ? 'kidea-sidebar' : undefined}
-              disabled={item.kind === 'page' && item.disabled}
-              onClick={event => {
-                if (item.kind === 'drawer') onOpenDrawer();
-                else if (item.kind === 'window') onOpenWindow(item.id, event.currentTarget);
-                else if (item.id === 'dashboard') onFocusDesktop();
-                else onNavigate(item.id);
-              }}
-            >
-              <span aria-hidden="true" className="kidea-dock-icon">
-                <Icon className="kidea-dock-glyph" strokeWidth={1.85} />
-              </span>
-              <span aria-hidden="true" className="kidea-dock-label">
-                {label}{hint && ' · ' + hint}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-    </div>
+      {/* Spring-animated macOS auto-hide floating dock */}
+      <div
+        ref={dockPosRef}
+        className="kidea-dock-position"
+        data-visible={visible ? 'true' : 'false'}
+        aria-hidden={!visible && !focusWithin}
+        onMouseEnter={() => {
+          pointerHoveredRef.current = true;
+          revealDock();
+        }}
+        onMouseLeave={() => {
+          pointerHoveredRef.current = false;
+          resetMagnification();
+          scheduleHide();
+        }}
+        onFocusCapture={() => {
+          setFocusWithin(true);
+          revealDock();
+        }}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setFocusWithin(false);
+            if (!pointerHoveredRef.current && !drawerOpen) {
+              scheduleHide();
+            }
+          }
+        }}
+      >
+        <nav
+          ref={navRef}
+          aria-label="Dock cepat KIDEA"
+          className="kidea-dock"
+          onPointerMove={handleDockPointerMove}
+          onPointerLeave={resetMagnification}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !drawerOpen) {
+              e.preventDefault();
+              e.stopPropagation();
+              setFocusWithin(false);
+              pointerHoveredRef.current = false;
+              setVisible(false);
+              (document.activeElement as HTMLElement | null)?.blur?.();
+              return;
+            }
+            moveFocus(e);
+          }}
+        >
+          {items.map(([id, label, Icon], index) => {
+            const more = id === 'menu';
+            const windowId: WindowId | null =
+              id === 'dashboard' || id === 'menu' ? null : (id as WindowId);
+            const isOpenWindow = Boolean(
+              windowId &&
+                (windowId === activeWindow || (windowId === 'my-files' && activeWindow === 'files'))
+            );
+            const current = !activeWindow && (id === 'dashboard' || (more && otherPage));
+            const hint = isOpenWindow ? 'Sedang aktif' : undefined;
+            return (
+              <React.Fragment key={id}>
+                {!compact && index === 4 && <span className="dock-divider" aria-hidden="true" />}
+                <button
+                  type="button"
+                  tabIndex={visible || focusWithin ? 0 : -1}
+                  data-shortcut={id}
+                  data-open={isOpenWindow || undefined}
+                  data-active={
+                    current ||
+                    isOpenWindow ||
+                    (more && (drawerOpen || (compact && activeWindow === 'appearance'))) ||
+                    undefined
+                  }
+                  aria-label={label}
+                  aria-current={current || isOpenWindow ? 'page' : undefined}
+                  aria-description={hint}
+                  title={hint ? `${label} · ${hint}` : label}
+                  aria-haspopup={more ? 'dialog' : undefined}
+                  aria-expanded={more ? drawerOpen : undefined}
+                  aria-controls={more && drawerOpen ? 'kidea-sidebar' : undefined}
+                  onClick={(event) => {
+                    if (id === 'menu') {
+                      onOpenDrawer();
+                    } else if (id === 'appearance') {
+                      onOpenPersonalization(event.currentTarget);
+                    } else if (id === 'dashboard') {
+                      onFocusDesktop();
+                    } else if (windowId) {
+                      onOpenWindow(windowId, event.currentTarget);
+                    }
+                    if (compact && id !== 'menu') {
+                      setVisible(false);
+                    }
+                  }}
+                >
+                  <span className="horizon-tile" data-icon={id}>
+                    <Icon strokeWidth={2} />
+                  </span>
+                  {label}
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </nav>
+      </div>
+    </>
   );
 }
+
+export const FloatingDock = memo(FloatingDockImpl);

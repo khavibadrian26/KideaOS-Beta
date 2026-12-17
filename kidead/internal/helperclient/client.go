@@ -27,6 +27,10 @@ type Client interface {
 	Reboot(ctx context.Context) (helperproto.PowerResult, error)
 	Shutdown(ctx context.Context) (helperproto.PowerResult, error)
 	RestartService(ctx context.Context, unit string) (helperproto.ServiceRestartResult, error)
+	SMBStatus(ctx context.Context) (helperproto.SMBStatusData, error)
+	SMBSync(ctx context.Context, params helperproto.SMBSyncParams) (helperproto.SMBSyncResult, error)
+	SMBSetUser(ctx context.Context, params helperproto.SMBUserSetParams) (helperproto.SMBUserResult, error)
+	SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error)
 }
 
 // UnixClient connects to kidea-helper over a Unix domain socket with short timeouts.
@@ -192,5 +196,29 @@ func (c *UnixClient) Shutdown(ctx context.Context) (helperproto.PowerResult, err
 func (c *UnixClient) RestartService(ctx context.Context, unit string) (helperproto.ServiceRestartResult, error) {
 	var data helperproto.ServiceRestartResult
 	err := c.call(ctx, helperproto.ActionServiceRestart, helperproto.ServiceRestartParams{Unit: unit}, &data)
+	return data, err
+}
+
+func (c *UnixClient) SMBStatus(ctx context.Context) (helperproto.SMBStatusData, error) {
+	var data helperproto.SMBStatusData
+	err := c.call(ctx, helperproto.ActionSMBStatus, nil, &data)
+	return data, err
+}
+
+func (c *UnixClient) SMBSync(ctx context.Context, params helperproto.SMBSyncParams) (helperproto.SMBSyncResult, error) {
+	var data helperproto.SMBSyncResult
+	err := c.call(ctx, helperproto.ActionSMBSync, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) SMBSetUser(ctx context.Context, params helperproto.SMBUserSetParams) (helperproto.SMBUserResult, error) {
+	var data helperproto.SMBUserResult
+	err := c.call(ctx, helperproto.ActionSMBUserSet, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error) {
+	var data helperproto.SMBUserResult
+	err := c.call(ctx, helperproto.ActionSMBUserRemove, params, &data)
 	return data, err
 }

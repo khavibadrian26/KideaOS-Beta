@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Archive,
   ArrowLeft,
   ArrowRight,
@@ -26,9 +25,7 @@ import { translateFriendlyError, type FriendlyGuidance } from '../utils/friendly
 import { validatePassword } from '../utils/passwordValidation';
 import { isPreviewRuntime } from '../utils/runtimeMode';
 import {
-  getBackupStatuses,
-  getRemoteAccessStatus,
-  getSampleFileStatus,
+  type SetupProgress,
   sanitizeShareFolderName,
   type BeginnerSetupState,
   type InstallPath,
@@ -41,6 +38,8 @@ interface SetupWizardViewProps {
   online: boolean;
   authEnabled: boolean;
   currentUser?: UserAccount;
+  progress: SetupProgress;
+  onOverview: (value: StorageOverview) => void;
   setupState: BeginnerSetupState;
   onUpdateSetup: (next: BeginnerSetupState) => void;
   onAuthChanged: () => void;
@@ -50,11 +49,11 @@ interface SetupWizardViewProps {
 }
 
 const STEP_SHORT_TITLES: Record<1 | 2 | 3 | 4 | 5, string> = {
-  1: 'Siapkan folder bersama',
-  2: 'Periksa disk tanpa mengubah data',
-  3: 'Buat folder bersama',
+  1: 'Akun pemilik',
+  2: 'Periksa perangkat',
+  3: 'Bagikan folder',
   4: 'Uji file contoh',
-  5: 'Backup & uji pemulihan',
+  5: 'Uji pemulihan',
 };
 
 function isSystemDiskMount(mount: string): boolean {
@@ -65,22 +64,30 @@ function isSystemDiskMount(mount: string): boolean {
 export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
   metrics,
   online,
-  setupState,
-  onUpdateSetup,
+  setupState: savedState, progress, onOverview, currentUser,
+  onUpdateSetup: saveStep,
   onAuthChanged,
   onNavigate,
   onOpenWindow,
   onToast,
 }) => {
   const isPreview = isPreviewRuntime(metrics);
-  const step = setupState.currentStep;
+  // Enter at the first unmet prerequisite. Manual review stays on the chosen step.
+  const [step, showStep] = useState(progress.nextStep);
+  const setupState = { ...savedState, currentStep: step };
+  const onUpdateSetup = (next: BeginnerSetupState) => {
+    if (step !== next.currentStep) {
+      showStep(next.currentStep);
+      document.getElementById('main-content')?.scrollTo(0, 0);
+    }
+    saveStep(next);
+  };
 
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [overview, setOverview] = useState<StorageOverview | null>(null);
   const [loadingCheck, setLoadingCheck] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [friendlyErr, setFriendlyErr] = useState<FriendlyGuidance | null>(null);
-  const [mobileProgressOpen, setMobileProgressOpen] = useState(false);
 
   // Step 1 owner setup (only shown when no admin with password exists, or if user expands optional path/tech)
   const [showPathOptions, setShowPathOptions] = useState(false);
@@ -100,6 +107,7 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
   const [formatPhrase, setFormatPhrase] = useState('');
 
   // Step 3 share state
+  const [folderReady, setFolderReady] = useState('');
   const [folderInput, setFolderInput] = useState(setupState.shareFolderName);
   const [selectedUsers, setSelectedUsers] = useState<string[]>(setupState.shareAllowedUsers);
   const [copiedAddr, setCopiedAddr] = useState<'win' | 'mac' | null>(null);
@@ -123,14 +131,13 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
       const [uList, ov] = await Promise.all([api.listUsers(), api.getStorageOverview()]);
       setUsers(uList);
       setOverview(ov);
+      onOverview(ov);
 
       const configuredOwner = uList.find((u) => u.role === 'admin' && u.hasPassword);
       if (configuredOwner && !setupState.ownerAccountUsername) {
         onUpdateSetup({
           ...setupState,
           ownerAccountUsername: configuredOwner.username,
-          deviceChecked: true,
-          selectedDiskMount: setupState.selectedDiskMount || ov.disks[0]?.mountPoint || null,
           shareAllowedUsers:
             setupState.shareAllowedUsers.length > 0
               ? setupState.shareAllowedUsers
@@ -158,7 +165,6 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
 
   const setStep = (nextStep: 1 | 2 | 3 | 4 | 5) => {
     setFriendlyErr(null);
-    setMobileProgressOpen(false);
     onUpdateSetup({ ...setupState, currentStep: nextStep });
   };
 
@@ -274,25 +280,39 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
       if (!rootList.items.some((it) => it.isDir && it.path.toLowerCase() === sharePath.toLowerCase())) {
         await api.createFolder(sharePath);
       }
-      if (
-        !ov.shares.some(
-          (s) =>
-            s.path.toLowerCase() === sharePath.toLowerCase() ||
-            s.name.toLowerCase() === cleanName.toLowerCase()
-        )
-      ) {
+      setFolderReady(sharePath);
+      if (sharePath !== setupState.sharePath) {
+        setSamplePreview(null);
+        setRestoredContentPreview(null);
+      }
+      const existingShare = ov.shares?.find(
+        (s) =>
+          s.path.toLowerCase() === sharePath.toLowerCase() ||
+          s.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (!existingShare) {
         await api.addShare({
           name: cleanName,
           path: sharePath,
           protocol: 'SMB',
-          access: `Khusus: ${selectedUsers.join(', ')} (Tamu Nonaktif)`,
+          access: 'Read/Write',
           description: `Folder berbagi jaringan lokal untuk ${selectedUsers.join(', ')}`,
+          allowedUsers: selectedUsers,
         });
+      } else {
+        await api.updateShareUsers(existingShare.id, selectedUsers);
       }
 
-      setOverview(await api.getStorageOverview());
+      const refreshed = await api.getStorageOverview();
+      setOverview(refreshed);
+      onOverview(refreshed);
       onUpdateSetup({
         ...setupState,
+        ...(sharePath !== setupState.sharePath ? {
+          sampleFileCreatedLocally: false, remoteAccessConfirmedByUser: false,
+          remoteAccessConfirmedAt: null, remoteConfirmedBy: undefined, backupCopied: false, restoreTested: false,
+          lastRestoreVerifiedAt: null, restoreTargetPath: null, backupOnSeparateDeviceVerified: false,
+        } : {}),
         shareFolderName: cleanName,
         sharePath,
         shareCreated: true,
@@ -302,7 +322,7 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
         'success',
         isPreview
           ? `Folder ${cleanName} dibuat lokal (Mode demo: berbagi jaringan belum aktif).`
-          : `Berbagi folder "${cleanName}" siap untuk ${selectedUsers.join(', ')}.`
+          : `Konfigurasi "${cleanName}" disimpan. Periksa status jaringan di Berbagi.`
       );
     } catch (err) {
       setFriendlyErr(translateFriendlyError(err, 'menyiapkan berbagi folder'));
@@ -369,25 +389,16 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
     setBusyAction('backup-copy');
     try {
       const samplePath = `${sharePath}/halo-kidea.txt`;
-      let content = samplePreview;
-      if (!content) {
-        try {
-          content = (await api.readFile(samplePath)).content;
-        } catch {
-          content = `Salinan contoh KIDEA (${new Date().toISOString()})`;
-          await api.writeFile(samplePath, content);
-        }
-      }
+      const content = samplePreview ?? (await api.readFile(samplePath)).content;
 
       await api.createFolder(cleanTarget);
       await api.writeFile(`${cleanTarget}/halo-kidea-backup.txt`, content);
 
       // Honestly detect whether backup physically sits on a separate disk/device
       const disks = overview?.disks || metrics.disks;
-      const separatePhysicalDisk = !isPreview && disks.length > 1;
-      const physicalNote = separatePhysicalDisk
-        ? 'Terdeteksi lebih dari satu disk fisik di sistem (pastikan tujuan mengarah ke disk kedua).'
-        : disks.length <= 1
+      const physicalNote = !isPreview && disks.length > 1
+        ? 'Ada beberapa volume. Lokasi salinan pada perangkat lain belum terverifikasi.'
+        : disks.length === 1
         ? 'Lokasi fisik perangkat terpisah belum bisa diverifikasi (hanya 1 penyimpanan terdeteksi)'
         : 'Lokasi fisik perangkat terpisah belum bisa diverifikasi';
 
@@ -448,9 +459,9 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
     }
   };
 
-  const sampleStatus = getSampleFileStatus(setupState, isPreview);
-  const remoteStatus = getRemoteAccessStatus(setupState, isPreview);
-  const backupStatuses = getBackupStatuses(setupState, isPreview);
+  const { sample: sampleStatus, remote: remoteStatus, backup: backupStatuses } = progress;
+  const published = !isPreview && progress.configured && overview?.smbStatus?.running &&
+    overview.smbStatus.activeShares?.some(name => name.toLowerCase() === setupState.shareFolderName.toLowerCase());
 
   const nonSystemDisks = (overview?.disks || metrics.disks).filter(
     (d) => !isSystemDiskMount(d.mountPoint)
@@ -465,56 +476,19 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
     window.setTimeout(() => setCopiedAddr(null), 1800);
   };
 
-  const isStepComplete = (n: 1 | 2 | 3 | 4 | 5) =>
-    (n === 1 && Boolean(validExistingOwner || setupState.ownerAccountUsername)) ||
-    (n === 2 && setupState.deviceChecked) ||
-    (n === 3 && setupState.shareCreated) ||
-    (n === 4 && setupState.sampleFileCreatedLocally) ||
-    (n === 5 && setupState.restoreTested);
+  const isStepComplete = (n: number) => n <= progress.completed;
 
   return (
-    <div className="max-w-[1160px] mx-auto px-3 sm:px-5 lg:px-6 pt-4 pb-12 space-y-4">
-      {/* Header */}
-      <div className="kidea-panel p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+    <div className="horizon-guide kidea-panel">
+      <header>
         <div>
-          <h1 className="text-lg sm:text-xl font-medium text-[var(--text-primary)]">
-            Siapkan Folder Bersama
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Panduan bertahap tanpa terminal. Kemajuan Anda tersimpan otomatis jika halaman ditutup atau koneksi terputus.
-          </p>
+          <h1>Panduan Setup</h1>
+          <p>{progress.completed} dari 5 selesai{isPreview ? ' dalam demo' : ''}. {isPreview && 'File dibuat secara lokal. Berbagi jaringan belum aktif.'}</p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('dashboard')}
-          className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs"
-        >
-          <ArrowLeft className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
-          <span>Kembali ke Beranda</span>
+        <button type="button" onClick={() => onNavigate('dashboard')} className="kidea-btn-secondary">
+          <ArrowLeft size={16} /> Beranda
         </button>
-      </div>
-
-      {/* Preview Mode Honest Banner */}
-      {isPreview && (
-        <div
-          role="status"
-          className="kidea-panel border border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] p-3.5 flex items-start gap-2.5 text-xs"
-        >
-          <AlertTriangle
-            className="w-4 h-4 text-[var(--status-warning)] shrink-0 mt-0.5"
-            strokeWidth={1.5}
-          />
-          <div>
-            <span className="font-medium text-[var(--text-primary)]">
-              Mode demo: berbagi ke perangkat lain belum aktif.{' '}
-            </span>
-            <span className="text-[var(--text-secondary)]">
-              Di Windows Preview, pembuatan folder & file berjalan lokal di perangkat ini saja. Berbagi ke komputer/HP lain serta pemulihan penuh baru aktif saat dijalankan di KideaOS Linux.
-            </span>
-          </div>
-        </div>
-      )}
+      </header>
 
       {/* Offline / Friendly Error Banner */}
       {(!online || friendlyErr) && (
@@ -550,81 +524,15 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
         </div>
       )}
 
-      {/* Compact Mobile Progress Bar + Toggleable "Lihat progres" (390px friendly) */}
-      <div className="sm:hidden kidea-panel p-3.5 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-xs font-medium text-[var(--text-primary)] truncate">
-              Langkah {step} dari 5 · {STEP_SHORT_TITLES[step]}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setMobileProgressOpen((v) => !v)}
-            aria-expanded={mobileProgressOpen}
-            className="kidea-btn-secondary inline-flex items-center gap-1 px-3 min-h-[44px] text-xs shrink-0"
-          >
-            <span>Lihat progres</span>
-            <ChevronDown
-              className={`w-4 h-4 transition-transform ${mobileProgressOpen ? 'rotate-180' : ''}`}
-              strokeWidth={1.5}
-            />
+      <nav aria-label="Tahapan setup" className="horizon-stages">
+        {([1, 2, 3, 4, 5] as const).map(num => (
+          <button key={num} type="button" onClick={() => setStep(num)}
+            aria-label={`Langkah ${num} · ${STEP_SHORT_TITLES[num]}${isStepComplete(num) ? ', selesai' : ''}`}
+            aria-current={step === num ? 'step' : undefined}>
+            <span>{isStepComplete(num) ? <Check size={17} /> : num}</span>
+            <span>{STEP_SHORT_TITLES[num]}</span>
           </button>
-        </div>
-
-        {mobileProgressOpen && (
-          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
-            {([1, 2, 3, 4, 5] as const).map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setStep(n)}
-                className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-left text-xs font-medium flex items-center justify-between gap-2 ${
-                  step === n
-                    ? 'kidea-tab-active border-[var(--accent)]'
-                    : 'bg-[var(--bg-inset)] border-[var(--border-default)] text-[var(--text-secondary)]'
-                }`}
-              >
-                <span>
-                  Langkah {n} dari 5 · {STEP_SHORT_TITLES[n]}
-                </span>
-                {isStepComplete(n) && (
-                  <CheckCircle2 className="w-4 h-4 text-[var(--status-success)] shrink-0" strokeWidth={1.5} />
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Desktop Stepper */}
-      <nav aria-label="Tahapan setup" className="hidden sm:grid sm:grid-cols-5 gap-2">
-        {([1, 2, 3, 4, 5] as const).map((num) => {
-          const active = step === num;
-          return (
-            <button
-              key={num}
-              type="button"
-              onClick={() => setStep(num)}
-              aria-current={active ? 'step' : undefined}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-left text-xs font-medium flex items-center justify-between gap-2 transition-colors ${
-                active
-                  ? 'kidea-tab-active border-[var(--accent)]'
-                  : 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <span className="truncate">
-                {num}. {STEP_SHORT_TITLES[num]}
-              </span>
-              {isStepComplete(num) && (
-                <CheckCircle2
-                  className="w-4 h-4 text-[var(--status-success)] shrink-0"
-                  strokeWidth={1.5}
-                />
-              )}
-            </button>
-          );
-        })}
+        ))}
       </nav>
 
       {/* STEP 1: Satu Aksi Utama + Penetapan Pemilik Hanya Jika Belum Ada */}
@@ -633,10 +541,10 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="kidea-widget-title text-[var(--text-primary)]">
-                Langkah 1 dari 5 — Siapkan folder bersama
+                Langkah 1 dari 5 — Akun pemilik
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-1">
-                Tujuan awal ini membuat satu folder yang bisa dibuka anggota terpilih lalu memastikan filenya aman dengan cadangan.
+                Akun pemilik mengatur perangkat dan memilih siapa yang bisa membuka folder.
               </p>
             </div>
             <LearnButton topic="goal" />
@@ -787,7 +695,7 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
                 disabled={busyAction === 'owner'}
                 className="kidea-btn-primary inline-flex items-center gap-2 px-4 min-h-[44px] md:min-h-0 md:h-9 text-xs"
               >
-                <span>{busyAction === 'owner' ? 'Menyimpan...' : 'Siapkan folder bersama'}</span>
+                <span>{busyAction === 'owner' ? 'Menyimpan...' : 'Lanjutkan ke perangkat'}</span>
                 <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
               </button>
             </div>
@@ -966,12 +874,13 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
             </button>
             <button
               type="button"
+              disabled={!overview?.disks.some(disk => disk.totalBytes > 0)}
               onClick={() =>
-                onUpdateSetup({ ...setupState, deviceChecked: true, currentStep: 3 })
+                onUpdateSetup({ ...setupState, selectedDiskMount: overview?.disks.find(disk => disk.totalBytes > 0)?.mountPoint ?? null, deviceChecked: true, currentStep: 3 })
               }
               className="kidea-btn-primary inline-flex items-center gap-2 px-4 min-h-[44px] md:min-h-0 md:h-9 text-xs"
             >
-              <span>Pakai Penyimpanan Siap Pakai & Lanjut</span>
+              <span>Gunakan penyimpanan ini</span>
               <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
             </button>
           </div>
@@ -1077,24 +986,38 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
                     : 'Buat Folder Bersama'}
                 </span>
               </button>
-              {setupState.shareCreated && (
+              {progress.configured && (
                 <span className="inline-flex items-center gap-1.5 text-xs text-[var(--status-success)] font-medium">
                   <CheckCircle2 className="w-4 h-4" strokeWidth={1.5} />
-                  Folder {setupState.shareFolderName} siap {isPreview ? '(Mode demo)' : ''}
+                  Konfigurasi {setupState.shareFolderName} tersimpan {isPreview ? '(Mode demo)' : ''}
                 </span>
               )}
             </div>
           </form>
 
-          {/* Show usable address + copy ONLY when genuinely active on Linux! */}
+          {folderReady && !progress.configured && (
+            <p role="status" className="text-sm text-[var(--text-secondary)]">
+              Folder {folderReady} sudah ada. Coba simpan kembali izin berbagi tanpa membuat folder baru.
+            </p>
+          )}
+          {/* Show usable address + copy ONLY when SMB helper & smbd are genuinely active! */}
           {setupState.shareCreated &&
-            (isPreview ? (
+            (!published ? (
               <div className="rounded-2xl border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] p-4 text-xs space-y-1">
                 <div className="font-medium text-[var(--text-primary)]">
-                  Mode demo: berbagi ke perangkat lain belum aktif
+                  {isPreview
+                    ? 'Mode demo: berbagi ke perangkat lain belum aktif'
+                    : !overview?.smbStatus?.helperAvailable
+                    ? 'Helper SMB belum terhubung'
+                    : !overview?.smbStatus?.installed
+                    ? 'Layanan Samba (smbd) belum terpasang'
+                    : !overview.smbStatus.running ? 'Layanan Samba (smbd) sedang berhenti' : 'Folder belum aktif di jaringan'}
                 </div>
                 <p className="text-[var(--text-secondary)]">
-                  Folder lokal berhasil dicatat, namun layanan berbagi ke Windows Explorer atau Finder Mac belum berjalan di Windows Preview sehingga alamat jaringan belum ditampilkan.
+                  {isPreview
+                    ? 'Folder lokal berhasil dicatat, namun layanan berbagi ke Windows Explorer atau Finder Mac belum berjalan di Windows Preview sehingga alamat jaringan belum ditampilkan.'
+                    : overview?.smbStatus?.detail ||
+                      'Folder sudah dicatat, tetapi layanan berbagi jaringan SMB belum aktif sehingga alamat folder belum dapat digunakan dari perangkat lain. Buka menu Berbagi untuk mengatur kata sandi SMB dan sinkronisasi.'}
                 </p>
               </div>
             ) : (
@@ -1155,7 +1078,7 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={!setupState.shareCreated}
+              disabled={!progress.configured}
               onClick={() => setStep(4)}
               className="kidea-btn-primary inline-flex items-center gap-2 px-4 min-h-[44px] md:min-h-0 md:h-9 text-xs disabled:opacity-45"
             >
@@ -1233,7 +1156,7 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
               </div>
               {isPreview ? (
                 <p className="text-[var(--text-secondary)]">
-                  Karena ini Windows Preview, uji buka dari laptop/HP lain belum tersedia. Status tetap dibedakan agar jujur.
+                  Uji akses dari perangkat lain belum tersedia di demo. Anda bisa melanjutkan simulasi cadangan.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1246,9 +1169,10 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
                       onUpdateSetup({
                         ...setupState,
                         remoteAccessConfirmedByUser: true,
+                        remoteConfirmedBy: currentUser?.username,
                         remoteAccessConfirmedAt: new Date().toLocaleString('id-ID'),
                       });
-                      onToast('success', 'Dicatat: Dikonfirmasi pengguna.');
+                      onToast('success', 'Konfirmasi akses dari perangkat lain dicatat.');
                     }}
                     className="kidea-btn-secondary px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs"
                   >
@@ -1278,7 +1202,7 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={!setupState.sampleFileCreatedLocally}
+              disabled={!sampleStatus.created}
               onClick={() => setStep(5)}
               className="kidea-btn-primary inline-flex items-center gap-2 px-4 min-h-[44px] md:min-h-0 md:h-9 text-xs disabled:opacity-45"
             >
@@ -1369,12 +1293,12 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
               <button
                 type="button"
                 disabled={busyAction === 'backup-copy'}
-                onClick={handleCopyBackup}
+                onClick={sampleStatus.created ? handleCopyBackup : () => setStep(4)}
                 className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3.5 min-h-[44px] md:min-h-0 md:h-9 text-xs"
               >
                 <Archive className="w-4 h-4 text-[var(--accent)]" strokeWidth={1.5} />
                 <span>
-                  {busyAction === 'backup-copy' ? 'Menyalin...' : 'Salin ke Cadangan'}
+                  {busyAction === 'backup-copy' ? 'Menyalin...' : sampleStatus.created ? 'Salin ke Cadangan' : 'Buat file contoh dulu'}
                 </span>
               </button>
             </div>

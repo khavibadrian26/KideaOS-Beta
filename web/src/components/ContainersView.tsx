@@ -151,7 +151,7 @@ export const ContainersView: React.FC<ContainersViewProps> = ({
                 disabled={!dockerAvailable || a.status !== 'running' || a.scheme === 'tcp'}
                 onClick={() => window.open(buildAppLaunchUrl(a), '_blank', 'noopener,noreferrer')}
                 className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
-                title={dockerAvailable ? `Buka ${buildAppLaunchUrl(a)}` : 'Tidak aktif pada Preview Runtime'}
+                title={dockerAvailable ? `Buka ${buildAppLaunchUrl(a)}` : 'Docker tidak tersedia'}
               >
                 <ExternalLink className="w-4 h-4" strokeWidth={1.5} />
               </button>
@@ -227,7 +227,7 @@ export const ContainersView: React.FC<ContainersViewProps> = ({
           <h1 className="text-xl font-medium text-[var(--text-primary)]">Containers</h1>
           <p className="text-xs text-[var(--text-secondary)]">
             {runningCount}/{totalInstalled} running ·{' '}
-            {dockerAvailable ? 'Docker Compose Engine Active' : 'Preview Runtime (Docker binary unavailable)'}
+            {dockerAvailable ? 'Docker Compose Engine Active' : 'Docker tidak tersedia'}
           </p>
         </div>
 

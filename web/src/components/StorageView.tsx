@@ -19,6 +19,7 @@ import {
   Plus,
   RefreshCw,
 } from 'lucide-react';
+import { canRemoveItem } from '../utils/storageSummary';
 import { api, formatBytes } from '../api';
 import type { BlockDeviceInfo, FileItem, ShareConfig, StorageOverview, StorageVolume } from '../types';
 import { DataTable, type ColumnDef } from './ui/DataTable';
@@ -63,12 +64,13 @@ function renderBlockChildren(children?: BlockDeviceInfo[], depth = 0): React.Rea
 }
 
 interface StorageViewProps {
+  simpleMode: boolean;
   compact: boolean;
   readOnly: boolean;
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
 
-export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, readOnly }) => {
+export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, readOnly, simpleMode }) => {
   const [tab, setTab] = useState<'volumes' | 'files' | 'shares'>('volumes');
   const [overview, setOverview] = useState<StorageOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -181,6 +183,9 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
     setTimeout(() => setCopiedId(null), 1500);
   };
 
+  const smbStatus = overview?.smbStatus;
+  const smbLive = Boolean(smbStatus?.helperAvailable && smbStatus?.installed && smbStatus?.running);
+
   const shareColumns = useMemo<ColumnDef<ShareConfig>[]>(
     () => [
       {
@@ -202,50 +207,75 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
       },
       {
         id: 'access',
-        header: 'Access',
+        header: 'Access & Users',
         accessor: (s) => s.access,
-        render: (s) => <span className="text-[var(--text-secondary)]">{s.access}</span>,
+        render: (s) => (
+          <div>
+            <div className="text-[var(--text-secondary)]">{s.access}</div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              {s.allowedUsers && s.allowedUsers.length > 0 ? s.allowedUsers.join(', ') : 'Belum ada pengguna'}
+            </div>
+          </div>
+        ),
       },
       {
         id: 'mount',
         header: 'SMB Endpoint',
         accessor: (s) => s.mountWin,
-        render: (s) => (
-          <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--accent)]">
-            <span>{s.mountWin}</span>
-            <button
-              onClick={() => copyText(s.id, s.mountWin)}
-              className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
-              title="Copy SMB path"
-            >
-              {copiedId === s.id ? (
-                <Check className="w-3 h-3 text-[var(--status-success)]" />
-              ) : (
-                <Copy className="w-3 h-3" />
+        render: (s) => {
+          const activeInSamba = (smbStatus?.activeShares ?? []).some(
+            (n) => n.toLowerCase() === s.name.toLowerCase()
+          );
+          const published = smbLive && s.enabled && (s.allowedUsers?.length ?? 0) > 0 && activeInSamba;
+          return (
+            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--accent)]">
+              <span className={published ? '' : 'text-[var(--text-muted)]'}>
+                {published ? s.mountWin : `${s.mountWin} (belum aktif)`}
+              </span>
+              {published && (
+                <button
+                  onClick={() => copyText(s.id, s.mountWin)}
+                  className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+                  title="Copy SMB path"
+                >
+                  {copiedId === s.id ? (
+                    <Check className="w-3 h-3 text-[var(--status-success)]" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                </button>
               )}
-            </button>
-          </div>
-        ),
+            </div>
+          );
+        },
       },
       {
         id: 'enabled',
         header: 'Status',
         accessor: (s) => (s.enabled ? 'active' : 'disabled'),
-        render: (s) => (
-          <button
-            onClick={async () => {
-              await api.toggleShare(s.id);
-              loadOverview();
-            }}
-            className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-              s.enabled
-                ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
-                : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
-            }`}
-          >
-            {s.enabled ? 'Active' : 'Disabled'}
-          </button>
-        ),
+        render: (s) => {
+          const activeInSamba = (smbStatus?.activeShares ?? []).some(
+            (n) => n.toLowerCase() === s.name.toLowerCase()
+          );
+          const published = smbLive && s.enabled && (s.allowedUsers?.length ?? 0) > 0 && activeInSamba;
+          return (
+            <button
+              onClick={async () => {
+                await api.toggleShare(s.id);
+                loadOverview();
+              }}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                published
+                  ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                  : s.enabled
+                  ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                  : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {published ? 'Aktif (SMB)' : s.enabled ? 'Tersimpan (SMB off)' : 'Disabled'}
+            </button>
+          );
+        },
       },
       {
         id: 'actions',
@@ -264,7 +294,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
         ),
       },
     ],
-    [copiedId]
+    [copiedId, smbLive, smbStatus]
   );
 
   const fileColumns = useMemo<ColumnDef<FileItem>[]>(
@@ -331,18 +361,18 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             )}
-            <button
+            {canRemoveItem(f, simpleMode) && <button
               onClick={() => setDeleteFileTarget(f)}
               className="p-1 rounded hover:bg-[var(--status-danger-bg)] text-[var(--text-secondary)] hover:text-[var(--status-danger)]"
-              title="Delete"
+              title="Hapus"
             >
               <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            </button>}
           </div>
         ),
       },
     ],
-    []
+    [simpleMode]
   );
 
   if (loadingOverview && !overview) return <div className="p-5"><TableSkeleton /></div>;
@@ -356,7 +386,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
         <div>
           <h1 className="text-xl font-medium text-[var(--text-primary)]">Storage & NAS</h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Pantau disk dan kelola berkas NAS. Konfigurasi berbagi belum mengaktifkan layanan SMB/NFS.
+            Pantau disk, kelola berkas NAS, dan sinkronkan folder berbagi SMB sesuai ketersediaan layanan Samba.
           </p>
         </div>
 
@@ -666,18 +696,43 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
       {/* TAB 3: Network Shares */}
       {!readOnly && tab === 'shares' && overview && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-[var(--text-secondary)] inline-flex items-center gap-2">
               <Share2 className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
-              SMB & NFS Share Configuration
+              <span>
+                SMB & NFS Share Configuration ·{' '}
+                {smbLive
+                  ? `Samba aktif (${smbStatus?.shareCount ?? 0} share)`
+                  : smbStatus?.detail || 'Layanan SMB belum aktif'}
+              </span>
             </span>
-            <button
-              onClick={() => setShowAddShare((v) => !v)}
-              className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
-            >
-              <Plus className="w-4 h-4" strokeWidth={1.5} />
-              Add Share
-            </button>
+            <div className="flex items-center gap-2">
+              {smbStatus?.helperAvailable && smbStatus?.installed && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await api.syncSMBShares();
+                      onToast('success', 'Konfigurasi SMB disinkronkan.');
+                      loadOverview();
+                    } catch (e) {
+                      onToast('error', e instanceof Error ? e.message : 'Gagal sinkronisasi SMB.');
+                    }
+                  }}
+                  className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  <span>Sync SMB</span>
+                </button>
+              )}
+              <button
+                onClick={() => setShowAddShare((v) => !v)}
+                className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+              >
+                <Plus className="w-4 h-4" strokeWidth={1.5} />
+                Add Share
+              </button>
+            </div>
           </div>
 
           {showAddShare && (
@@ -810,7 +865,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
         confirmLabel="Delete"
         onCancel={() => setDeleteFileTarget(null)}
         onConfirm={async () => {
-          if (deleteFileTarget) {
+          if (deleteFileTarget && canRemoveItem(deleteFileTarget, simpleMode)) {
             await api.deleteFile(deleteFileTarget.path);
             setDeleteFileTarget(null);
             onToast('info', 'Item deleted from NAS storage.');

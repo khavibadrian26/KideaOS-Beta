@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useEffect, useId, useState } from 'react';
+import React, { memo, useEffect, useId, useState } from 'react';
 import {
   AlertCircle, AlertTriangle, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight,
   CheckCircle2, ChevronRight, Clock3, Cpu, FolderOpen, Globe, HardDrive,
   MemoryStick, Network, Server, type LucideIcon,
 } from 'lucide-react';
 import { formatBytes, formatRateKBps, formatUptime } from '../api';
-import type { DiagnosisReport, LogEntry, NavPage, ServerNode, SystemMetrics } from '../types';
+import type { DiagnosisReport, LogEntry, ServerNode, StorageOverview, SystemMetrics } from '../types';
 import { isPreviewRuntime } from '../utils/runtimeMode';
+import { storageSummary } from '../utils/storageSummary';
 import { NAV_GROUPS } from './Sidebar';
 import { buildSmoothPath } from './ui/MetricChart';
 import type { WindowId } from './ui/WindowManager';
@@ -17,7 +18,8 @@ import './DashboardView.css';
 
 interface DashboardViewProps extends DashboardAppsProps {
   metrics: SystemMetrics;
-  wallpaper: { src: string; position: string };
+  overview: StorageOverview | null;
+  catalogError: boolean;
   nodes: ServerNode[];
   logs: LogEntry[];
   diagnosis: DiagnosisReport | null;
@@ -32,7 +34,7 @@ type Navigate = DashboardViewProps['onNavigate'];
 
 function Trend({ values }: { values: number[] }) {
   const id = useId();
-  if (values.length < 2) return null;
+  if (values.length < 2 || !values.every(Number.isFinite)) return <span className="overview-placeholder">Menunggu sampel</span>;
   const low = Math.min(...values);
   const range = Math.max(4, Math.max(...values) - low);
   const path = buildSmoothPath(values.map((value, i) => ({
@@ -65,20 +67,22 @@ function Resource({ icon: Icon, label, tone, value, caption, onClick, children }
   return (
     <button type="button" className="overview-panel overview-resource" data-tone={tone} onClick={onClick}>
       <span className="overview-label">
-        <span><Icon size={17} /></span>{label}<ArrowUpRight size={15} />
+        <Icon size={18} />{label}<ArrowUpRight size={15} />
       </span>
-      <span className="overview-reading"><strong>{value}</strong>{children}</span>
-      <span className="overview-caption">{caption}</span>
+      <span className="overview-reading"><strong>{value}</strong>
+        <span className="overview-caption">{caption}</span>
+      </span>
+      {children}
     </button>
   );
 }
 
 function Resources({ metrics: m, onNavigate, online }: Pick<DashboardViewProps, 'metrics' | 'onNavigate' | 'online'>) {
-  const disk = m.disks[0];
+
   const interfaces = m.netInterfaces?.filter(n => n.ipv4) ?? [];
   const network = interfaces[0];
   const history = m.history ?? [];
-  const percent = (v: number) => <>{Math.round(v)}<small>%</small></>;
+  const percent = (v: number) => !Number.isFinite(v) ? '—' : <>{Math.round(v)}<small>%</small></>;
   return (
     <section aria-label="Sumber daya server" className="overview-resources">
       <Resource
@@ -89,25 +93,14 @@ function Resources({ metrics: m, onNavigate, online }: Pick<DashboardViewProps, 
         <Trend values={history.map(h => h.cpuPercent)} />
       </Resource>
       <Resource
-        icon={MemoryStick} label="Memori" tone="violet" value={percent(m.memPercent)}
+        icon={MemoryStick} label="RAM" tone="violet" value={percent(m.memPercent)}
         caption={`${formatBytes(m.memUsedBytes)} dari ${formatBytes(m.memTotalBytes)}`}
         onClick={() => onNavigate('monitoring')}
       >
         <Trend values={history.map(h => h.memPercent)} />
       </Resource>
       <Resource
-        icon={HardDrive} label="Penyimpanan" tone="teal" value={disk ? percent(disk.usedPercent) : '—'}
-        caption={disk ? `${formatBytes(disk.usedBytes)} dari ${formatBytes(disk.totalBytes)}` : 'Volume belum terdeteksi'}
-        onClick={() => onNavigate('storage')}
-      >
-        {disk && (
-          <span className="overview-capacity" aria-hidden="true">
-            <span style={{ width: Math.min(100, disk.usedPercent) + '%', backgroundColor: disk.usedPercent > 90 ? 'var(--status-danger)' : undefined }} />
-          </span>
-        )}
-      </Resource>
-      <Resource
-        icon={Network} label="Jaringan" tone="amber"
+        icon={Network} label="Jaringan" tone="teal"
         value={!online ? 'Offline' : m.netSupported
           ? <span className="overview-speed"><ArrowDown size={17} />{formatRateKBps(m.netRxKBps)}</span>
           : network ? <>{interfaces.length}<small> antarmuka</small></> : '—'}
@@ -116,7 +109,8 @@ function Resources({ metrics: m, onNavigate, online }: Pick<DashboardViewProps, 
           : network ? network.name : 'IP belum terdeteksi'}
         onClick={() => onNavigate('network')}
       >
-        {online && m.netSupported && <Trend values={history.map(h => h.netRxKBps)} />}
+        {online && m.netSupported ? <Trend values={history.map(h => h.netRxKBps)} /> :
+          <span className="overview-placeholder">{online ? 'Laju jaringan tidak tersedia' : 'Tidak ada data baru'}</span>}
       </Resource>
     </section>
   );
@@ -217,8 +211,8 @@ function RecentActivity({ logs, onNavigate }: { logs: LogEntry[]; onNavigate: Na
   );
 }
 
-export function DashboardView(props: DashboardViewProps) {
-  const { metrics: m, online, wallpaper, lastTelemetryAt, onOpenHostDiagnostics, onNavigate } = props;
+function DashboardViewImpl(props: DashboardViewProps) {
+  const { metrics: m, online, overview, lastTelemetryAt, onOpenHostDiagnostics, onNavigate } = props;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 5000);
@@ -231,34 +225,37 @@ export function DashboardView(props: DashboardViewProps) {
   const ip = m.netInterfaces?.find(n => n.ipv4)?.ipv4;
   const notices = getNotices(props);
   const preview = isPreviewRuntime(m);
+  const volume = storageSummary(m, overview);
+  const history = m.history ?? [];
+  const times = history.length > 1 ? history[0].time + ' – ' + history[history.length - 1].time : '';
+  const updated = new Date(lastTelemetryAt).toLocaleTimeString('id-ID');
+
+  const showNotice = (item: Notice) => (
+    <button key={item.id} type="button" className="overview-alert" data-critical={item.critical}
+      title={item.detail} onClick={() => onOpenHostDiagnostics(item.hostId)}>
+      <AlertTriangle size={17} />
+      <span><strong>{item.critical ? 'Kritis' : 'Perlu perhatian'}</strong> {item.text}</span>
+      <span>Diagnostik <ArrowRight size={15} /></span>
+    </button>
+  );
 
   return (
     <div className="overview">
-      <header className="overview-hero" style={{ backgroundImage: `url("${wallpaper.src}")`, backgroundPosition: wallpaper.position }}>
-        <div className="overview-identity">
-          <div className="overview-connection" data-stale={stale}>
-            <span>{status}</span>
-            <span>KIDEA OS v{m.version}{preview && <span className="lg:hidden"> · Pratinjau</span>}</span>
-          </div>
-          <h1>Ringkasan server</h1>
+      <header className="overview-hero">
+        <div>
+          <h1>Ringkasan sistem</h1>
           <div className="overview-meta">
-            <span><Server size={15} />{m.os === 'win32' ? 'Windows' : m.os} · {m.arch}</span>
+            <span title={`KideaOS v${m.version} · ${m.os} · ${m.arch}`}><Server size={15} />{m.hostname}</span>
             {ip && <span><Globe size={15} />{ip}</span>}
-            <span><Clock3 size={15} />Uptime {formatUptime(m.uptimeSeconds)}</span>
+            <span><Clock3 size={15} />{formatUptime(m.uptimeSeconds)}</span>
+            {times && <span>{times}</span>}
           </div>
         </div>
         <button type="button" className="overview-health"
-          aria-label={`Kesehatan sistem ${m.healthScore} dari 100, ${stale ? 'data lama' : health}. Buka diagnostik`}
+          aria-label={`Kesehatan sistem ${m.healthScore} dari 100, ${stale ? status : health}. Buka diagnostik`}
           onClick={() => onOpenHostDiagnostics('node-local-hub')}>
-          <span className="overview-gauge" data-health={stale ? 'stale' : health}>
-            <svg viewBox="0 0 80 80" aria-hidden="true">
-              <circle cx="40" cy="40" r="36" stroke="#ffffff35" />
-              <circle cx="40" cy="40" r="36" stroke="currentColor" strokeLinecap="round" pathLength="100"
-                strokeDasharray={`${m.healthScore} 100`} transform="rotate(-90 40 40)" />
-            </svg>
-            <strong>{m.healthScore}</strong><small>/ 100</small>
-          </span>
-          <span>Kesehatan sistem<strong>{stale ? 'Data lama' : health} <ChevronRight size={16} /></strong></span>
+          <span data-level={stale ? 'stale' : health}>{stale ? status : health + ' · ' + m.healthScore + '/100'}</span>
+          <span>Diperbarui {updated}</span>
         </button>
       </header>
 
@@ -272,21 +269,38 @@ export function DashboardView(props: DashboardViewProps) {
       <Resources metrics={m} onNavigate={onNavigate} online={online} />
       {notices.length > 0 && (
         <section aria-label="Perlu tindakan" className="overview-alerts">
-          {notices.map(item => (
-            <button key={item.id} type="button" className="overview-alert" data-critical={item.critical}
-              title={item.detail} onClick={() => onOpenHostDiagnostics(item.hostId)}>
-              <AlertTriangle size={17} />
-              <span><strong>{item.critical ? 'Kritis' : 'Perlu perhatian'}</strong> {item.text}</span>
-              <span>Diagnostik <ArrowRight size={15} /></span>
-            </button>
-          ))}
+          {notices.filter(item => item.critical).map(showNotice)}
+          {notices.some(item => !item.critical) && (
+            <details>
+              <summary>{notices.filter(item => !item.critical).length} peringatan lain</summary>
+              {notices.filter(item => !item.critical).map(showNotice)}
+            </details>
+          )}
         </section>
       )}
       <div className="overview-workspace">
-        <DashboardApps {...props} />
-        <QuickAccess {...props} />
+        <section className="overview-panel overview-storage" aria-labelledby="disk-heading">
+          <div className="overview-head">
+            <h2 id="disk-heading">Penyimpanan</h2>
+            <button type="button" className="overview-link" onClick={() => onNavigate('storage')}>
+              Detail <ChevronRight size={16} />
+            </button>
+          </div>
+          {volume ? <div className="overview-disk">
+            <div><strong>{formatBytes(volume.used)}</strong> dari {formatBytes(volume.total)}</div>
+            <div className="horizon-meter" role="img" aria-label={`${volume.percent}% terpakai`}>
+              <i style={{ width: volume.percent + '%', background: volume.percent >= 90 ? 'var(--status-danger)' : 'var(--blue)' }} />
+            </div>
+            <div><span>{volume.percent}% terpakai</span><span>{formatBytes(volume.free)} tersedia</span></div>
+            <p><HardDrive size={16} />{volume.label}{overview?.nasVolume && ' · ' + overview.nasVolume.filesystem}</p>
+          </div> : <p className="overview-empty">Kapasitas belum terbaca.</p>}
+        </section>
+        <DashboardApps {...props} preview={preview} />
       </div>
       <RecentActivity logs={props.logs} onNavigate={onNavigate} />
+      <QuickAccess {...props} />
     </div>
   );
 }
+
+export const DashboardView = memo(DashboardViewImpl);

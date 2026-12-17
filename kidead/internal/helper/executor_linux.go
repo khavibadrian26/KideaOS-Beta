@@ -27,16 +27,43 @@ type LinuxExecutor struct {
 	SystemctlPath    string
 	PowerDelay       time.Duration
 	ServiceSelfDelay time.Duration
+	NASRoot          string
+	SMBConfPath      string
+	SMBSharesPath    string
+	SMBUsersMapPath  string
+	SmbdPath         string
+	SMBPasswdPath    string
+	PDBEditPath      string
+	TestparmPath     string
+	UseraddPath      string
+	UserdelPath      string
 
 	mu             sync.Mutex
 	powerScheduled bool
 }
 
 func NewLinuxExecutor() *LinuxExecutor {
+	return NewLinuxExecutorWithNASRoot(DefaultNASRoot)
+}
+
+func NewLinuxExecutorWithNASRoot(nasRoot string) *LinuxExecutor {
+	if strings.TrimSpace(nasRoot) == "" {
+		nasRoot = DefaultNASRoot
+	}
 	return &LinuxExecutor{
 		SystemctlPath:    defaultSystemctlPath,
 		PowerDelay:       2 * time.Second,
 		ServiceSelfDelay: 1 * time.Second,
+		NASRoot:          nasRoot,
+		SMBConfPath:      DefaultSMBConfPath,
+		SMBSharesPath:    DefaultSMBSharesPath,
+		SMBUsersMapPath:  DefaultSMBUsersMapPath,
+		SmbdPath:         defaultSmbdPath,
+		SMBPasswdPath:    defaultSMBPasswdPath,
+		PDBEditPath:      defaultPDBEditPath,
+		TestparmPath:     defaultTestparmPath,
+		UseraddPath:      defaultUseraddPath,
+		UserdelPath:      defaultUserdelPath,
 	}
 }
 
