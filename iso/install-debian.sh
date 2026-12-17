@@ -1,10 +1,13 @@
 #!/bin/sh
-# Local installer for a freshly installed Debian amd64 host, without repartitioning.
+# Local installer for a freshly installed Debian amd64 or arm64 host, without repartitioning.
 set -eu
 cd "$(dirname "$0")"
 test "$(id -u)" = 0 || { echo "Run with sudo" >&2; exit 1; }
 test -f /etc/debian_version
-test "$(dpkg --print-architecture)" = amd64
+case "$(dpkg --print-architecture)" in
+  amd64|arm64) ;;
+  *) echo "Arsitektur tidak didukung (butuh amd64 atau arm64)." >&2; exit 1 ;;
+esac
 test -d /run/systemd/system
 test -s web/index.html
 test -s kidead

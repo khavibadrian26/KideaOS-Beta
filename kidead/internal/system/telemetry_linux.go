@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -272,18 +273,9 @@ func readCPUTemp() *float64 {
 }
 
 func readCPUModel() string {
-	data, err := os.ReadFile("/proc/cpuinfo")
-	if err == nil {
-		for _, line := range strings.Split(string(data), "\n") {
-			if strings.HasPrefix(line, "model name") || strings.HasPrefix(line, "Model") {
-				parts := strings.SplitN(line, ":", 2)
-				if len(parts) == 2 {
-					return strings.TrimSpace(parts[1])
-				}
-			}
-		}
-	}
-	return "Linux Server Processor"
+	cpuinfo, _ := os.ReadFile("/proc/cpuinfo")
+	dtModel, _ := os.ReadFile("/proc/device-tree/model")
+	return parseLinuxCPUModel(string(cpuinfo), string(dtModel), runtime.GOARCH)
 }
 
 func readKernelVersion() string {

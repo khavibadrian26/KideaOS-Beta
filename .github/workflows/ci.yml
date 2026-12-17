@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   backend:
-    name: Go Daemon & Helper (vet, test, linux/amd64 build)
+    name: Go Daemon & Helper (vet, test, linux/amd64 + linux/arm64 build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,27 +28,45 @@ jobs:
         working-directory: .
         run: python3 scripts/add-spdx.py --check
 
-      - name: Run go vet (host and linux/amd64)
+      - name: Run go vet (host, linux/amd64, and linux/arm64)
         run: |
           go vet ./...
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go vet ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go vet ./...
 
       - name: Run Go unit tests (daemon, helperproto, helper, helperclient, cmd)
         run: go test -count=1 ./...
 
-      - name: Build linux/amd64 binaries with buildinfo
+      - name: Build linux/amd64 & linux/arm64 binaries with buildinfo
         env:
           CGO_ENABLED: '0'
           GOOS: linux
-          GOARCH: amd64
         run: |
           VERSION="$(tr -d '[:space:]' < ../VERSION)"
           COMMIT="$(git rev-parse --short=12 HEAD)"
           LDFLAGS="-s -w -X kidead/internal/buildinfo.Version=${VERSION} -X kidead/internal/buildinfo.Commit=${COMMIT}"
-          go build -trimpath -ldflags "$LDFLAGS" -o /tmp/kidead .
-          go build -trimpath -ldflags "$LDFLAGS" -o /tmp/kidea-helper ./cmd/kidea-helper
-          /tmp/kidead --version
-          /tmp/kidea-helper --version
+          for ARCH in amd64 arm64; do
+            GOARCH="$ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "/tmp/kidead-${ARCH}" .
+            GOARCH="$ARCH" go build -trimpath -ldflags "$LDFLAGS" -o "/tmp/kidea-helper-${ARCH}" ./cmd/kidea-helper
+          done
+          /tmp/kidead-amd64 --version
+          /tmp/kidea-helper-amd64 --version
+          file /tmp/kidead-arm64 /tmp/kidea-helper-arm64 | grep -E "ARM aarch64"
+
+  installer:
+    name: Multi-Arch Installer & Packager Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Syntax check installer scripts
+        run: |
+          bash -n scripts/install-kidea.sh
+          sh -n iso/install-debian.sh
+
+      - name: Run installer & packager verification suite
+        run: python3 scripts/test-installer.py
 
   frontend:
     name: Web UI (tsc, vite build)

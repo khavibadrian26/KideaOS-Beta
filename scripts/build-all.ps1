@@ -1,11 +1,13 @@
 <#
 .SYNOPSIS
-Unified reproducible build for KIDEA OS (web/dist, dist-linux/kidead, dist-linux/web/dist,
-dist-linux/SHA256SUMS, and dist-linux/manifest.json) from the current Git commit and VERSION.
+Unified reproducible build for KIDEA OS (web/dist, linux/amd64 + linux/arm64 binaries,
+release tarballs, dist-linux/SHA256SUMS, and dist-linux/manifest.json) from the current Git commit and VERSION.
 #>
 [CmdletBinding()]
 param(
-    [switch]$SkipWebInstall
+    [switch]$SkipWebInstall,
+    [ValidateSet('all', 'amd64', 'arm64')]
+    [string]$Arch = 'all'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,35 +56,13 @@ try {
         Pop-Location
     }
 
-    # 2. Cross-compile kidead and kidea-helper for linux/amd64 with embedded VERSION + Commit + BuildTime
+    # 2. Cross-compile kidead and kidea-helper for linux/amd64 and linux/arm64 with embedded VERSION + Commit + BuildTime
     $distDir = Join-Path $Root 'dist-linux'
     New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-    $kideadOut = Join-Path $distDir 'kidead'
-    $helperOut = Join-Path $distDir 'kidea-helper'
     $ldflags = "-s -w -X kidead/internal/buildinfo.Version=$version -X kidead/internal/buildinfo.Commit=$commitShort -X kidead/internal/buildinfo.BuildTime=$builtAt"
+    $targetArches = if ($Arch -eq 'all') { @('amd64', 'arm64') } else { @($Arch) }
 
-    Write-Host '==> Building dist-linux/kidead and dist-linux/kidea-helper (linux/amd64, CGO_ENABLED=0)...'
-    $kideadDir = Join-Path $Root 'kidead'
-    Push-Location $kideadDir
-    $prevCgo = $env:CGO_ENABLED
-    $prevOs = $env:GOOS
-    $prevArch = $env:GOARCH
-    try {
-        $env:CGO_ENABLED = '0'
-        $env:GOOS = 'linux'
-        $env:GOARCH = 'amd64'
-        & go build -trimpath -ldflags $ldflags -o $kideadOut .
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        & go build -trimpath -ldflags $ldflags -o $helperOut ./cmd/kidea-helper
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    } finally {
-        $env:CGO_ENABLED = $prevCgo
-        $env:GOOS = $prevOs
-        $env:GOARCH = $prevArch
-        Pop-Location
-    }
-
-    # 3. Sync web/dist into dist-linux/web/dist cleanly
+    # 3. Sync web/dist into dist-linux/web/dist cleanly before packaging
     $distWeb = Join-Path $distDir 'web'
     $distWebDist = Join-Path $distWeb 'dist'
     if (Test-Path $distWebDist) {
@@ -91,12 +71,82 @@ try {
     New-Item -ItemType Directory -Force -Path $distWeb | Out-Null
     Copy-Item -Recurse -Force (Join-Path $webDir 'dist') $distWebDist
 
+    $kideadDir = Join-Path $Root 'kidead'
+    $systemdDir = Join-Path $Root 'iso'
+    $installerScript = Join-Path $Root 'scripts\install-kidea.sh'
+    $packagerScript = Join-Path $Root 'scripts\package-release.py'
+
+    $archArtifactPaths = @()
+    foreach ($targetArch in $targetArches) {
+        $archDir = Join-Path $distDir "linux-$targetArch"
+        New-Item -ItemType Directory -Force -Path $archDir | Out-Null
+        $archKidead = Join-Path $archDir 'kidead'
+        $archHelper = Join-Path $archDir 'kidea-helper'
+
+        Write-Host "==> Building linux/$targetArch binaries (CGO_ENABLED=0)..."
+        Push-Location $kideadDir
+        $prevCgo = $env:CGO_ENABLED
+        $prevOs = $env:GOOS
+        $prevArch = $env:GOARCH
+        try {
+            $env:CGO_ENABLED = '0'
+            $env:GOOS = 'linux'
+            $env:GOARCH = $targetArch
+            & go build -trimpath -ldflags $ldflags -o $archKidead .
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & go build -trimpath -ldflags $ldflags -o $archHelper ./cmd/kidea-helper
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } finally {
+            $env:CGO_ENABLED = $prevCgo
+            $env:GOOS = $prevOs
+            $env:GOARCH = $prevArch
+            Pop-Location
+        }
+
+        $tarOut = Join-Path $distDir "kidea-os-linux-$targetArch.tar.gz"
+        $dirtyStr = if ($dirty) { 'true' } else { 'false' }
+        & python $packagerScript `
+            --arch $targetArch `
+            --version $version `
+            --commit $commitShort `
+            --commit-full $commitFull `
+            --dirty $dirtyStr `
+            --built-at $builtAt `
+            --kidead $archKidead `
+            --helper $archHelper `
+            --web-dist $distWebDist `
+            --systemd-dir $systemdDir `
+            --installer $installerScript `
+            --output $tarOut
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        $archArtifactPaths += $archKidead
+        $archArtifactPaths += $archHelper
+        $archArtifactPaths += $tarOut
+        $archArtifactPaths += "$tarOut.sha256"
+
+        if ($targetArch -eq 'amd64') {
+            # Preserve flat WSL2/legacy bundle paths for backward compatibility
+            Copy-Item -Force $archKidead (Join-Path $distDir 'kidead')
+            Copy-Item -Force $archHelper (Join-Path $distDir 'kidea-helper')
+        }
+    }
+
     # 4. Generate deterministic SHA256SUMS + manifest.json
     $targets = @()
-    foreach ($fixed in @('kidead', 'kidea-helper', 'README.md', 'test-kidea-linux.sh')) {
+    $fixedNames = @('README.md', 'test-kidea-linux.sh')
+    if ($targetArches -contains 'amd64') {
+        $fixedNames += @('kidead', 'kidea-helper')
+    }
+    foreach ($fixed in $fixedNames) {
         $p = Join-Path $distDir $fixed
         if (Test-Path $p) {
             $targets += Get-Item $p
+        }
+    }
+    foreach ($ap in $archArtifactPaths) {
+        if (Test-Path $ap) {
+            $targets += Get-Item $ap
         }
     }
     $targets += Get-ChildItem -Recurse -File $distWebDist
@@ -117,6 +167,7 @@ try {
     $sumLines = ($records | ForEach-Object { "$($_.sha256)  $($_.path)" }) -join "`n"
     [System.IO.File]::WriteAllText((Join-Path $distDir 'SHA256SUMS'), "$sumLines`n", $utf8NoBom)
 
+    $targetLabels = @($targetArches | ForEach-Object { "linux/$_" })
     $manifestObj = [ordered]@{
         product    = 'KIDEA OS'
         version    = $version
@@ -124,13 +175,14 @@ try {
         commitFull = $commitFull
         dirty      = $dirty
         builtAt    = $builtAt
-        target     = 'linux/amd64'
+        target     = ($targetLabels -join ',')
+        targets    = $targetLabels
         artifacts  = $records
     }
     $manifestJson = $manifestObj | ConvertTo-Json -Depth 5
     [System.IO.File]::WriteAllText((Join-Path $distDir 'manifest.json'), ($manifestJson -replace "`r`n", "`n") + "`n", $utf8NoBom)
 
-    Write-Host "==> Done: dist-linux/kidead + dist-linux/kidea-helper + $($records.Count) checksummed files written to dist-linux/manifest.json & SHA256SUMS" -ForegroundColor Green
+    Write-Host "==> Done: built [$($targetLabels -join ', ')] + $($records.Count) checksummed artifacts written to dist-linux/manifest.json & SHA256SUMS" -ForegroundColor Green
 } finally {
     Pop-Location
 }

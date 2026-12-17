@@ -29,6 +29,8 @@ web/dist/
 dist-linux/kidead
 dist-linux/kidead.candidate
 dist-linux/kidea-helper
+dist-linux/linux-amd64/
+dist-linux/linux-arm64/
 dist-linux/web/
 dist-linux/SHA256SUMS
 dist-linux/manifest.json
