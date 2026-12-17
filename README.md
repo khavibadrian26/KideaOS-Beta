@@ -103,7 +103,7 @@ Jalankan `node iso/build-dev.mjs` dengan Go dan tar untuk membangun ulang paket 
 
 ## Lisensi & Tata Kelola
 
-- **Lisensi Kode Sumber:** [Apache License 2.0](LICENSE) — Pemegang hak cipta: **Mhd. Khavi Badrian** (2026). Lihat [NOTICE](NOTICE).
+- **Lisensi Kode Sumber:** [Apache License 2.0](LICENSE) — Pemegang hak cipta: **Khavi Badrian** (2026). Lihat [NOTICE](NOTICE).
 - **Merek Dagang:** Nama dan logo KIDEA tidak dicakup oleh lisensi Apache-2.0. Lihat [TRADEMARKS.md](TRADEMARKS.md).
 - **Komponen Pihak Ketiga & Kompatibilitas:** Daftar dependensi Go, npm, aset wallpaper, dan status kompatibilitas Apache-2.0 tersedia di [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Kontribusi:** Kontribusi mengikuti prinsip *inbound = outbound* di bawah Apache-2.0 tanpa CLA. Lihat [CONTRIBUTING.md](CONTRIBUTING.md).
