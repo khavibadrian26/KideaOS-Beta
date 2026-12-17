@@ -2,7 +2,7 @@
 
 > **Infrastructure Starts with an Idea.**
 
-**Lisensi:** [Apache-2.0](LICENSE) · Hak Cipta © 2026 Mhd. Khavi Badrian (lihat [NOTICE](NOTICE) dan [TRADEMARKS.md](TRADEMARKS.md)).
+**Lisensi:** [Apache-2.0](LICENSE) · Hak Cipta © 2026 Khavi Badrian (lihat [NOTICE](NOTICE) dan [TRADEMARKS.md](TRADEMARKS.md)).
 
 **KIDEA** adalah platform manajemen server Linux dan NAS modern (*KIDEA OS*, *KIDEA Server*, dan *KIDEA Control*) yang dibangun dengan daemon Go ultra-ringan (`kidead`), helper berhak istimewa terisolasi (`kidea-helper`), serta antarmuka berbasis React & TypeScript — mendukung Linux `amd64` (`x86_64`) dan `arm64` (`aarch64`).
 
