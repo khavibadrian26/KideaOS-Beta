@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useState } from 'react';
-import { HardDrive, Lock, Moon, Network, Palette, Sun } from 'lucide-react';
+import { Bell, HardDrive, Lock, Moon, Network, Palette, Sun } from 'lucide-react';
 import { api, formatBytes } from '../../api';
 import type { ServerSettings, StorageOverview, SystemMetrics } from '../../types';
 import type { WallpaperState } from '../../utils/wallpaperStore';
 import { AppearanceControls } from './PersonalizationPanel';
+import { NotificationsSettingsPanel } from './NotificationsSettingsPanel';
+import { RemoteAccessPanel } from './RemoteAccessPanel';
 
 interface SettingsWindowContentProps {
   settings: ServerSettings;
@@ -16,6 +18,7 @@ interface SettingsWindowContentProps {
   adaptiveToneLabel?: string;
   onSelectPresetWallpaper: (id: string) => void;
   onDimChange: (dim: number) => void;
+  onLiveChange?: (live: boolean) => void;
   onPickCustomPhoto: (file: File) => void;
   onResetWallpaper: () => void;
   onOpenFullStorage: () => void;
@@ -31,12 +34,13 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
   adaptiveToneLabel,
   onSelectPresetWallpaper,
   onDimChange,
+  onLiveChange,
   onPickCustomPhoto,
   onResetWallpaper,
   onOpenFullStorage,
   onOpenFullNetwork,
 }) => {
-  const [tab, setTab] = useState<'tampilan' | 'penyimpanan' | 'jaringan'>('tampilan');
+  const [tab, setTab] = useState<'tampilan' | 'penyimpanan' | 'jaringan' | 'notifikasi'>('tampilan');
   const [draft, setDraft] = useState<ServerSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [overview, setOverview] = useState<StorageOverview | null>(null);
@@ -73,6 +77,7 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
           { id: 'tampilan' as const, label: 'Tampilan', icon: Palette },
           { id: 'penyimpanan' as const, label: 'Penyimpanan', icon: HardDrive },
           { id: 'jaringan' as const, label: 'Jaringan', icon: Network },
+          { id: 'notifikasi' as const, label: 'Notifikasi', icon: Bell },
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -107,6 +112,7 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
                 adaptiveToneLabel={adaptiveToneLabel}
                 onSelectPreset={onSelectPresetWallpaper}
                 onDimChange={onDimChange}
+                onLiveChange={onLiveChange}
                 onPickCustomPhoto={onPickCustomPhoto}
                 onReset={onResetWallpaper}
               />
@@ -285,7 +291,7 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="kidea-widget-title text-[var(--text-primary)]">
-                Antarmuka Jaringan ({metrics.hostname})
+                Akses HP, Jarak Jauh & Jaringan ({metrics.hostname})
               </h3>
               <button
                 type="button"
@@ -295,6 +301,8 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
                 Detail Jaringan →
               </button>
             </div>
+
+            <RemoteAccessPanel compact onToast={onToast} />
 
             {!metrics.netInterfaces || metrics.netInterfaces.length === 0 ? (
               <p className="text-xs text-[var(--text-secondary)]">
@@ -347,6 +355,10 @@ export const SettingsWindowContent: React.FC<SettingsWindowContentProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {tab === 'notifikasi' && (
+          <NotificationsSettingsPanel onToast={onToast} />
         )}
       </div>
     </div>

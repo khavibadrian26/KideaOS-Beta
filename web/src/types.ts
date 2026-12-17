@@ -150,7 +150,210 @@ export interface BlockDeviceInfo {
   'maj:min'?: string;
   fstype?: string;
   mountpoints?: string[];
+  rm?: boolean;
+  hotplug?: boolean;
+  label?: string;
   children?: BlockDeviceInfo[];
+}
+
+export interface DiskSMARTData {
+  device: string;
+  available: boolean;
+  healthy?: boolean;
+  status: 'healthy' | 'warning' | 'failing' | 'unsupported' | 'unavailable' | string;
+  temperatureC?: number;
+  powerOnHours?: number;
+  reallocatedSectors?: number;
+  wearLevelPct?: number;
+  model?: string;
+  serial?: string;
+  detail?: string;
+}
+
+export interface DiskSMARTResponse {
+  helperAvailable: boolean;
+  items: DiskSMARTData[];
+  detail?: string;
+}
+
+export interface USBMountResult {
+  device: string;
+  mountPoint: string;
+  filesystem: string;
+  mounted: boolean;
+  detail?: string;
+}
+
+export interface USBUnmountResult {
+  mountPoint: string;
+  unmounted: boolean;
+  detail?: string;
+}
+
+export interface BackupToolStatus {
+  nativeAvailable: boolean;
+  resticAvailable: boolean;
+  resticVersion?: string;
+  rcloneAvailable: boolean;
+  rcloneVersion?: string;
+}
+
+export interface BackupJob {
+  id: string;
+  name: string;
+  sourceFolders: string[];
+  targetPath: string;
+  engine: 'native' | 'restic' | 'rclone';
+  schedule: 'manual' | 'daily' | 'weekly';
+  hour: number;
+  dayOfWeek: number;
+  keepLast: number;
+  encrypted: boolean;
+  hasPassphrase: boolean;
+  enabled: boolean;
+  lastRunAt?: string;
+  lastStatus?: string;
+  lastError?: string;
+}
+
+export interface BackupJobRequest {
+  id?: string;
+  name: string;
+  sourceFolders: string[];
+  targetPath: string;
+  engine: 'native' | 'restic' | 'rclone';
+  schedule: 'manual' | 'daily' | 'weekly';
+  hour: number;
+  dayOfWeek: number;
+  keepLast: number;
+  encrypted: boolean;
+  passphrase?: string;
+  clearPassphrase?: boolean;
+  enabled: boolean;
+}
+
+export interface BackupSnapshot {
+  id: string;
+  jobId: string;
+  jobName: string;
+  createdAt: string;
+  engine: string;
+  archivePath: string;
+  fileCount: number;
+  sizeBytes: number;
+  sha256?: string;
+  encrypted: boolean;
+  separateDevice: boolean;
+  deviceVerifiable: boolean;
+  targetPath: string;
+  verifiedRestoreAt?: string;
+  verifiedRestorePath?: string;
+  status: string;
+  error?: string;
+}
+
+export interface BackupsStatusResponse {
+  tools: BackupToolStatus;
+  jobs: BackupJob[];
+  snapshots: BackupSnapshot[];
+}
+
+export interface BackupRestoreResult {
+  snapshotId: string;
+  restoredPath: string;
+  filesRestored: number;
+  sampleFile?: string;
+  verifiedAt: string;
+}
+
+export interface NotificationDeliveryRecord {
+  id: string;
+  timestamp: string;
+  channel: string;
+  severity: string;
+  title: string;
+  delivered: boolean;
+  error?: string;
+}
+
+export interface NotificationPublicConfig {
+  enabled: boolean;
+  cooldownMinutes: number;
+  rules: {
+    diskThresholdPct: number;
+    cpuTempThresholdC: number;
+    alertDiskFull: boolean;
+    alertCPUTemp: boolean;
+    alertSMARTFail: boolean;
+    alertBackupFail: boolean;
+  };
+  telegram: {
+    enabled: boolean;
+    chatId: string;
+    hasBotToken: boolean;
+  };
+  ntfy: {
+    enabled: boolean;
+    serverUrl: string;
+    topic: string;
+    hasToken: boolean;
+  };
+  webhook: {
+    enabled: boolean;
+    url: string;
+    hasBearerToken: boolean;
+  };
+  smtp: {
+    enabled: boolean;
+    host: string;
+    port: number;
+    username: string;
+    from: string;
+    to: string;
+    hasPassword: boolean;
+  };
+  history: NotificationDeliveryRecord[];
+}
+
+export interface NotificationUpdateRequest {
+  enabled: boolean;
+  cooldownMinutes: number;
+  rules: NotificationPublicConfig['rules'];
+  telegram: {
+    enabled: boolean;
+    botToken?: string;
+    clearBotToken?: boolean;
+    chatId: string;
+  };
+  ntfy: {
+    enabled: boolean;
+    serverUrl: string;
+    topic: string;
+    token?: string;
+    clearToken?: boolean;
+  };
+  webhook: {
+    enabled: boolean;
+    url: string;
+    bearerToken?: string;
+    clearBearerToken?: boolean;
+  };
+  smtp: {
+    enabled: boolean;
+    host: string;
+    port: number;
+    username: string;
+    password?: string;
+    clearPassword?: boolean;
+    from: string;
+    to: string;
+  };
+}
+
+export interface NotificationTestResult {
+  channel: string;
+  sent: boolean;
+  error?: string;
 }
 
 export interface PhysicalDrive extends BlockDeviceInfo {
@@ -418,4 +621,74 @@ export interface ServerSettings {
   sidebarCollapsed: boolean;
   compactTables: boolean;
   showOperationalHints: boolean;
+}
+
+export interface RemoteConfig {
+  publicUrl: string;
+  preferredMethod: 'auto' | 'lan' | 'tailscale' | 'public';
+  proxyEnabled: boolean;
+}
+
+export interface RemoteAccessURL {
+  label: string;
+  url: string;
+  type: 'lan' | 'mdns' | 'tailscale' | 'public';
+  recommended?: boolean;
+  https: boolean;
+  detail?: string;
+}
+
+export interface TailscaleStatusData {
+  installed: boolean;
+  running: boolean;
+  loggedIn: boolean;
+  backendState: string;
+  selfIp?: string;
+  selfIps?: string[];
+  dnsName?: string;
+  tailnetName?: string;
+  authUrl?: string;
+  version?: string;
+  detail?: string;
+}
+
+export interface TailscaleActionResult {
+  connected: boolean;
+  backendState: string;
+  authUrl?: string;
+  selfIp?: string;
+  dnsName?: string;
+  detail?: string;
+}
+
+export interface CloudflareStatus {
+  containerInstalled: boolean;
+  containerRunning: boolean;
+  hostBinaryInstalled: boolean;
+  publicUrl?: string;
+  detail: string;
+}
+
+export interface ProxyAppLink {
+  id: string;
+  name: string;
+  category: string;
+  scheme: string;
+  port: number;
+  localOnly: boolean;
+  isCctv: boolean;
+  proxyPath: string;
+}
+
+export interface RemoteStatusResponse {
+  config: RemoteConfig;
+  helperAvailable: boolean;
+  hostname: string;
+  localPort: number;
+  useHttps: boolean;
+  lanUrls: RemoteAccessURL[];
+  tailscale: TailscaleStatusData;
+  cloudflare: CloudflareStatus;
+  proxyApps: ProxyAppLink[];
+  recommendedMobileUrl: string;
 }

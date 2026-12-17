@@ -111,6 +111,12 @@
   pointer-events: none;
 }
 
+[data-theme="light"] .kidea-dock {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.64), rgba(244, 250, 255, 0.48));
+  backdrop-filter: blur(var(--glass-blur-heavy, 28px)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy, 28px)) saturate(185%);
+}
+
 .kidea-dock-position[data-visible="true"] .kidea-dock {
   pointer-events: auto;
 }

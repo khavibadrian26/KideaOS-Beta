@@ -23,6 +23,12 @@ type Executor interface {
 	SMBSync(ctx context.Context, params helperproto.SMBSyncParams) (helperproto.SMBSyncResult, error)
 	SMBSetUser(ctx context.Context, params helperproto.SMBUserSetParams) (helperproto.SMBUserResult, error)
 	SMBRemoveUser(ctx context.Context, params helperproto.SMBUserRemoveParams) (helperproto.SMBUserResult, error)
+	DiskSMART(ctx context.Context, params helperproto.DiskSMARTParams) (helperproto.DiskSMARTData, error)
+	USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error)
+	USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error)
+	TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error)
+	TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error)
+	TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error)
 }
 
 // ResolveSystemdUnit maps allowlisted short names to exact systemd unit names.
@@ -133,5 +139,75 @@ func (d *DryRunExecutor) SMBRemoveUser(ctx context.Context, params helperproto.S
 		Username: params.Username,
 		Removed:  true,
 		Detail:   "dry-run: penghapusan akun SMB disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) DiskSMART(ctx context.Context, params helperproto.DiskSMARTParams) (helperproto.DiskSMARTData, error) {
+	if err := helperproto.ValidateBlockDeviceName(params.Device); err != nil {
+		return helperproto.DiskSMARTData{}, err
+	}
+	return helperproto.DiskSMARTData{
+		Device:    params.Device,
+		Available: false,
+		Status:    "unavailable",
+		Detail:    "dry-run: pembacaan S.M.A.R.T tidak dijalankan terhadap disk fisik",
+	}, nil
+}
+
+func (d *DryRunExecutor) USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error) {
+	if err := helperproto.ValidateBlockDeviceName(params.Device); err != nil {
+		return helperproto.USBMountResult{}, err
+	}
+	if err := helperproto.ValidateUSBLabel(params.Label); err != nil {
+		return helperproto.USBMountResult{}, err
+	}
+	folder := params.Label
+	if folder == "" {
+		folder = params.Device
+	}
+	return helperproto.USBMountResult{
+		Device:     params.Device,
+		MountPoint: helperproto.DefaultUSBMountRoot + "/" + folder,
+		Filesystem: "dry-run",
+		Mounted:    false,
+		Detail:     "dry-run: pemasangan USB disimulasikan tanpa menyentuh mount host",
+	}, nil
+}
+
+func (d *DryRunExecutor) USBUnmount(ctx context.Context, params helperproto.USBUnmountParams) (helperproto.USBUnmountResult, error) {
+	if err := helperproto.ValidateUSBMountPoint(params.MountPoint); err != nil {
+		return helperproto.USBUnmountResult{}, err
+	}
+	return helperproto.USBUnmountResult{
+		MountPoint: params.MountPoint,
+		Unmounted:  false,
+		Detail:     "dry-run: pelepasan USB disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error) {
+	return helperproto.TailscaleStatusData{
+		Installed:    false,
+		BackendState: "NotInstalled",
+		Detail:       "dry-run: pemeriksaan status Tailscale disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error) {
+	if err := helperproto.ValidateTailscaleUpParams(&params); err != nil {
+		return helperproto.TailscaleActionResult{}, err
+	}
+	return helperproto.TailscaleActionResult{
+		Connected:    false,
+		BackendState: "DryRun",
+		Detail:       "dry-run: penyambungan Tailscale disimulasikan tanpa mengubah host",
+	}, nil
+}
+
+func (d *DryRunExecutor) TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error) {
+	return helperproto.TailscaleActionResult{
+		Connected:    false,
+		BackendState: "Stopped",
+		Detail:       "dry-run: pemutusan Tailscale disimulasikan",
 	}, nil
 }

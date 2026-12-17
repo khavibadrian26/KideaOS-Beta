@@ -3,17 +3,15 @@
 export interface WallpaperPreset {
   id: string;
   name: string;
-  src: string;
-  thumb: string;
-  position: string;
-  author: string;
-  sourceUrl: string;
+  subtitle: string;
+  swatch: string;
 }
 
 export interface WallpaperState {
   wallId: string;
   customPhoto: string | null;
   dim: number;
+  live: boolean;
   statusMessage: string;
   storageWarning: boolean;
 }
@@ -25,65 +23,54 @@ export interface CustomPhotoResult {
   message: string;
 }
 
-export const DEFAULT_WALLPAPER_ID = '2835436';
-export const DEFAULT_DIM = 49;
-export const MIN_DIM = 30;
+export const DEFAULT_WALLPAPER_ID = 'kidea-deep';
+export const DEFAULT_DIM = 32;
+export const DEFAULT_LIVE_WALLPAPER = true;
+export const MIN_DIM = 0;
 export const MAX_DIM = 72;
-export const PEXELS_LICENSE_URL = 'https://www.pexels.com/license/';
 
 export const STORAGE_KEYS = {
   id: 'kideaos.glass.wall.v1',
   photo: 'kideaos.glass.custom.v1',
   dim: 'kideaos.glass.dim.v1',
+  live: 'kideaos.glass.live.v1',
 } as const;
 
 export const WALLPAPER_PRESETS: WallpaperPreset[] = [
   {
-    id: '2835436',
-    name: 'Fajar Alpen',
-    src: '/wallpapers/fajar-alpen.jpg',
-    thumb: '/wallpapers/fajar-alpen-thumb.jpg',
-    position: 'center 47%',
-    author: 'Francesco Ungaro',
-    sourceUrl: 'https://www.pexels.com/photo/photo-of-snow-capped-mountains-during-dawn-2835436/',
+    id: 'kidea-deep',
+    name: 'Kidea Deep',
+    subtitle: 'Ambient Mesh',
+    swatch:
+      'radial-gradient(circle at 22% 24%, rgba(14, 58, 117, 0.95) 0%, transparent 58%), radial-gradient(circle at 78% 76%, rgba(13, 148, 136, 0.78) 0%, transparent 56%), linear-gradient(135deg, #060B18 0%, #091834 100%)',
   },
   {
-    id: '214109',
-    name: 'Danau Pinus',
-    src: '/wallpapers/danau-pinus.jpg',
-    thumb: '/wallpapers/danau-pinus-thumb.jpg',
-    position: 'center 50%',
-    author: 'Photo Collections',
-    sourceUrl: 'https://www.pexels.com/photo/dark-dawn-environment-evening-214109/',
+    id: 'aurora-silk',
+    name: 'Aurora Silk',
+    subtitle: 'Silk Ribbons',
+    swatch:
+      'radial-gradient(circle at 26% 28%, rgba(20, 184, 166, 0.82) 0%, transparent 56%), radial-gradient(circle at 76% 68%, rgba(109, 40, 217, 0.85) 0%, transparent 58%), linear-gradient(135deg, #07091A 0%, #101433 100%)',
   },
   {
-    id: '10903696',
-    name: 'Aurora Nordland',
-    src: '/wallpapers/aurora-nordland.jpg',
-    thumb: '/wallpapers/aurora-nordland-thumb.jpg',
-    position: 'center 42%',
-    author: 'stein egil liland',
-    sourceUrl:
-      'https://www.pexels.com/photo/green-aurora-lights-over-snow-covered-mountain-during-night-time-10903696/',
+    id: 'twilight-dusk',
+    name: 'Twilight Dusk',
+    subtitle: 'Warm Glow',
+    swatch:
+      'radial-gradient(circle at 24% 30%, rgba(157, 23, 77, 0.86) 0%, transparent 58%), radial-gradient(circle at 78% 72%, rgba(234, 88, 12, 0.80) 0%, transparent 56%), linear-gradient(135deg, #131530 0%, #1E183A 100%)',
   },
   {
-    id: '28902496',
-    name: 'Gurun Senja',
-    src: '/wallpapers/gurun-senja.jpg',
-    thumb: '/wallpapers/gurun-senja-thumb.jpg',
-    position: 'center 50%',
-    author: 'Mo Eid',
-    sourceUrl: 'https://www.pexels.com/photo/aerial-view-of-desert-sand-dunes-at-sunset-28902496/',
+    id: 'obsidian-minimal',
+    name: 'Obsidian Minimal',
+    subtitle: 'Dark Slate',
+    swatch:
+      'radial-gradient(circle at 30% 28%, rgba(56, 189, 248, 0.35) 0%, transparent 54%), radial-gradient(circle at 74% 72%, rgba(30, 41, 59, 0.95) 0%, transparent 62%), linear-gradient(135deg, #090D16 0%, #111827 100%)',
   },
   {
-    id: '31148079',
-    name: 'Tokyo Tengah Malam',
-    src: '/wallpapers/tokyo-tengah-malam.jpg',
-    thumb: '/wallpapers/tokyo-tengah-malam-thumb.jpg',
-    position: 'center 45%',
-    author: 'Rhys Abel',
-    sourceUrl:
-      'https://www.pexels.com/photo/tokyo-city-skyline-at-night-aerial-view-31148079/',
+    id: 'forest-mist',
+    name: 'Forest Mist',
+    subtitle: 'Emerald Waves',
+    swatch:
+      'radial-gradient(circle at 24% 32%, rgba(6, 95, 70, 0.92) 0%, transparent 58%), radial-gradient(circle at 76% 70%, rgba(45, 212, 191, 0.42) 0%, transparent 56%), linear-gradient(135deg, #051410 0%, #08231B 100%)',
   },
 ];
 
@@ -135,23 +122,31 @@ export function isValidCustomPhoto(value: unknown): value is string {
 }
 
 export function loadWallpaperState(): WallpaperState {
-  const savedId = safeRead(STORAGE_KEYS.id) || DEFAULT_WALLPAPER_ID;
+  const rawId = safeRead(STORAGE_KEYS.id);
   const savedPhoto = safeRead(STORAGE_KEYS.photo);
   const savedDim = clampDim(safeRead(STORAGE_KEYS.dim) ?? DEFAULT_DIM);
+  const savedLive = safeRead(STORAGE_KEYS.live);
   const customPhoto = isValidCustomPhoto(savedPhoto) ? savedPhoto : null;
 
-  const isPreset = WALLPAPER_PRESETS.some((p) => p.id === savedId);
-  const wallId =
-    savedId === 'custom' && customPhoto
-      ? 'custom'
-      : isPreset
-      ? savedId
-      : DEFAULT_WALLPAPER_ID;
+  const isPreset = WALLPAPER_PRESETS.some((p) => p.id === rawId);
+  let wallId: string;
+  if (rawId === 'custom' && customPhoto) {
+    wallId = 'custom';
+  } else if (isPreset && rawId) {
+    wallId = rawId;
+  } else {
+    wallId = DEFAULT_WALLPAPER_ID;
+    // Automatically migrate removed legacy IDs or broken custom references to kidea-deep
+    if (rawId !== null && rawId !== DEFAULT_WALLPAPER_ID) {
+      safeWrite(STORAGE_KEYS.id, DEFAULT_WALLPAPER_ID);
+    }
+  }
 
   return {
     wallId,
     customPhoto,
     dim: savedDim,
+    live: savedLive !== 'false' && savedLive !== '0',
     statusMessage: 'Foto pribadi tetap di perangkat ini.',
     storageWarning: false,
   };
@@ -160,7 +155,7 @@ export function loadWallpaperState(): WallpaperState {
 export function resolveActiveWallpaper(state: WallpaperState): {
   id: string;
   name: string;
-  src: string;
+  src: string | null;
   position: string;
   isCustom: boolean;
 } {
@@ -178,8 +173,8 @@ export function resolveActiveWallpaper(state: WallpaperState): {
   return {
     id: preset.id,
     name: preset.name,
-    src: preset.src,
-    position: preset.position,
+    src: null,
+    position: 'center center',
     isCustom: false,
   };
 }

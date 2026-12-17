@@ -916,5 +916,155 @@
     "logo": "https://www.docuseal.com/apple-icon-180x180.png",
     "sha256": "9b9507aaefcbe06b58c464724d418940c610df480e75b4cc1a58d1939d5d2142",
     "release": "https://hub.docker.com/v2/repositories/docuseal/docuseal/tags/latest"
+  },
+  "immich": {
+    "website": "https://immich.app",
+    "logo": "https://immich.app/favicon.ico",
+    "sha256": "119291ea6ccfccfd15b30043f0357073dfcdce36bee67bafd2d3c0dd85f447c9",
+    "release": "https://github.com/immich-app/immich/releases/tag/v3.4.3"
+  },
+  "open-webui": {
+    "website": "https://openwebui.com",
+    "logo": "https://openwebui.com/favicon.png",
+    "sha256": "5698a3e39513e7b6304ec96c309373ab3af0f70fe794293461de395a94deaa65",
+    "release": "https://github.com/open-webui/open-webui/releases/tag/v0.14.1"
+  },
+  "paperless-ngx": {
+    "website": "https://docs.paperless-ngx.com",
+    "logo": "https://raw.githubusercontent.com/paperless-ngx/paperless-ngx/dev/src-ui/src/icon-192.png",
+    "sha256": "7d0acf0ae4420af5c5fe17d256b1818c7d3af30316d62c34c8b393fd13d608fd",
+    "release": "https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.2"
+  },
+  "pihole": {
+    "website": "https://pi-hole.net",
+    "logo": "https://raw.githubusercontent.com/pi-hole/graphics/master/Vortex/Vortex_with_Wordmark.svg",
+    "sha256": "ab80371831541df616c30cada04d7b02bffb46cd0bb8ca3ce6506afd26855c7f",
+    "release": "https://hub.docker.com/v2/repositories/pihole/pihole/tags/latest"
+  },
+  "cloudflared": {
+    "website": "https://developers.cloudflare.com",
+    "logo": "https://developers.cloudflare.com/favicon.png",
+    "sha256": "a0b50612a24de2d0fbe05e9af46366ff466c2ed879de947e27d557165f0117be",
+    "release": "https://hub.docker.com/v2/repositories/cloudflare/cloudflared/tags/latest"
+  },
+  "headscale": {
+    "website": "https://headscale.net",
+    "logo": "https://raw.githubusercontent.com/juanfont/headscale/main/docs/assets/logo/headscale3-dots.png",
+    "sha256": "7f4620d77ca5b89150a573ab042fef49bc09a8adf805cee2574d0b2f4eebae43",
+    "release": "https://github.com/juanfont/headscale/releases/tag/v0.29.8"
+  },
+  "backrest": {
+    "website": "https://garethgeorge.github.io/backrest",
+    "logo": "https://raw.githubusercontent.com/garethgeorge/backrest/main/cmd/backrest/icon.png",
+    "sha256": "6446efdc97d0b8deab55f19f3edb3d7b1db10a14f08c923da7b01d528c37e8aa",
+    "release": "https://hub.docker.com/v2/repositories/garethgeorge/backrest/tags/latest"
+  },
+  "kopia": {
+    "website": "https://kopia.io",
+    "logo": "https://kopia.io/favicons/apple-touch-icon.png",
+    "sha256": "f3cadb022648b4a03294e1a109b93cf457196446fc1daa80231beceba50219ea",
+    "release": "https://hub.docker.com/v2/repositories/kopia/kopia/tags/latest"
+  },
+  "duplicati": {
+    "website": "https://duplicati.com",
+    "logo": "https://raw.githubusercontent.com/duplicati/duplicati/master/Assets/application%20icon/application_icon.svg",
+    "sha256": "ca8b26a12d17bbdbb4d79d3a641b5eb260edf3387c6ec8afd4733d0d785a7755",
+    "release": "https://hub.docker.com/v2/repositories/duplicati/duplicati/tags/latest"
+  },
+  "garage": {
+    "website": "https://garagehq.deuxfleurs.fr",
+    "logo": "https://garagehq.deuxfleurs.fr/icons/apple-touch-icon.png",
+    "sha256": "955e2da0862faa7090e40f2eef30b0617516e47ba55db529b9fe9f134f889d6b",
+    "release": "https://hub.docker.com/v2/repositories/dxflrs/garage/tags/v2.6.0"
+  },
+  "go2rtc": {
+    "website": "https://github.com/AlexxIT/go2rtc",
+    "logo": "https://github.com/fluidicon.png",
+    "sha256": "1bedd6a1948971f07970414717012503805309f25af0b2c542dbc3524b5880e9",
+    "release": "https://hub.docker.com/v2/repositories/alexxit/go2rtc/tags/latest"
+  },
+  "mosquitto": {
+    "website": "https://mosquitto.org",
+    "logo": "https://mosquitto.org/favicon-16x16.png",
+    "sha256": "262932eeda2987bc779b9cb6301d55465070adf54d245babd3a0f9e4e7fc50c4",
+    "release": "https://hub.docker.com/v2/repositories/library/eclipse-mosquitto/tags/2.1.4-alpine"
+  },
+  "calibre-web": {
+    "website": "https://docs.linuxserver.io",
+    "logo": "https://docs.linuxserver.io/assets/favicon.ico",
+    "sha256": "0aa50c8800fe635c739b5a67ad1290d4a54a5edeb1f8297199a1b33330ff984e",
+    "release": "https://hub.docker.com/v2/repositories/linuxserver/calibre-web/tags/latest"
+  },
+  "qbittorrent": {
+    "website": "https://www.qbittorrent.org",
+    "logo": "https://www.qbittorrent.org/favicon.svg",
+    "sha256": "371d532463d91677316853c807f35991e8140b3cd8f6fe25ced10eeef7ee035d",
+    "release": "https://hub.docker.com/v2/repositories/linuxserver/qbittorrent/tags/latest"
+  },
+  "librespeed": {
+    "website": "https://librespeed.org",
+    "logo": "https://librespeed.org/images/favicon.svg",
+    "sha256": "1e0123507e304f6a21a82a3ed0b40413d6760078bbcdbe54d137aee9bedeb523",
+    "release": "https://hub.docker.com/v2/repositories/linuxserver/librespeed/tags/latest"
+  },
+  "glances": {
+    "website": "https://nicolargo.github.io/glances",
+    "logo": "https://nicolargo.github.io/glances/favicon.ico",
+    "sha256": "226905c9ff571f8391f0eb227f8d6e9c13f18db6facd574f2f8964de0accb8e0",
+    "release": "https://github.com/nicolargo/glances/releases/tag/v5.0.0"
+  },
+  "gatus": {
+    "website": "https://gatus.io",
+    "logo": "https://gatus.io/favicon-32x32.png",
+    "sha256": "f6ad483eb5e5e7b7b327e6cbc00f8e1b9d6d5ebef7304b7cff62b6fe0cc56e49",
+    "release": "https://github.com/TwiN/gatus/releases/tag/v5.38.0"
+  },
+  "wordpress": {
+    "website": "https://wordpress.org",
+    "logo": "https://wordpress.org/favicon.ico",
+    "sha256": "2cea359431715d7f9036ab6314eb4bc67266b7ac73b8206f30336d8f87f77e5f",
+    "release": "https://hub.docker.com/v2/repositories/library/wordpress/tags/7.2.0-apache"
+  },
+  "ghost": {
+    "website": "https://ghost.org",
+    "logo": "https://ghost.org/favicon.svg",
+    "sha256": "322f37285f8e9fe748be22bd8666bb3474f534f44ebdfec9371035d5ccaef0b3",
+    "release": "https://github.com/TryGhost/Ghost/releases/tag/v6.84.1"
+  },
+  "bookstack": {
+    "website": "https://www.bookstackapp.com",
+    "logo": "https://www.bookstackapp.com/images/apple-touch-icon-114x114.png",
+    "sha256": "b4009d6ebe8ea525305e5ae25f64c274de279bcde79a8fab9955b8c899cff661",
+    "release": "https://hub.docker.com/v2/repositories/linuxserver/bookstack/tags/latest"
+  },
+  "docmost": {
+    "website": "https://docmost.com",
+    "logo": "https://raw.githubusercontent.com/docmost/docmost/main/apps/client/public/icons/app-icon-192x192.png",
+    "sha256": "1e87a1578bfcd86d87c5701b4065b21dd33160afe59bb50a66889145a51a0599",
+    "release": "https://hub.docker.com/v2/repositories/docmost/docmost/tags/latest"
+  },
+  "odoo": {
+    "website": "https://www.odoo.com",
+    "logo": "https://www.odoo.com/web/image/website/1/favicon?unique=dd95875",
+    "sha256": "2aa2794b17efc8bc1ba9869d1a18ee8bdf3b8677a2bbfad3fa31d27dc1709864",
+    "release": "https://hub.docker.com/v2/repositories/library/odoo/tags/latest"
+  },
+  "authentik": {
+    "website": "https://goauthentik.io",
+    "logo": "https://goauthentik.io/img/icon.png",
+    "sha256": "fa8a16adfcdfd2b43b3e5ce3542f028f5b84ee30d54853fc73663f83189617cd",
+    "release": "https://github.com/goauthentik/authentik/releases/tag/version/2026.11.1"
+  },
+  "privatebin": {
+    "website": "https://privatebin.info",
+    "logo": "https://privatebin.info/theme/img/safari-pinned-tab.svg",
+    "sha256": "3123970ff5131a81e2eee6a1bce8b4d8c014143627d4901fdfd55f93240e8c59",
+    "release": "https://github.com/PrivateBin/PrivateBin/releases/tag/2.1.1"
+  },
+  "umami": {
+    "website": "https://umami.is",
+    "logo": "https://umami.is/safari-pinned-tab.svg",
+    "sha256": "7c7839c57d99dc595aeb5dfe88f3f6d79b7785d8d06ee75d919eb62b75f23723",
+    "release": "https://github.com/umami-software/umami/releases/tag/v3.5.1"
   }
 }

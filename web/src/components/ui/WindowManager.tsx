@@ -28,6 +28,7 @@ interface WindowManagerProps {
   sidebarOffset?: number;
   onClose: () => void;
   lastTriggerMap: React.MutableRefObject<Partial<Record<WindowId, HTMLElement | null>>>;
+  onCoverageChange?: (covered: boolean) => void;
 }
 
 interface RectState {
@@ -100,6 +101,7 @@ const WindowManagerImpl: React.FC<WindowManagerProps> = ({
   sidebarOffset = 0,
   onClose,
   lastTriggerMap,
+  onCoverageChange,
 }) => {
   const [rects, setRects] = useState<Partial<Record<WindowId, RectState>>>({});
   const [closing, setClosing] = useState(false);
@@ -234,13 +236,28 @@ const WindowManagerImpl: React.FC<WindowManagerProps> = ({
     });
   };
 
-  if (!windowEntry) return null;
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const activeRect = windowEntry
+    ? rects[windowEntry.id] ?? getDefaultRect(windowEntry.id, windowEntry.size, vw, vh, sidebarOffset)
+    : null;
+  const isCoveringDesktop = Boolean(windowEntry && !closing && (isMobile || activeRect?.maximized));
+
+  useEffect(() => {
+    onCoverageChange?.(isCoveringDesktop);
+  }, [isCoveringDesktop, onCoverageChange]);
+
+  useEffect(() => {
+    return () => {
+      onCoverageChange?.(false);
+    };
+  }, [onCoverageChange]);
+
+  if (!windowEntry || !activeRect) return null;
 
   const win = windowEntry;
   const Icon = win.icon;
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const rect = rects[win.id] ?? getDefaultRect(win.id, win.size, vw, vh, sidebarOffset);
+  const rect = activeRect;
 
   const origin = originMap.current[win.id];
   const originX = origin ? Math.max(0, Math.min(rect.w, origin.x - rect.x)) : Math.round(rect.w / 2);

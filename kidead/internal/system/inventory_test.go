@@ -20,7 +20,7 @@ func TestInventoryMountTree(t *testing.T) {
 		"children":[{"name":"sda1","type":"part","maj:min":"8:1","mountpoints":["/boot"]},
 		{"name":"sda2","type":"part","children":[
 		{"name":"vg-data","type":"lvm","maj:min":"253:0","fstype":"ext4","mountpoints":["/srv/nas",null,"/mnt/data"]}]}]},
-		{"name":"sdb","type":"disk","size":9000,"maj:min":"8:16","fstype":"ext4","mountpoints":["/media/tim"]},
+		{"name":"sdb","type":"disk","size":9000,"maj:min":"8:16","tran":"usb","rm":true,"hotplug":true,"label":"USB_NAS","fstype":"ext4","mountpoints":["/media/tim"]},
 		{"name":"sr0","type":"rom","size":700}
 	]}`))
 	if len(disks) != 2 || len(disks[0].Mounts) != 0 || len(disks[0].Children) != 2 || len(disks[0].Children[1].Children) != 1 {
@@ -29,5 +29,8 @@ func TestInventoryMountTree(t *testing.T) {
 	data := disks[0].Children[1].Children[0]
 	if data.ID != "253:0" || data.Filesystem != "ext4" || len(data.Mounts) != 2 || data.Mounts[1] != "/mnt/data" || disks[1].Mounts[0] != "/media/tim" {
 		t.Fatalf("lost mount metadata: %+v", disks)
+	}
+	if !disks[1].Removable || !disks[1].Hotplug || disks[1].Label != "USB_NAS" {
+		t.Fatalf("lost removable USB metadata: %+v", disks[1])
 	}
 }

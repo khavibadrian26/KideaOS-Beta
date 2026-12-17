@@ -1,0 +1,503 @@
+/* Pure-CSS GPU-composited Ambient Mesh & Aurora Silk live wallpapers for KIDEA OS */
+
+.kidea-live-wall {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: #060B18;
+  contain: strict;
+}
+
+.kidea-live-wall-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  z-index: 1;
+}
+
+.kidea-live-wall-layer--exiting {
+  z-index: 0;
+}
+
+.kidea-live-wall-layer--entering {
+  animation: kideaWallFadeIn 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes kideaWallFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Custom uploaded photo layer (remains static) */
+.kidea-live-wall-custom {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-position: center center;
+}
+
+@media (max-width: 767px) {
+  .kidea-live-wall-custom {
+    background-position: center center !important;
+  }
+}
+
+.kidea-live-wall-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Feathered color orbs: pure radial gradients (zero blur() filter overhead) */
+.kidea-live-orb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  transform-origin: center center;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.kidea-live-orb--2,
+.kidea-live-orb--3,
+.kidea-live-orb--4 {
+  mix-blend-mode: screen;
+}
+
+/* Subtle inline SVG noise/grain overlay to eliminate monitor gradient banding */
+.kidea-live-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.03;
+  background-repeat: repeat;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+/* Promote compositor hints strictly while live animation is active and unpaused */
+.kidea-live-wall[data-live="on"][data-paused="false"] .kidea-live-orb {
+  will-change: transform, opacity;
+}
+
+/* ============================================================================
+   Seamless elliptical 8-point orbital keyframes (no dead-stop turnarounds)
+   ============================================================================ */
+@keyframes kideaOrbitA {
+  0%, 100% {
+    transform: translate3d(0vw, -12vh, 0) scale(1);
+    opacity: 0.88;
+  }
+  12.5% {
+    transform: translate3d(14vw, -9vh, 0) scale(1.08);
+    opacity: 0.96;
+  }
+  25% {
+    transform: translate3d(20vw, 0vh, 0) scale(1.16);
+    opacity: 1;
+  }
+  37.5% {
+    transform: translate3d(14vw, 9vh, 0) scale(1.06);
+    opacity: 0.94;
+  }
+  50% {
+    transform: translate3d(0vw, 12vh, 0) scale(0.92);
+    opacity: 0.82;
+  }
+  62.5% {
+    transform: translate3d(-14vw, 9vh, 0) scale(0.88);
+    opacity: 0.78;
+  }
+  75% {
+    transform: translate3d(-20vw, 0vh, 0) scale(0.98);
+    opacity: 0.86;
+  }
+  87.5% {
+    transform: translate3d(-14vw, -9vh, 0) scale(1.04);
+    opacity: 0.92;
+  }
+}
+
+@keyframes kideaOrbitB {
+  0%, 100% {
+    transform: translate3d(0vw, 13vh, 0) scale(1.06);
+    opacity: 0.84;
+  }
+  12.5% {
+    transform: translate3d(-13vw, 9vh, 0) scale(1.16);
+    opacity: 0.96;
+  }
+  25% {
+    transform: translate3d(-19vw, 0vh, 0) scale(1.2);
+    opacity: 1;
+  }
+  37.5% {
+    transform: translate3d(-13vw, -9vh, 0) scale(1.04);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translate3d(0vw, -13vh, 0) scale(0.88);
+    opacity: 0.76;
+  }
+  62.5% {
+    transform: translate3d(13vw, -9vh, 0) scale(0.86);
+    opacity: 0.74;
+  }
+  75% {
+    transform: translate3d(19vw, 0vh, 0) scale(0.98);
+    opacity: 0.86;
+  }
+  87.5% {
+    transform: translate3d(13vw, 9vh, 0) scale(1.06);
+    opacity: 0.92;
+  }
+}
+
+@keyframes kideaOrbitC {
+  0%, 100% {
+    transform: translate3d(-15vw, -8vh, 0) scale(0.9);
+    opacity: 0.74;
+  }
+  25% {
+    transform: translate3d(15vw, -11vh, 0) scale(1.16);
+    opacity: 0.98;
+  }
+  50% {
+    transform: translate3d(18vw, 10vh, 0) scale(1.06);
+    opacity: 0.86;
+  }
+  75% {
+    transform: translate3d(-12vw, 13vh, 0) scale(0.86);
+    opacity: 0.72;
+  }
+}
+
+@keyframes kideaSilkWave {
+  0%, 100% {
+    transform: translate3d(-16vw, -8vh, 0) scale(1.02, 0.92) rotate(-12deg);
+    opacity: 0.76;
+  }
+  25% {
+    transform: translate3d(12vw, -12vh, 0) scale(1.14, 1.12) rotate(-2deg);
+    opacity: 0.98;
+  }
+  50% {
+    transform: translate3d(18vw, 9vh, 0) scale(0.98, 1.2) rotate(10deg);
+    opacity: 0.86;
+  }
+  75% {
+    transform: translate3d(-10vw, 13vh, 0) scale(1.1, 0.96) rotate(0deg);
+    opacity: 0.92;
+  }
+}
+
+/* ============================================================================
+   1. Kidea Deep (Default) — #060B18 navy, #0E3A75 sapphire, #0D9488 teal
+   ============================================================================ */
+[data-preset="kidea-deep"] .kidea-live-wall-canvas {
+  background: radial-gradient(120% 100% at 50% 0%, #0A1836 0%, #060B18 65%, #040812 100%);
+}
+
+[data-preset="kidea-deep"] .kidea-live-orb--1 {
+  top: 4%;
+  left: 6%;
+  width: 60vmax;
+  height: 60vmax;
+  background: radial-gradient(circle, rgba(14, 58, 117, 0.95) 0%, rgba(14, 58, 117, 0.42) 42%, rgba(14, 58, 117, 0) 70%);
+}
+
+[data-preset="kidea-deep"] .kidea-live-orb--2 {
+  right: 6%;
+  bottom: 4%;
+  width: 54vmax;
+  height: 54vmax;
+  background: radial-gradient(circle, rgba(13, 148, 136, 0.72) 0%, rgba(13, 148, 136, 0.28) 44%, rgba(13, 148, 136, 0) 70%);
+}
+
+[data-preset="kidea-deep"] .kidea-live-orb--3 {
+  top: 22%;
+  left: 26%;
+  width: 48vmax;
+  height: 48vmax;
+  background: radial-gradient(circle, rgba(14, 58, 117, 0.65) 0%, rgba(13, 148, 136, 0.26) 46%, rgba(6, 11, 24, 0) 70%);
+}
+
+[data-preset="kidea-deep"] .kidea-live-orb--4 {
+  top: 28%;
+  left: -4%;
+  width: 105vmax;
+  height: 30vmax;
+  background: radial-gradient(ellipse at center, rgba(13, 148, 136, 0.42) 0%, rgba(14, 58, 117, 0.24) 46%, rgba(6, 11, 24, 0) 72%);
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="kidea-deep"] .kidea-live-orb--1 {
+  animation: kideaOrbitA 24s linear -5s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="kidea-deep"] .kidea-live-orb--2 {
+  animation: kideaOrbitB 28s linear -11s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="kidea-deep"] .kidea-live-orb--3 {
+  animation: kideaOrbitC 32s ease-in-out -8s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="kidea-deep"] .kidea-live-orb--4 {
+  animation: kideaSilkWave 26s ease-in-out -14s infinite;
+}
+
+/* ============================================================================
+   2. Aurora Silk — #07091A indigo, #14B8A6 emerald-cyan, #6D28D9 violet silk
+   ============================================================================ */
+[data-preset="aurora-silk"] .kidea-live-wall-canvas {
+  background: radial-gradient(125% 100% at 45% 0%, #101436 0%, #07091A 64%, #050612 100%);
+}
+
+[data-preset="aurora-silk"] .kidea-live-orb--1 {
+  top: 6%;
+  left: 4%;
+  width: 62vmax;
+  height: 44vmax;
+  background: radial-gradient(ellipse at center, rgba(20, 184, 166, 0.72) 0%, rgba(20, 184, 166, 0.28) 44%, rgba(20, 184, 166, 0) 72%);
+}
+
+[data-preset="aurora-silk"] .kidea-live-orb--2 {
+  right: 4%;
+  top: 16%;
+  width: 58vmax;
+  height: 46vmax;
+  background: radial-gradient(ellipse at center, rgba(109, 40, 217, 0.78) 0%, rgba(109, 40, 217, 0.3) 45%, rgba(109, 40, 217, 0) 72%);
+}
+
+[data-preset="aurora-silk"] .kidea-live-orb--3 {
+  left: 20%;
+  bottom: 4%;
+  width: 52vmax;
+  height: 46vmax;
+  background: radial-gradient(ellipse at center, rgba(20, 184, 166, 0.42) 0%, rgba(109, 40, 217, 0.32) 45%, rgba(7, 9, 26, 0) 72%);
+}
+
+[data-preset="aurora-silk"] .kidea-live-orb--4 {
+  top: 22%;
+  left: -6%;
+  width: 105vmax;
+  height: 30vmax;
+  background: radial-gradient(ellipse at center, rgba(20, 184, 166, 0.5) 0%, rgba(109, 40, 217, 0.36) 46%, rgba(7, 9, 26, 0) 72%);
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="aurora-silk"] .kidea-live-orb--1 {
+  animation: kideaOrbitA 24s linear -4s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="aurora-silk"] .kidea-live-orb--2 {
+  animation: kideaOrbitB 28s linear -12s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="aurora-silk"] .kidea-live-orb--3 {
+  animation: kideaOrbitC 30s ease-in-out -9s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="aurora-silk"] .kidea-live-orb--4 {
+  animation: kideaSilkWave 22s ease-in-out -6s infinite;
+}
+
+/* ============================================================================
+   3. Twilight Dusk — #131530 indigo, #9D174D magenta, #EA580C coral-amber
+   ============================================================================ */
+[data-preset="twilight-dusk"] .kidea-live-wall-canvas {
+  background: radial-gradient(120% 100% at 50% 10%, #1F1B44 0%, #131530 65%, #0C0E22 100%);
+}
+
+[data-preset="twilight-dusk"] .kidea-live-orb--1 {
+  top: 6%;
+  left: 6%;
+  width: 58vmax;
+  height: 58vmax;
+  background: radial-gradient(circle, rgba(157, 23, 77, 0.82) 0%, rgba(157, 23, 77, 0.32) 42%, rgba(157, 23, 77, 0) 70%);
+}
+
+[data-preset="twilight-dusk"] .kidea-live-orb--2 {
+  right: 6%;
+  bottom: 6%;
+  width: 52vmax;
+  height: 52vmax;
+  background: radial-gradient(circle, rgba(234, 88, 12, 0.64) 0%, rgba(234, 88, 12, 0.24) 44%, rgba(234, 88, 12, 0) 70%);
+}
+
+[data-preset="twilight-dusk"] .kidea-live-orb--3 {
+  top: 20%;
+  left: 26%;
+  width: 48vmax;
+  height: 48vmax;
+  background: radial-gradient(circle, rgba(157, 23, 77, 0.48) 0%, rgba(234, 88, 12, 0.22) 46%, rgba(19, 21, 48, 0) 72%);
+}
+
+[data-preset="twilight-dusk"] .kidea-live-orb--4 {
+  top: 30%;
+  left: -4%;
+  width: 105vmax;
+  height: 30vmax;
+  background: radial-gradient(ellipse at center, rgba(234, 88, 12, 0.36) 0%, rgba(157, 23, 77, 0.28) 46%, rgba(19, 21, 48, 0) 72%);
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="twilight-dusk"] .kidea-live-orb--1 {
+  animation: kideaOrbitA 25s linear -6s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="twilight-dusk"] .kidea-live-orb--2 {
+  animation: kideaOrbitB 29s linear -13s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="twilight-dusk"] .kidea-live-orb--3 {
+  animation: kideaOrbitC 32s ease-in-out -9s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="twilight-dusk"] .kidea-live-orb--4 {
+  animation: kideaSilkWave 26s ease-in-out -10s infinite;
+}
+
+/* ============================================================================
+   4. Obsidian Minimal — #090D16 slate, #1E293B steel, #38BDF8 cool silver-blue
+   ============================================================================ */
+[data-preset="obsidian-minimal"] .kidea-live-wall-canvas {
+  background: radial-gradient(120% 100% at 50% 0%, #111A2F 0%, #090D16 68%, #060910 100%);
+}
+
+[data-preset="obsidian-minimal"] .kidea-live-orb--1 {
+  top: 4%;
+  left: 6%;
+  width: 62vmax;
+  height: 62vmax;
+  background: radial-gradient(circle, rgba(30, 41, 59, 0.96) 0%, rgba(30, 41, 59, 0.48) 46%, rgba(30, 41, 59, 0) 72%);
+}
+
+[data-preset="obsidian-minimal"] .kidea-live-orb--2 {
+  right: 8%;
+  top: 12%;
+  width: 52vmax;
+  height: 52vmax;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.3) 0%, rgba(56, 189, 248, 0.11) 44%, rgba(56, 189, 248, 0) 70%);
+}
+
+[data-preset="obsidian-minimal"] .kidea-live-orb--3 {
+  left: 22%;
+  bottom: 4%;
+  width: 54vmax;
+  height: 54vmax;
+  background: radial-gradient(circle, rgba(30, 41, 59, 0.8) 0%, rgba(56, 189, 248, 0.14) 46%, rgba(9, 13, 22, 0) 72%);
+}
+
+[data-preset="obsidian-minimal"] .kidea-live-orb--4 {
+  top: 30%;
+  left: -4%;
+  width: 105vmax;
+  height: 28vmax;
+  background: radial-gradient(ellipse at center, rgba(56, 189, 248, 0.22) 0%, rgba(30, 41, 59, 0.28) 46%, rgba(9, 13, 22, 0) 72%);
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="obsidian-minimal"] .kidea-live-orb--1 {
+  animation: kideaOrbitA 26s linear -7s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="obsidian-minimal"] .kidea-live-orb--2 {
+  animation: kideaOrbitB 30s linear -14s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="obsidian-minimal"] .kidea-live-orb--3 {
+  animation: kideaOrbitC 32s ease-in-out -10s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="obsidian-minimal"] .kidea-live-orb--4 {
+  animation: kideaSilkWave 28s ease-in-out -11s infinite;
+}
+
+/* ============================================================================
+   5. Forest Mist — #051410 charcoal emerald, #065F46 pine, #2DD4BF sage-cyan
+   ============================================================================ */
+[data-preset="forest-mist"] .kidea-live-wall-canvas {
+  background: radial-gradient(120% 100% at 50% 0%, #08251C 0%, #051410 66%, #030D0A 100%);
+}
+
+[data-preset="forest-mist"] .kidea-live-orb--1 {
+  top: 4%;
+  left: 6%;
+  width: 60vmax;
+  height: 54vmax;
+  background: radial-gradient(ellipse at center, rgba(6, 95, 70, 0.88) 0%, rgba(6, 95, 70, 0.34) 44%, rgba(6, 95, 70, 0) 70%);
+}
+
+[data-preset="forest-mist"] .kidea-live-orb--2 {
+  right: 6%;
+  bottom: 6%;
+  width: 56vmax;
+  height: 48vmax;
+  background: radial-gradient(ellipse at center, rgba(45, 212, 191, 0.34) 0%, rgba(45, 212, 191, 0.12) 44%, rgba(45, 212, 191, 0) 70%);
+}
+
+[data-preset="forest-mist"] .kidea-live-orb--3 {
+  top: 22%;
+  left: 24%;
+  width: 52vmax;
+  height: 46vmax;
+  background: radial-gradient(ellipse at center, rgba(6, 95, 70, 0.56) 0%, rgba(45, 212, 191, 0.16) 46%, rgba(5, 20, 16, 0) 72%);
+}
+
+[data-preset="forest-mist"] .kidea-live-orb--4 {
+  top: 28%;
+  left: -4%;
+  width: 105vmax;
+  height: 30vmax;
+  background: radial-gradient(ellipse at center, rgba(45, 212, 191, 0.28) 0%, rgba(6, 95, 70, 0.32) 46%, rgba(5, 20, 16, 0) 72%);
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="forest-mist"] .kidea-live-orb--1 {
+  animation: kideaOrbitA 25s linear -5s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="forest-mist"] .kidea-live-orb--2 {
+  animation: kideaOrbitB 29s linear -12s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="forest-mist"] .kidea-live-orb--3 {
+  animation: kideaOrbitC 32s ease-in-out -8s infinite;
+}
+
+.kidea-live-wall[data-live="on"] [data-preset="forest-mist"] .kidea-live-orb--4 {
+  animation: kideaSilkWave 24s ease-in-out -13s infinite;
+}
+
+/* ============================================================================
+   Guardrails: Auto-pause & Static / Reduced Motion
+   ============================================================================ */
+.kidea-live-wall[data-paused="true"] .kidea-live-orb,
+.kidea-live-wall[data-paused="true"] .kidea-live-wall-layer--entering {
+  animation-play-state: paused !important;
+  will-change: auto !important;
+}
+
+.kidea-live-wall[data-live="off"] .kidea-live-orb,
+[data-motion="reduce"] .kidea-live-wall .kidea-live-orb {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+[data-motion="reduce"] .kidea-live-wall .kidea-live-wall-layer--entering {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kidea-live-orb,
+  .kidea-live-wall-layer--entering {
+    animation: none !important;
+    will-change: auto !important;
+  }
+}

@@ -2,17 +2,28 @@
 
 import React, { useMemo } from 'react';
 import { formatBytes } from '../api';
-import type { AppItem, NetInterface, SystemMetrics } from '../types';
+import type { AppItem, NavPage, NetInterface, SystemMetrics } from '../types';
 import { DataTable, type ColumnDef } from './ui/DataTable';
 import { MetricChart } from './ui/MetricChart';
+import { RemoteAccessPanel } from './ui/RemoteAccessPanel';
 
 interface NetworkViewProps {
   metrics: SystemMetrics;
   apps: AppItem[];
   compact: boolean;
+  onToast?: (level: 'success' | 'error' | 'info', text: string) => void;
+  onNavigate?: (page: NavPage) => void;
+  readOnly?: boolean;
 }
 
-export const NetworkView: React.FC<NetworkViewProps> = ({ metrics, apps, compact }) => {
+export const NetworkView: React.FC<NetworkViewProps> = ({
+  metrics,
+  apps,
+  compact,
+  onToast,
+  onNavigate,
+  readOnly = false,
+}) => {
   const timestamps = metrics.history.map((h) => h.time);
   const txSeries = metrics.history.map((h) => h.netTxKBps);
   const rxSeries = metrics.history.map((h) => h.netRxKBps);
@@ -73,11 +84,13 @@ export const NetworkView: React.FC<NetworkViewProps> = ({ metrics, apps, compact
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto">
       <div>
-        <h1 className="text-xl font-medium text-[var(--text-primary)]">Network</h1>
+        <h1 className="text-xl font-medium text-[var(--text-primary)]">Jaringan & Akses Jarak Jauh</h1>
         <p className="text-xs text-[var(--text-secondary)]">
-          Host network interfaces, real-time throughput counters, and exposed container ports
+          Akses QR HP (PWA), Tailscale/Cloudflare Anti-CGNAT, reverse proxy aplikasi, dan antarmuka jaringan host
         </p>
       </div>
+
+      <RemoteAccessPanel onToast={onToast} onNavigate={onNavigate} readOnly={readOnly} />
 
       <MetricChart
         title="Network Interface Throughput"

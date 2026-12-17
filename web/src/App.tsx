@@ -20,6 +20,7 @@ import type {
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { WindowManager, type WindowEntry, type WindowId, type WindowOrigin } from './components/ui/WindowManager';
+import { LiveWallpaper } from './components/ui/LiveWallpaper';
 import { FloatingDock } from './components/ui/FloatingDock';
 import { FileTransfers } from './components/ui/FileTransfers';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
@@ -48,6 +49,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_DIM,
+  DEFAULT_LIVE_WALLPAPER,
   DEFAULT_WALLPAPER_ID,
   STORAGE_KEYS,
   WALLPAPER_PRESETS,
@@ -196,6 +198,7 @@ export function App() {
     getPresetSample(loadWallpaperState().wallId)
   );
   const wallTriggerRef = useRef<HTMLButtonElement>(null);
+  const [desktopCovered, setDesktopCovered] = useState(false);
   const [activeWindow, setActiveWindow] = useState<WindowId | null>(null);
   const windowTriggerMap = useRef<Partial<Record<WindowId, HTMLElement | null>>>({});
   const windowOriginMap = useRef<Partial<Record<WindowId, WindowOrigin>>>({});
@@ -255,7 +258,31 @@ export function App() {
 
   useEffect(() => {
     if (!sessionReady) return;
+    const openShortcut = (): Exclude<NavPage, 'dashboard'> | null => {
+      const raw = new URLSearchParams(window.location.search).get('open');
+      if (!raw) return null;
+      const map: Record<string, Exclude<NavPage, 'dashboard'>> = {
+        files: 'my-files',
+        'my-files': 'my-files',
+        apps: 'applications',
+        applications: 'applications',
+        backups: 'backups',
+        network: 'network',
+      };
+      const mapped = map[raw.toLowerCase()];
+      return mapped && canVisit(mapped, isAdmin) ? mapped : null;
+    };
     const restore = () => {
+      const shortcut = openShortcut();
+      if (shortcut) {
+        const mode: UiMode = loadUiMode() === 'advanced' && isAdmin ? 'advanced' : 'simple';
+        setPreferredMode(mode);
+        setMobileOpen(false);
+        setPaletteOpen(false);
+        setActiveWindow(shortcut);
+        history.replaceState(null, '', window.location.pathname + '#' + mode + '/' + shortcut);
+        return;
+      }
       const route = readLocation(location.hash, loadUiMode(), isAdmin);
       setPreferredMode(route.mode);
       setMobileOpen(false);
@@ -287,13 +314,15 @@ export function App() {
   useEffect(() => {
     let active = true;
     setWallSample(getPresetSample(activeWallpaper.id));
-    analyzeWallpaperImage(activeWallpaper.src).then((sampled) => {
-      if (active) setWallSample(sampled);
-    });
+    if (activeWallpaper.isCustom && activeWallpaper.src) {
+      analyzeWallpaperImage(activeWallpaper.src).then((sampled) => {
+        if (active) setWallSample(sampled);
+      });
+    }
     return () => {
       active = false;
     };
-  }, [activeWallpaper.id, activeWallpaper.src]);
+  }, [activeWallpaper.id, activeWallpaper.isCustom, activeWallpaper.src]);
 
   const adaptiveTokens = useMemo(
     () => computeAdaptiveTokens(wallSample, theme, wallpaperState.dim),
@@ -741,18 +770,34 @@ export function App() {
     }));
   }, []);
 
+  const handleLiveWallpaperChange = useCallback((live: boolean) => {
+    const persisted = safeWrite(STORAGE_KEYS.live, String(live));
+    setWallpaperState((prev) => ({
+      ...prev,
+      live,
+      storageWarning: !persisted ? true : prev.storageWarning,
+      statusMessage: persisted
+        ? live
+          ? 'Live Motion aktif dan tersimpan di browser ini.'
+          : 'Mode statis aktif — latar gradien dibekukan.'
+        : 'Mode Live Motion berubah untuk sesi ini (penyimpanan browser penuh).',
+    }));
+  }, []);
+
   const handleResetWallpaper = useCallback(() => {
     safeRemove(STORAGE_KEYS.photo);
     const idSaved = safeWrite(STORAGE_KEYS.id, DEFAULT_WALLPAPER_ID);
     const dimSaved = safeWrite(STORAGE_KEYS.dim, String(DEFAULT_DIM));
+    const liveSaved = safeWrite(STORAGE_KEYS.live, String(DEFAULT_LIVE_WALLPAPER));
     const def = WALLPAPER_PRESETS[0];
     setWallpaperState({
       wallId: def.id,
       customPhoto: null,
       dim: DEFAULT_DIM,
-      storageWarning: !(idSaved && dimSaved),
+      live: DEFAULT_LIVE_WALLPAPER,
+      storageWarning: !(idSaved && dimSaved && liveSaved),
       statusMessage:
-        idSaved && dimSaved
+        idSaved && dimSaved && liveSaved
           ? `Reset ke ${def.name} (${DEFAULT_DIM}%) selesai.`
           : `Reset ke ${def.name} aktif untuk sesi ini.`,
     });
@@ -762,15 +807,14 @@ export function App() {
 
   const globalWallpaperLayers = (
     <>
-      <div
-        id="desktop-wall"
-        aria-hidden="true"
-        data-wallpaper={activeWallpaper.id}
-        className="kidea-desktop-wall"
-        style={{
-          backgroundImage: `url("${activeWallpaper.src}")`,
-          backgroundPosition: activeWallpaper.position,
-        }}
+      <LiveWallpaper
+        id={activeWallpaper.id}
+        src={activeWallpaper.src}
+        position={activeWallpaper.position}
+        isCustom={activeWallpaper.isCustom}
+        live={wallpaperState.live}
+        reducedMotion={preferences.still}
+        paused={desktopCovered}
       />
       <div id="desktop-tint" aria-hidden="true" className="kidea-desktop-tint" />
     </>
@@ -958,7 +1002,16 @@ export function App() {
           title: 'Jaringan',
           icon: Network,
           size: 'medium',
-          content: wrap(<NetworkView metrics={metrics} apps={apps} compact={settings.compactTables} />),
+          content: wrap(
+            <NetworkView
+              metrics={metrics}
+              apps={apps}
+              compact={settings.compactTables}
+              onToast={pushToast}
+              onNavigate={handleNavigate}
+              readOnly={isViewerOnly}
+            />
+          ),
         };
       case 'containers':
         return {
@@ -1058,6 +1111,7 @@ export function App() {
               adaptiveToneLabel={adaptiveTokens.toneLabel}
               onSelectPresetWallpaper={handleSelectPresetWallpaper}
               onDimChange={handleDimChange}
+              onLiveChange={handleLiveWallpaperChange}
               onPickCustomPhoto={handlePickCustomPhoto}
               onResetWallpaper={handleResetWallpaper}
             />
@@ -1080,6 +1134,7 @@ export function App() {
                   adaptiveToneLabel={adaptiveTokens.toneLabel}
                   onSelectPreset={handleSelectPresetWallpaper}
                   onDimChange={handleDimChange}
+                  onLiveChange={handleLiveWallpaperChange}
                   onPickCustomPhoto={handlePickCustomPhoto}
                   onReset={handleResetWallpaper}
                 />
@@ -1133,6 +1188,7 @@ export function App() {
       adaptiveTokens.toneLabel,
       handleSelectPresetWallpaper,
       handleDimChange,
+      handleLiveWallpaperChange,
       handlePickCustomPhoto,
       handleResetWallpaper,
     ]
@@ -1290,6 +1346,7 @@ export function App() {
           sidebarOffset={sidebarOffset}
           onClose={handleCloseWindow}
           lastTriggerMap={windowTriggerMap}
+          onCoverageChange={setDesktopCovered}
         />
 
         {paletteOpen && (

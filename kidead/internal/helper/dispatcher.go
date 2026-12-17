@@ -238,6 +238,34 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 		} else {
 			result, err = h.executor.SMBRemoveUser(actCtx, *req.SMBUserRemove)
 		}
+	case helperproto.ActionDiskSMART:
+		if req.DiskSMART == nil {
+			err = fmt.Errorf("parameter disk.smart tidak lengkap")
+		} else {
+			result, err = h.executor.DiskSMART(actCtx, *req.DiskSMART)
+		}
+	case helperproto.ActionUSBMount:
+		if req.USBMount == nil {
+			err = fmt.Errorf("parameter disk.usb.mount tidak lengkap")
+		} else {
+			result, err = h.executor.USBMount(actCtx, *req.USBMount)
+		}
+	case helperproto.ActionUSBUnmount:
+		if req.USBUnmount == nil {
+			err = fmt.Errorf("parameter disk.usb.unmount tidak lengkap")
+		} else {
+			result, err = h.executor.USBUnmount(actCtx, *req.USBUnmount)
+		}
+	case helperproto.ActionTailscaleStatus:
+		result, err = h.executor.TailscaleStatus(actCtx)
+	case helperproto.ActionTailscaleUp:
+		var tp helperproto.TailscaleUpParams
+		if req.TailscaleUp != nil {
+			tp = *req.TailscaleUp
+		}
+		result, err = h.executor.TailscaleUp(actCtx, tp)
+	case helperproto.ActionTailscaleDown:
+		result, err = h.executor.TailscaleDown(actCtx)
 	default:
 		err = fmt.Errorf("aksi tidak dikenal: %s", req.Action)
 	}

@@ -17,6 +17,8 @@ activation-code
 ai_config.json
 users.json
 fleet.json
+notifications.json
+remote.json
 
 *.secret
 *.jks
