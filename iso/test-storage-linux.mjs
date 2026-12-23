@@ -60,8 +60,8 @@ ip link set lo up
 cd /kidead
 if [ -x ./bundle-kidead ]; then export KIDEA_TEST_BUNDLE=1; fi
 if ./storage.test -test.v && ./system.test -test.v &&
-   ./backup.test -test.v -test.run '^Test(ExternalDiskPolicy|DisconnectedUSB|MountedBackupQEMU|RecoveryOnFreshServer|RestoreStagingHiddenFromNAS)$' &&
-   ./server.test -test.v -test.run '^TestHTTPSOnboarding$'; then
+   ./backup.test -test.v -test.run '^Test(ExternalDiskPolicy|DisconnectedUSB|MountedBackupQEMU|RecoveryOnFreshServer|RestoreStagingHiddenFromNAS|FullServerBackupAndManifestV2|RecoveryManifestV1BackwardCompatibility|ParseResticSnapshotsJSON)$' &&
+   ./server.test -test.v -test.run '^Test(HTTPSOnboarding|CleanMachinePreSetupFullRecovery)$'; then
   echo KIDEA_LINUX_PASS
 fi
 poweroff -f

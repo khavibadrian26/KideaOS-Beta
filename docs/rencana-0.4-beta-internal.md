@@ -160,7 +160,7 @@ Fokus **0.4 Beta internal** adalah menutup **tiga hambatan P0** agar pengguna uj
 | [x] | **0.4-06** | P0 | Alur UI "Pulihkan dari cadangan lama" di layar penyiapan awal & panel `BackupsView` | `web/src/components/BackupsView.tsx`, `web/src/components/SetupWizardView.tsx`, `web/src/` | Dari browser ponsel pada mesin baru, pengguna dapat memilih arsip USB, memasukkan passphrase, dan menyelesaikan pemulihan tanpa terminal. |
 | [x] | **0.4-07** | P0 | Bangun & unggah ISO `amd64` + tarball `amd64`/`arm64` + checksum pada tag rilis; sinkronkan identitas build di `/etc/kidea-release` & dashboard | `.github/workflows/release.yml`, `iso/build-iso.sh`, `iso/make-installer.py`, `kidead/main.go`, `web/`, `README.md` | Rilis kandidat `v0.4.0-beta.1` terbit; `curl -fsI` anonim mengembalikan HTTP 200 untuk skrip, tarball, dan ISO; versi & commit di dashboard cocok dengan `manifest.json`. |
 | [x] | **0.4-08** | P1 | Sembunyikan kontrol NFS yang belum aktif di UI Storage | `web/src/components/StorageView.tsx` | UI Storage hanya menampilkan protokol SMB yang benar-benar tersinkronisasi dengan backend. |
-| [ ] | **0.4-09** | P0 | Uji validasi fisik & regresi 0.4 (gerbang lulus beta internal) | `iso/VALIDASI.md`, laporan uji baru di `docs/` | Seluruh syarat lulus pada Bagian 4 (otomatis dan perangkat fisik) terpenuhi dan terdokumentasi. |
+| [ ] | **0.4-09** | P0 | Uji validasi fisik & regresi 0.4 (gerbang lulus beta internal) — lihat [lembar uji fisik](uji-fisik-0.4-beta-internal.md) | `iso/VALIDASI.md`, `docs/uji-fisik-0.4-beta-internal.md` | Seluruh syarat lulus pada Bagian 4 (otomatis dan perangkat fisik) terpenuhi dan terdokumentasi. |
 
 ---
 
@@ -170,7 +170,7 @@ Fokus **0.4 Beta internal** adalah menutup **tiga hambatan P0** agar pengguna uj
 - [x] `go test -count=1 ./...` dan `go vet ./...` lulus (mencakup unit test baru: backup/restore penuh server, deteksi USB dicabut sebelum `MkdirAll`, inspeksi parent disk fisik, manifest v1 & v2, serta SQLite `VACUUM INTO`).
 - [x] `npx tsc --noEmit` dan `npm run build` di `web/` lulus tanpa error.
 - [x] `bash scripts/dev-check.sh` lulus pada lingkungan Linux/WSL.
-- [ ] `node iso/test-storage-linux.mjs` lulus di QEMU Debian `amd64`.
+- [x] `node iso/test-storage-linux.mjs` lulus di QEMU Debian `amd64`.
 - [x] Verifikasi unduhan anonim dari luar CI (`curl -fsI`) lulus untuk `install-kidea.sh`, tarball `amd64`, tarball `arm64`, dan ISO `amd64`.
 
 ### B. Validasi Fisik (Syarat Promosi 0.4 Beta Internal)
@@ -234,3 +234,9 @@ Fokus **0.4 Beta internal** adalah menutup **tiga hambatan P0** agar pengguna uj
   - **Ringkasan perubahan:** Menaikkan versi ke `0.4.0-beta.1` (`6f705c7`), menggabungkan `tahap-2-nas-smb` ke `main` dengan menjaga hak cipta `Khavi Badrian`, memperbaiki bug stdlib Go 1.24 `os.Root` (`Issue #73868`) pada `ListRecoveryArchives` di `kidead/internal/backup/recovery.go` (`5cfe625`), menggabungkan ulang ke `main` (`24dcebd`), dan menerbitkan tag prerelease `v0.4.0-beta.1`.
   - **Hasil tes & verifikasi:** GitHub Actions `Release Multi-Arch Linux` (run `51424766957`) dan `CI` (run `51424766960`) **completed success** (termasuk `bash scripts/dev-check.sh`, `go test -count=1 ./...` di Linux Go 1.24, build `amd64`/`arm64`, dan build ISO `amd64`). Verifikasi unduhan anonim dari lokal (`curl.exe -sIL`) lulus **9/9 HTTP 200** termasuk `install-kidea.sh`, tarball `amd64`/`arm64` + `.sha256`, `manifest.json`, `SHA256SUMS`, dan `KIDEA-OS-0.4.0-beta.1-56130f01d2db-amd64.iso` + `.sha256`.
   - **Langkah berikutnya:** Jalankan uji QEMU `node iso/test-storage-linux.mjs` bila diinginkan, lalu lanjut ke gerbang validasi fisik **`0.4-01`**, **`0.4-02`**, dan **`0.4-09`** (mini PC UEFI, papan ARM64 fisik, cabut USB nyata, dan restore 10 GiB ≤ 60 menit).
+- **2026-12-24 · Verifikasi QEMU Debian Linux (5/5 Otomatis Lulus) & Lembar Uji Fisik:**
+  - **Ringkasan perubahan:** Memperluas `iso/test-storage-linux.mjs` agar mencakup tes `0.4-04`/`0.4-05` (`FullServerBackupAndManifestV2`, `RecoveryManifestV1BackwardCompatibility`, `ParseResticSnapshotsJSON`, `CleanMachinePreSetupFullRecovery`); membuat lembar panduan & bukti uji fisik [`uji-fisik-0.4-beta-internal.md`](uji-fisik-0.4-beta-internal.md) untuk rilis `v0.4.0-beta.1`.
+  - **Hasil tes & verifikasi:**
+    - `node iso/test-storage-linux.mjs`: **lulus (`KIDEA_LINUX_PASS`, 0 SKIP, ~53.7s guest)** termasuk `TestInterruptedAnonymousUpload`, `TestMountedBackupQEMU`, `TestDisconnectedUSB`, `TestFullServerBackupAndManifestV2`, `TestRecoveryManifestV1BackwardCompatibility`, `TestHTTPSOnboarding`, dan `TestCleanMachinePreSetupFullRecovery`.
+    - `node iso/test-helper-linux.mjs`: **lulus (`KIDEA_HELPER_LINUX_PASS`, 0 SKIP, ~5.4s guest)** termasuk `TestQEMUHelperBinaryPeerCred`.
+  - **Status Bagian 4A:** **5/5 checklist otomatis lulus.** Tersisa verifikasi perangkat fisik **`0.4-01`**, **`0.4-02`**, dan **`0.4-09`** menggunakan [`uji-fisik-0.4-beta-internal.md`](uji-fisik-0.4-beta-internal.md).
