@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
+	"kidead/internal/auth"
 	"kidead/internal/storage"
 	"kidead/internal/system"
 	"os"
@@ -217,5 +219,279 @@ func TestRecoveryOnFreshServer(t *testing.T) {
 				t.Fatal("manifest retained after deletion")
 			}
 		})
+	}
+}
+
+type mockAppBackupControl struct {
+	appDataDir string
+	paused     []string
+	resumed    []string
+}
+
+func (c *mockAppBackupControl) AppDataDir() string {
+	return c.appDataDir
+}
+
+func (c *mockAppBackupControl) PauseForBackup(ctx context.Context, appID string) (bool, error) {
+	c.paused = append(c.paused, appID)
+	return true, nil
+}
+
+func (c *mockAppBackupControl) ResumeAfterBackup(ctx context.Context, appID string) error {
+	c.resumed = append(c.resumed, appID)
+	return nil
+}
+
+func TestFullServerBackupAndManifestV2(t *testing.T) {
+	for _, encrypted := range []bool{false, true} {
+		name := "plain"
+		if encrypted {
+			name = "encrypted"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			dataDir := t.TempDir()
+			nasDir := t.TempDir()
+			appDataDir := t.TempDir()
+
+			authMgr, err := auth.Open(dataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer authMgr.Close()
+			if err := authMgr.Activate(authMgr.SetupCode(), "admin", "KideaTest!987654"); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(dataDir, "shares.json"), []byte(`[{"id":"docs","name":"Documents"}]`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dataDir, "settings.json"), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			appMetaDir := filepath.Join(dataDir, "apps", "demo-db")
+			if err := os.MkdirAll(appMetaDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(appMetaDir, "docker-compose.yml"), []byte("services:\n  demo:\n    image: busybox\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			demoAppData := filepath.Join(appDataDir, "demo-db")
+			if err := os.MkdirAll(demoAppData, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			appDBPath := filepath.Join(demoAppData, "app.sqlite")
+			appDB, err := sql.Open("sqlite3", appDBPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := appDB.Exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT); INSERT INTO notes (body) VALUES ('hello-kidea');"); err != nil {
+				appDB.Close()
+				t.Fatal(err)
+			}
+			appDB.Close()
+
+			docsDir := filepath.Join(nasDir, "Documents")
+			if err := os.MkdirAll(docsDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(docsDir, "catatan.txt"), []byte("isi dokumen"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			mockApps := &mockAppBackupControl{appDataDir: appDataDir}
+			original := NewManager(dataDir, nasDir, nil)
+			original.SetSystemHooks(SystemBackupHooks{
+				ExportAuthDB: authMgr.BackupDB,
+				AppControl:   mockApps,
+				KideaVersion: "0.4.0-test",
+			})
+
+			const password = "uji-full-backup-pass"
+			job, err := original.UpsertJob(BackupJobRequest{
+				Name:               "Server Penuh",
+				SourceFolders:      []string{"/Documents"},
+				IncludeSystemState: true,
+				IncludeApps:        []string{"demo-db"},
+				TargetPath:         "/Backups/Full",
+				Encrypted:          encrypted,
+				Passphrase:         password,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			snap, err := original.RunJob(ctx, job.ID)
+			if err != nil {
+				t.Fatalf("RunJob failed: %v", err)
+			}
+			if !snap.IncludesSystemState || len(snap.IncludedApps) != 1 || snap.IncludedApps[0] != "demo-db" {
+				t.Fatalf("unexpected snapshot metadata: %+v", snap)
+			}
+			if len(mockApps.paused) != 1 || mockApps.paused[0] != "demo-db" || len(mockApps.resumed) != 1 || mockApps.resumed[0] != "demo-db" {
+				t.Fatalf("expected app pause/resume around backup, got paused=%v resumed=%v", mockApps.paused, mockApps.resumed)
+			}
+
+			// Verify v2 manifest on disk
+			rawManifest, err := os.ReadFile(snap.ArchivePath + manifestSuffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var meta recoveryManifest
+			if err := json.Unmarshal(rawManifest, &meta); err != nil {
+				t.Fatal(err)
+			}
+			if meta.Version != 2 || meta.KideaVersion != "0.4.0-test" || meta.Encrypted != encrypted ||
+				meta.Scope == nil || !meta.Scope.SystemState || len(meta.Scope.Apps) != 1 || meta.Scope.Apps[0] != "demo-db" ||
+				len(meta.Scope.Folders) != 1 || meta.Scope.Folders[0] != "/Documents" ||
+				meta.Scope.AppConsistency["demo-db"] != "stopped" {
+				t.Fatalf("unexpected v2 manifest: %+v", meta)
+			}
+
+			// Scan & restore on a clean server instance
+			fresh := NewManager(t.TempDir(), t.TempDir(), nil)
+			dst := filepath.Join(fresh.nasRoot, "Media")
+			if err := os.MkdirAll(dst, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			base := filepath.Base(snap.ArchivePath)
+			for _, suffix := range []string{"", manifestSuffix} {
+				b, err := os.ReadFile(snap.ArchivePath + suffix)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dst, base)+suffix, b, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			archives, err := fresh.ListRecoveryArchives("/Media")
+			if err != nil || len(archives) != 1 || archives[0].Problem != "" ||
+				archives[0].ManifestVersion != 2 || archives[0].Scope == nil || !archives[0].Scope.SystemState {
+				t.Fatalf("unexpected scan result: %+v %v", archives, err)
+			}
+
+			res, err := fresh.RestoreArchive(ctx, ArchiveRestoreRequest{
+				Folder:         "/Media",
+				Name:           base,
+				Passphrase:     password,
+				ExpectedSHA256: archives[0].SHA256,
+			})
+			if err != nil || !res.ManifestMatched {
+				t.Fatalf("RestoreArchive failed: %+v %v", res, err)
+			}
+
+			restoredRoot := filepath.Join(fresh.nasRoot, res.RestoredPath)
+			for _, rel := range []string{
+				"Documents/catatan.txt",
+				"_kidea_system/state/kidea.db",
+				"_kidea_system/state/shares.json",
+				"_kidea_system/state/settings.json",
+				"_kidea_system/state/apps/demo-db/docker-compose.yml",
+				"_kidea_system/appdata/demo-db/app.sqlite",
+			} {
+				if _, err := os.Stat(filepath.Join(restoredRoot, filepath.FromSlash(rel))); err != nil {
+					t.Fatalf("missing restored file %s: %v", rel, err)
+				}
+			}
+
+			// Verify restored kidea.db opens and preserves the admin account
+			restoredAuthDB, err := sql.Open("sqlite3", filepath.Join(restoredRoot, "_kidea_system", "state", "kidea.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer restoredAuthDB.Close()
+			var authJSON string
+			if err := restoredAuthDB.QueryRow("SELECT state FROM auth_v1 WHERE id=1").Scan(&authJSON); err != nil {
+				t.Fatalf("restored kidea.db unreadable: %v", err)
+			}
+			if !strings.Contains(authJSON, `"admin"`) {
+				t.Fatalf("restored kidea.db missing admin user: %s", authJSON)
+			}
+
+			// Verify restored app SQLite DB opens and preserves data
+			restoredAppDB, err := sql.Open("sqlite3", filepath.Join(restoredRoot, "_kidea_system", "appdata", "demo-db", "app.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer restoredAppDB.Close()
+			var body string
+			if err := restoredAppDB.QueryRow("SELECT body FROM notes WHERE id=1").Scan(&body); err != nil || body != "hello-kidea" {
+				t.Fatalf("restored app.sqlite mismatch: %q %v", body, err)
+			}
+		})
+	}
+}
+
+func TestRecoveryManifestV1BackwardCompatibility(t *testing.T) {
+	ctx := context.Background()
+	original := NewManager(t.TempDir(), t.TempDir(), nil)
+	src := filepath.Join(original.nasRoot, "Documents")
+	if err := os.MkdirAll(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "lama.txt"), []byte("arsip v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job, err := original.UpsertJob(BackupJobRequest{Name: "Arsip Lama", TargetPath: "/Backups/V1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := original.RunJob(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Overwrite manifest with legacy v1 schema
+	v1Raw, err := json.Marshal(map[string]any{
+		"version":   1,
+		"fileCount": snap.FileCount,
+		"sizeBytes": snap.SizeBytes,
+		"sha256":    snap.SHA256,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(snap.ArchivePath+manifestSuffix, v1Raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	archives, err := original.ListRecoveryArchives("/Backups/V1")
+	if err != nil || len(archives) != 1 || archives[0].Problem != "" || archives[0].ManifestVersion != 1 {
+		t.Fatalf("expected v1 manifest scan success, got %+v %v", archives, err)
+	}
+	res, err := original.RestoreArchive(ctx, ArchiveRestoreRequest{
+		Folder:         "/Backups/V1",
+		Name:           filepath.Base(snap.ArchivePath),
+		ExpectedSHA256: archives[0].SHA256,
+	})
+	if err != nil || !res.ManifestMatched || res.FilesRestored != 1 {
+		t.Fatalf("expected v1 manifest restore success, got %+v %v", res, err)
+	}
+}
+
+func TestParseResticSnapshotsJSON(t *testing.T) {
+	raw := []byte(`[
+		{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","short_id":"aaaaaaaa","time":"2026-12-20T02:00:00Z","hostname":"nas-lama","paths":["/var/lib/kidea/nas-storage/Documents"],"tags":["kidea-1"]},
+		{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","time":"2026-12-21T02:00:00Z","hostname":"nas-lama","paths":["/var/lib/kidea/nas-storage/Media"]},
+		{"id":"invalid-id","time":"2026-12-22T02:00:00Z"}
+	]`)
+	snaps, err := parseResticSnapshotsJSON(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snaps) != 2 {
+		t.Fatalf("expected 2 valid snapshots, got %d: %+v", len(snaps), snaps)
+	}
+	if snaps[0].ShortID != "bbbbbbbb" || snaps[1].ShortID != "aaaaaaaa" {
+		t.Fatalf("expected newest snapshot first with fallback shortId, got %+v", snaps)
+	}
+	empty, err := parseResticSnapshotsJSON([]byte("null"))
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("expected empty slice for null JSON, got %+v %v", empty, err)
+	}
+	if _, err := parseResticSnapshotsJSON([]byte("{broken")); err == nil {
+		t.Fatal("expected error for malformed JSON")
 	}
 }

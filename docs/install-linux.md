@@ -17,18 +17,22 @@ Panduan ini menjelaskan cara memasang **KIDEA OS** di server atau SBC Linux yang
 
 ## 2. Instalasi dari GitHub Releases
 
-Jalur ini memerlukan akses ke skrip dan arsip rilis untuk arsitektur server. Unduh skrip dahulu agar proses berhenti dengan jelas jika sumber unduhan tidak dapat diakses.
+Semua artefak rilis — skrip `install-kidea.sh`, tarball `kidea-os-linux-amd64.tar.gz`, tarball `kidea-os-linux-arm64.tar.gz`, ISO `KIDEA-OS-<versi>-<sha12>-amd64.iso`, `manifest.json`, dan checksum `.sha256` — tersedia di satu halaman: [GitHub Releases KideaOS-Beta](https://github.com/khavibadrian26/KideaOS-Beta/releases).
+
+Untuk mengunci ke tag rilis tertentu (termasuk kandidat pra-rilis seperti `v0.4.0-beta.1`), unduh skrip dari tag tersebut lalu jalankan dengan `--version`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh -o install-kidea.sh &&
-  sudo bash ./install-kidea.sh
+curl -fsSL https://github.com/khavibadrian26/KideaOS-Beta/releases/download/<tag>/install-kidea.sh -o install-kidea.sh &&
+  sudo bash ./install-kidea.sh --version <tag>
 ```
 
-Jika skrip atau arsip mengembalikan HTTP 404, gunakan [paket lokal](#3-instalasi-dari-paket-lokal). Untuk mengunci ke tag yang sudah diterbitkan, tambahkan `--version` saat menjalankan skrip yang telah diunduh.
+Untuk pemasangan baru dari ISO `amd64` (UEFI/BIOS), unduh `KIDEA-OS-<versi>-<sha12>-amd64.iso` beserta berkas `.sha256`-nya, lalu verifikasi sebelum menulis ke USB:
 
 ```bash
-sudo bash ./install-kidea.sh --version v0.3.0
+sha256sum -c KIDEA-OS-<versi>-<sha12>-amd64.iso.sha256
 ```
+
+Setelah pemasangan selesai, cocokkan identitas build (`Version`, `BuildCommit`, dan `BuildTime`) di menu **Settings** dashboard dan `/etc/kidea-release` dengan isi `manifest.json` pada halaman rilis. Jika skrip atau arsip mengembalikan HTTP 404 (misalnya rilis publik belum diterbitkan), gunakan [paket lokal](#3-instalasi-dari-paket-lokal).
 
 Secara default, installer akan:
 1. Mendeteksi arsitektur CPU (`amd64` atau `arm64`) dan memverifikasi kompatibilitas ELF binary.

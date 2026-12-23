@@ -69,16 +69,25 @@ jobs:
         run: python3 iso/make-installer.py --verify-only
 
       - name: Build pilot ISO from the verified release bundle
-        if: github.event_name == 'workflow_dispatch' && inputs.build_iso
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_iso)
         run: |
           sudo apt-get update
           sudo apt-get install -y xorriso
           bash iso/build-iso.sh --use-package
           cd iso
           sha256sum -c KIDEA-OS-*-amd64.iso.sha256
+          shopt -s nullglob
+          iso_files=(KIDEA-OS-*-amd64.iso)
+          iso_sha_files=(KIDEA-OS-*-amd64.iso.sha256)
+          if [[ "${#iso_files[@]}" -ne 1 || "${#iso_sha_files[@]}" -ne 1 ]]; then
+            echo "Expected exactly 1 ISO and 1 .sha256 file, found ${#iso_files[@]} ISO and ${#iso_sha_files[@]} checksum files" >&2
+            exit 1
+          fi
+          printf 'ISO_FILE=iso/%s\n' "${iso_files[0]}" >> "$GITHUB_ENV"
+          printf 'ISO_SHA_FILE=iso/%s\n' "${iso_sha_files[0]}" >> "$GITHUB_ENV"
 
       - name: Upload pilot ISO and checksum
-        if: github.event_name == 'workflow_dispatch' && inputs.build_iso
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_iso)
         uses: actions/upload-artifact@v4
         with:
           name: kidea-os-amd64-installer
@@ -102,29 +111,99 @@ jobs:
             scripts/install-kidea.sh
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && inputs.dry_run != true
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ISO_NAME="$(basename "$ISO_FILE")"
+          ISO_SHA_NAME="$(basename "$ISO_SHA_FILE")"
+          TAG_NAME="$GITHUB_REF_NAME"
+          export ISO_NAME ISO_SHA_NAME TAG_NAME
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          manifest = json.loads(pathlib.Path("dist-linux/manifest.json").read_text(encoding="utf-8"))
+          tag = os.environ["TAG_NAME"]
+          iso_name = os.environ["ISO_NAME"]
+          iso_sha_name = os.environ["ISO_SHA_NAME"]
+          notes = f"""## KIDEA OS {tag}
+
+          ### Identitas Build
+          - **Versi:** `{manifest.get("version", "unknown")}`
+          - **Commit:** `{manifest.get("commit", "unknown")}`
+          - **Waktu build (UTC):** `{manifest.get("builtAt", "unknown")}`
+
+          ### Instalasi Linux (`amd64` & `arm64`)
+          ```bash
+          curl -fsSL https://github.com/khavibadrian26/KideaOS-Beta/releases/download/{tag}/install-kidea.sh -o install-kidea.sh && \\
+            sudo bash ./install-kidea.sh --version {tag}
+          ```
+
+          ### ISO Installer (`amd64` UEFI/BIOS)
+          Unduh `{iso_name}` dan `{iso_sha_name}`, lalu verifikasi checksum sebelum menulis ke USB:
+          ```bash
+          sha256sum -c {iso_sha_name}
+          ```
+
+          ### Verifikasi Identitas Build
+          Setelah pemasangan selesai, cocokkan **Version**, **Commit**, dan **Build Time** pada menu **Settings** dashboard atau `/etc/kidea-release` dengan `manifest.json` pada rilis ini.
+          """
+          pathlib.Path("/tmp/release-notes.md").write_text(notes.lstrip(), encoding="utf-8")
+          PY
+
+          create_flags=(--verify-tag --title "KIDEA OS $GITHUB_REF_NAME" --notes-file /tmp/release-notes.md)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            create_flags+=(--prerelease)
+          fi
+
+          assets=(
+            dist-linux/kidea-os-linux-amd64.tar.gz
+            dist-linux/kidea-os-linux-amd64.tar.gz.sha256
+            dist-linux/kidea-os-linux-arm64.tar.gz
+            dist-linux/kidea-os-linux-arm64.tar.gz.sha256
+            dist-linux/manifest.json
+            dist-linux/SHA256SUMS
+            scripts/install-kidea.sh
+            "$ISO_FILE"
+            "$ISO_SHA_FILE"
+          )
+
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" --clobber \
-              dist-linux/kidea-os-linux-amd64.tar.gz \
-              dist-linux/kidea-os-linux-amd64.tar.gz.sha256 \
-              dist-linux/kidea-os-linux-arm64.tar.gz \
-              dist-linux/kidea-os-linux-arm64.tar.gz.sha256 \
-              dist-linux/manifest.json \
-              dist-linux/SHA256SUMS \
-              scripts/install-kidea.sh
+            gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
+            edit_flags=(--notes-file /tmp/release-notes.md)
+            if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+              edit_flags+=(--prerelease)
+            fi
+            gh release edit "$GITHUB_REF_NAME" "${edit_flags[@]}"
           else
-            gh release create "$GITHUB_REF_NAME" \
-              --verify-tag \
-              --title "KIDEA OS $GITHUB_REF_NAME" \
-              --generate-notes \
-              dist-linux/kidea-os-linux-amd64.tar.gz \
-              dist-linux/kidea-os-linux-amd64.tar.gz.sha256 \
-              dist-linux/kidea-os-linux-arm64.tar.gz \
-              dist-linux/kidea-os-linux-arm64.tar.gz.sha256 \
-              dist-linux/manifest.json \
-              dist-linux/SHA256SUMS \
-              scripts/install-kidea.sh
+            gh release create "$GITHUB_REF_NAME" "${create_flags[@]}" "${assets[@]}"
+          fi
+
+      - name: Verify anonymous public release downloads
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          base="https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}"
+          for asset in \
+            install-kidea.sh \
+            kidea-os-linux-amd64.tar.gz \
+            kidea-os-linux-amd64.tar.gz.sha256 \
+            kidea-os-linux-arm64.tar.gz \
+            kidea-os-linux-arm64.tar.gz.sha256 \
+            manifest.json \
+            SHA256SUMS \
+            "$(basename "$ISO_FILE")" \
+            "$(basename "$ISO_SHA_FILE")"; do
+            echo "Checking anonymous download: $base/$asset"
+            curl -fsIL --retry 3 --retry-delay 2 "$base/$asset" >/dev/null
+          done
+
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            latest_base="https://github.com/${{ github.repository }}/releases/latest/download"
+            for asset in \
+              install-kidea.sh \
+              kidea-os-linux-amd64.tar.gz \
+              kidea-os-linux-arm64.tar.gz; do
+              echo "Checking latest download: $latest_base/$asset"
+              curl -fsIL --retry 3 --retry-delay 2 "$latest_base/$asset" >/dev/null
+            done
           fi

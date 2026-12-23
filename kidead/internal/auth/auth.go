@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -67,6 +68,7 @@ type sessionEntry struct {
 
 type Manager struct {
 	mu        sync.RWMutex
+	dir       string
 	db        *sql.DB
 	code      string
 	committed []byte
@@ -80,13 +82,15 @@ type Manager struct {
 }
 
 func Open(dir string) (*Manager, error) {
-	path := filepath.Join(dir, "kidea.db")
+	cleanDir := filepath.Clean(dir)
+	path := filepath.Join(cleanDir, "kidea.db")
 	db, err := sql.Open("sqlite3", path)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
 	m := &Manager{
+		dir:       cleanDir,
 		db:        db,
 		sessions:  make(map[string]sessionEntry),
 		attempts:  make(map[string][]time.Time),
@@ -95,7 +99,7 @@ func Open(dir string) (*Manager, error) {
 		failDelay: 150 * time.Millisecond,
 		nowFn:     time.Now,
 	}
-	if err = m.init(dir); err != nil {
+	if err = m.init(cleanDir); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -198,6 +202,14 @@ func (m *Manager) SaveSetupState(raw json.RawMessage) error {
 	return err
 }
 func (m *Manager) SetupCode() string { m.mu.RLock(); defer m.mu.RUnlock(); return m.code }
+
+// VerifySetupCode checks an activation code in constant time while the server is unactivated.
+func (m *Manager) VerifySetupCode(code string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	trimmed := strings.TrimSpace(code)
+	return m.code != "" && trimmed != "" && subtle.ConstantTimeCompare([]byte(trimmed), []byte(m.code)) == 1
+}
 func (m *Manager) Activate(code, name, password string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -617,4 +629,153 @@ func (m *Manager) SetAuthEnabled(enabled bool) error {
 	}
 	m.state.AuthEnabled = enabled
 	return m.saveLocked()
+}
+
+// BackupDB exports a consistent snapshot of the SQLite auth/setup database using VACUUM INTO.
+func (m *Manager) BackupDB(ctx context.Context, destPath string) error {
+	cleanDest := filepath.Clean(strings.TrimSpace(destPath))
+	if cleanDest == "" || cleanDest == "." {
+		return errors.New("jalur tujuan snapshot database tidak valid")
+	}
+	if _, err := os.Lstat(cleanDest); err == nil {
+		return fmt.Errorf("berkas tujuan snapshot database sudah ada: %s", cleanDest)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.db == nil {
+		return errors.New("database akun belum terbuka")
+	}
+	if _, err := m.db.ExecContext(ctx, "VACUUM INTO ?", cleanDest); err != nil {
+		return fmt.Errorf("gagal mengekspor snapshot kidea.db: %w", err)
+	}
+	return nil
+}
+
+// RestoreDB validates and atomically replaces the active SQLite auth/setup database from a backup snapshot.
+func (m *Manager) RestoreDB(srcPath string) error {
+	cleanSrc := filepath.Clean(strings.TrimSpace(srcPath))
+	if cleanSrc == "" || cleanSrc == "." {
+		return errors.New("jalur snapshot kidea.db tidak valid")
+	}
+	info, err := os.Lstat(cleanSrc)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("berkas snapshot kidea.db tidak ditemukan atau tidak valid")
+	}
+
+	// Validate candidate DB before touching the active database.
+	checkDB, err := sql.Open("sqlite3", cleanSrc)
+	if err != nil {
+		return fmt.Errorf("snapshot kidea.db tidak dapat dibuka: %w", err)
+	}
+	checkDB.SetMaxOpenConns(1)
+	var rawState []byte
+	qErr := checkDB.QueryRow("SELECT state FROM auth_v1 WHERE id=1").Scan(&rawState)
+	_ = checkDB.Close()
+	if qErr != nil {
+		return fmt.Errorf("tabel auth_v1 pada snapshot kidea.db tidak valid: %w", qErr)
+	}
+	var candidate persistedState
+	if err := json.Unmarshal(rawState, &candidate); err != nil || candidate.Users == nil {
+		return errors.New("isi data akun pada snapshot kidea.db tidak valid")
+	}
+	hasAdmin := false
+	for _, u := range candidate.Users {
+		if u.Role == "admin" && u.PasswordHash != "" {
+			hasAdmin = true
+			break
+		}
+	}
+	if !hasAdmin {
+		return errors.New("snapshot kidea.db tidak memiliki akun admin aktif")
+	}
+	candidate.AuthEnabled = true
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	target := filepath.Join(m.dir, "kidea.db")
+	backupOld := target + ".pre-restore"
+	_ = os.Remove(backupOld)
+
+	if m.db != nil {
+		_ = m.db.Close()
+		m.db = nil
+	}
+
+	hadOld := false
+	if _, statErr := os.Stat(target); statErr == nil {
+		if err := os.Rename(target, backupOld); err != nil {
+			if reopen, rErr := sql.Open("sqlite3", target); rErr == nil {
+				reopen.SetMaxOpenConns(1)
+				m.db = reopen
+			}
+			return fmt.Errorf("gagal mencadangkan kidea.db aktif: %w", err)
+		}
+		hadOld = true
+	}
+	_ = os.Remove(target + "-wal")
+	_ = os.Remove(target + "-shm")
+
+	rollback := func(cause error) error {
+		_ = os.Remove(target)
+		_ = os.Remove(target + "-wal")
+		_ = os.Remove(target + "-shm")
+		if hadOld {
+			_ = os.Rename(backupOld, target)
+		}
+		if reopen, rErr := sql.Open("sqlite3", target); rErr == nil {
+			reopen.SetMaxOpenConns(1)
+			m.db = reopen
+		}
+		return cause
+	}
+
+	srcBytes, err := os.ReadFile(cleanSrc)
+	if err != nil {
+		return rollback(fmt.Errorf("gagal membaca snapshot kidea.db: %w", err))
+	}
+	if err := os.WriteFile(target, srcBytes, 0o600); err != nil {
+		return rollback(fmt.Errorf("gagal menulis kidea.db hasil pemulihan: %w", err))
+	}
+
+	newDB, err := sql.Open("sqlite3", target)
+	if err != nil {
+		return rollback(fmt.Errorf("gagal membuka ulang kidea.db hasil pemulihan: %w", err))
+	}
+	newDB.SetMaxOpenConns(1)
+	if _, err := newDB.Exec("CREATE TABLE IF NOT EXISTS auth_v1 (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)"); err != nil {
+		_ = newDB.Close()
+		return rollback(fmt.Errorf("gagal memverifikasi tabel auth_v1: %w", err))
+	}
+	if _, err := newDB.Exec("CREATE TABLE IF NOT EXISTS setup_state_v1 (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)"); err != nil {
+		_ = newDB.Close()
+		return rollback(fmt.Errorf("gagal memverifikasi tabel setup_state_v1: %w", err))
+	}
+	var loadedRaw []byte
+	if err := newDB.QueryRow("SELECT state FROM auth_v1 WHERE id=1").Scan(&loadedRaw); err != nil {
+		_ = newDB.Close()
+		return rollback(fmt.Errorf("gagal membaca ulang auth_v1 setelah pemulihan: %w", err))
+	}
+	var loaded persistedState
+	if err := json.Unmarshal(loadedRaw, &loaded); err != nil {
+		_ = newDB.Close()
+		return rollback(fmt.Errorf("data akun hasil pemulihan rusak: %w", err))
+	}
+	loaded.AuthEnabled = true
+
+	m.db = newDB
+	m.state = loaded
+	m.committed = loadedRaw
+	m.sessions = make(map[string]sessionEntry)
+	m.code = ""
+	if err := os.Remove(filepath.Join(m.dir, "activation-code")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_ = m.saveLocked()
+	}
+	if hadOld {
+		_ = os.Remove(backupOld)
+	}
+	return nil
 }

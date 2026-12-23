@@ -20,9 +20,29 @@ import (
 	"time"
 )
 
+// AppBackupControl coordinates consistent backups of installed app data directories.
+type AppBackupControl interface {
+	AppDataDir() string
+	PauseForBackup(ctx context.Context, appID string) (wasRunning bool, err error)
+	ResumeAfterBackup(ctx context.Context, appID string) error
+}
+
+// SystemBackupHooks connects optional daemon-level state export/restore and app lifecycle hooks without circular imports.
+type SystemBackupHooks struct {
+	ExportAuthDB    func(ctx context.Context, destPath string) error
+	RestoreAuthDB   func(srcPath string) error
+	ReloadShares    func() error
+	ReloadSettings  func() error
+	SyncSMB         func(ctx context.Context) (synced bool, usersNeedReset []string, warning string)
+	ReloadStartApps func(ctx context.Context, appIDs []string) (started []string, warning string)
+	AppControl      AppBackupControl
+	KideaVersion    string
+}
+
 // Manager manages scheduled backup policies, snapshots, encryption, and verified restores.
 type Manager struct {
 	mu          sync.Mutex
+	dataDir     string
 	stateFile   string
 	tmpDir      string
 	nasRoot     string
@@ -30,6 +50,7 @@ type Manager struct {
 	snapshots   []BackupSnapshot
 	logFn       func(level, source, msg string)
 	onFailureFn func(job BackupJob, err error)
+	sysHooks    SystemBackupHooks
 }
 
 func NewManager(dataDir, nasRoot string, logFn func(level, source, msg string)) *Manager {
@@ -42,6 +63,7 @@ func NewManager(dataDir, nasRoot string, logFn func(level, source, msg string)) 
 	_ = os.MkdirAll(tmpDir, 0o700)
 
 	m := &Manager{
+		dataDir:   filepath.Clean(dataDir),
 		stateFile: filepath.Join(bDir, "state.json"),
 		tmpDir:    tmpDir,
 		nasRoot:   filepath.Clean(nasRoot),
@@ -56,6 +78,18 @@ func (m *Manager) SetFailureCallback(fn func(job BackupJob, err error)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.onFailureFn = fn
+}
+
+func (m *Manager) SetSystemHooks(hooks SystemBackupHooks) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sysHooks = hooks
+}
+
+func (m *Manager) systemHooks() SystemBackupHooks {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sysHooks
 }
 
 func (m *Manager) load() {
@@ -313,19 +347,35 @@ func (m *Manager) UpsertJob(req BackupJobRequest) (BackupJob, error) {
 		keepLast = 90
 	}
 
-	if _, err := m.resolveSourceHostDirs(req.SourceFolders); err != nil {
+	includeApps, err := normalizeIncludeApps(req.IncludeApps)
+	if err != nil {
 		return BackupJob{}, err
 	}
-	cleanSources := make([]string, 0, len(req.SourceFolders))
-	for _, s := range req.SourceFolders {
-		norm, err := normalizeNASFolder(s)
-		if err != nil {
+	rawSources := req.SourceFolders
+	if len(rawSources) == 0 && !req.IncludeSystemState && len(includeApps) == 0 {
+		rawSources = []string{"/Documents"}
+	}
+	cleanSources := make([]string, 0, len(rawSources))
+	seenSources := make(map[string]bool, len(rawSources))
+	if len(rawSources) > 0 {
+		if _, err := m.resolveSourceHostDirs(rawSources); err != nil {
 			return BackupJob{}, err
 		}
-		cleanSources = append(cleanSources, norm)
-	}
-	if len(cleanSources) == 0 {
-		cleanSources = []string{"/Documents"}
+		for _, s := range rawSources {
+			norm, err := normalizeNASFolder(s)
+			if err != nil {
+				return BackupJob{}, err
+			}
+			label := strings.ReplaceAll(strings.TrimPrefix(norm, "/"), "/", "_")
+			if label == systemArchivePrefix || strings.HasPrefix(label, systemArchivePrefix+"_") {
+				return BackupJob{}, fmt.Errorf("nama folder %s dicadangkan untuk arsip sistem", norm)
+			}
+			if seenSources[norm] {
+				continue
+			}
+			seenSources[norm] = true
+			cleanSources = append(cleanSources, norm)
+		}
 	}
 
 	displayTarget, _, remote, err := m.resolveTargetHostDir(engine, req.TargetPath)
@@ -379,6 +429,8 @@ func (m *Manager) UpsertJob(req BackupJobRequest) (BackupJob, error) {
 			TargetPath:          displayTarget,
 			RequireExternalDisk: req.RequireExternalDisk,
 			TargetVolumeUUID:    volumeUUID,
+			IncludeSystemState:  req.IncludeSystemState,
+			IncludeApps:         includeApps,
 			Engine:              engine,
 			Schedule:            schedule,
 			Hour:                req.Hour,
@@ -500,11 +552,20 @@ func (m *Manager) executeJob(ctx context.Context, pj persistedJob) (snap BackupS
 		}
 	}()
 
-	srcDirs, err := m.resolveSourceHostDirs(pj.SourceFolders)
-	if err != nil {
-		return snap, err
+	hooks := m.systemHooks()
+	hasSystemBundle := pj.IncludeSystemState || len(pj.IncludeApps) > 0
+	var nasDirs []namedDir
+	if len(pj.SourceFolders) > 0 || !hasSystemBundle {
+		var err error
+		nasDirs, err = m.resolveSourceHostDirs(pj.SourceFolders)
+		if err != nil {
+			return snap, err
+		}
 	}
-	for _, source := range srcDirs {
+	for _, source := range nasDirs {
+		if source.Label == systemArchivePrefix || strings.HasPrefix(source.Label, systemArchivePrefix+"_") {
+			return snap, fmt.Errorf("nama folder %s dicadangkan untuk arsip sistem", source.Label)
+		}
 		info, err := os.Lstat(source.HostPath)
 		if err != nil {
 			return snap, fmt.Errorf("folder sumber %s tidak dapat diakses: %w", source.Label, err)
@@ -518,9 +579,13 @@ func (m *Manager) executeJob(ctx context.Context, pj persistedJob) (snap BackupS
 		return snap, err
 	}
 	snap.TargetPath = displayTarget
+	snap.IncludesSystemState = pj.IncludeSystemState
+	if len(pj.IncludeApps) > 0 {
+		snap.IncludedApps = append([]string(nil), pj.IncludeApps...)
+	}
 	if !isRemote {
 		if isMediaPath(displayTarget) || pj.RequireExternalDisk || pj.TargetVolumeUUID != "" {
-			media, held, err := m.checkBackupMedia(ctx, targetHost, pj.BackupJob, srcDirs)
+			media, held, err := m.checkBackupMedia(ctx, targetHost, pj.BackupJob, nasDirs)
 			if err != nil {
 				return snap, err
 			}
@@ -532,7 +597,7 @@ func (m *Manager) executeJob(ctx context.Context, pj persistedJob) (snap BackupS
 			return snap, fmt.Errorf("tidak dapat membuat folder tujuan backup %s: %w", displayTarget, err)
 		}
 		snap.SeparateDevice, snap.DeviceVerifiable = true, true
-		for _, source := range srcDirs {
+		for _, source := range nasDirs {
 			separate, known := SameFilesystemDevice(source.HostPath, targetHost)
 			if known && !separate {
 				snap.SeparateDevice, snap.DeviceVerifiable = false, true
@@ -540,6 +605,120 @@ func (m *Manager) executeJob(ctx context.Context, pj persistedJob) (snap BackupS
 			}
 			if !known {
 				snap.SeparateDevice, snap.DeviceVerifiable = false, false
+			}
+		}
+	}
+
+	srcDirs := append([]namedDir(nil), nasDirs...)
+	scope := &RecoveryScope{
+		Folders:     append([]string(nil), pj.SourceFolders...),
+		SystemState: pj.IncludeSystemState,
+	}
+	if len(pj.IncludeApps) > 0 {
+		scope.Apps = append([]string(nil), pj.IncludeApps...)
+		scope.AppConsistency = make(map[string]string, len(pj.IncludeApps))
+	}
+	if hasSystemBundle {
+		if err := os.MkdirAll(m.tmpDir, 0o700); err != nil {
+			return snap, fmt.Errorf("tidak dapat menyiapkan ruang staging state sistem: %w", err)
+		}
+		bundleStage, err := os.MkdirTemp(m.tmpDir, "system-bundle-")
+		if err != nil {
+			return snap, err
+		}
+		defer os.RemoveAll(bundleStage)
+
+		if pj.IncludeSystemState {
+			stateDir := filepath.Join(bundleStage, "state")
+			if err := os.MkdirAll(stateDir, 0o700); err != nil {
+				return snap, err
+			}
+			authDBSrc := filepath.Join(m.dataDir, "kidea.db")
+			if hooks.ExportAuthDB != nil {
+				if err := hooks.ExportAuthDB(ctx, filepath.Join(stateDir, "kidea.db")); err != nil {
+					return snap, err
+				}
+			} else if _, err := os.Lstat(authDBSrc); err == nil {
+				return snap, errors.New("hook ekspor SQLite kidea.db belum dikonfigurasi")
+			}
+			for _, cfg := range []string{"shares.json", "settings.json", "ai_config.json"} {
+				src := filepath.Join(m.dataDir, cfg)
+				if err := copyRegularFileIfExists(src, filepath.Join(stateDir, cfg)); err != nil {
+					return snap, fmt.Errorf("gagal menyalin konfigurasi %s: %w", cfg, err)
+				}
+			}
+			appsMetaSrc := filepath.Join(m.dataDir, "apps")
+			if info, err := os.Lstat(appsMetaSrc); err == nil && info.IsDir() {
+				if err := copyDirNoSymlinks(appsMetaSrc, filepath.Join(stateDir, "apps")); err != nil {
+					return snap, fmt.Errorf("gagal menyalin konfigurasi aplikasi: %w", err)
+				}
+			}
+			srcDirs = append(srcDirs, namedDir{Label: systemArchivePrefix + "/state", HostPath: stateDir})
+		}
+
+		if len(pj.IncludeApps) > 0 {
+			if hooks.AppControl == nil {
+				return snap, errors.New("hook kontrol aplikasi untuk backup AppData belum dikonfigurasi")
+			}
+			appDataDir := strings.TrimSpace(hooks.AppControl.AppDataDir())
+			if appDataDir == "" {
+				return snap, errors.New("direktori AppData belum dikonfigurasi")
+			}
+			absAppDataRoot, err := filepath.Abs(appDataDir)
+			if err != nil {
+				return snap, err
+			}
+			evalAppDataRoot, err := filepath.EvalSymlinks(absAppDataRoot)
+			if err != nil {
+				evalAppDataRoot = absAppDataRoot
+			}
+			for _, rawID := range pj.IncludeApps {
+				appID := rawID
+				if !validBackupAppID(appID) {
+					return snap, fmt.Errorf("ID aplikasi backup tidak valid: %q", appID)
+				}
+				appDataPath := filepath.Join(absAppDataRoot, appID)
+				info, err := os.Lstat(appDataPath)
+				if err != nil {
+					return snap, fmt.Errorf("data aplikasi %s tidak dapat diakses: %w", appID, err)
+				}
+				if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+					return snap, fmt.Errorf("jalur data aplikasi %s harus berupa direktori biasa", appID)
+				}
+				if evalPath, evalErr := filepath.EvalSymlinks(appDataPath); evalErr == nil {
+					if evalPath != evalAppDataRoot && !strings.HasPrefix(evalPath, evalAppDataRoot+string(os.PathSeparator)) {
+						return snap, fmt.Errorf("data aplikasi %s mengarah keluar dari AppData", appID)
+					}
+				}
+				wasRunning, err := hooks.AppControl.PauseForBackup(ctx, appID)
+				if err != nil {
+					return snap, fmt.Errorf("gagal menyiapkan aplikasi %s untuk backup: %w", appID, err)
+				}
+				if wasRunning {
+					scope.AppConsistency[appID] = "stopped"
+					pausedID := appID
+					defer func() {
+						resumeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+						defer cancel()
+						if rErr := hooks.AppControl.ResumeAfterBackup(resumeCtx, pausedID); rErr != nil {
+							m.logFn("ERROR", "backup", fmt.Sprintf("Gagal menyalakan kembali aplikasi %s setelah backup: %v", pausedID, rErr))
+						}
+					}()
+				} else {
+					scope.AppConsistency[appID] = "inactive"
+				}
+				srcDirs = append(srcDirs, namedDir{Label: systemArchivePrefix + "/appdata/" + appID, HostPath: appDataPath})
+
+				if !pj.IncludeSystemState {
+					appMetaSrc := filepath.Join(m.dataDir, "apps", appID)
+					if metaInfo, err := os.Lstat(appMetaSrc); err == nil && metaInfo.IsDir() {
+						appMetaDst := filepath.Join(bundleStage, "state", "apps", appID)
+						if err := copyDirNoSymlinks(appMetaSrc, appMetaDst); err != nil {
+							return snap, fmt.Errorf("gagal menyalin konfigurasi aplikasi %s: %w", appID, err)
+						}
+						srcDirs = append(srcDirs, namedDir{Label: systemArchivePrefix + "/state/apps/" + appID, HostPath: appMetaDst})
+					}
+				}
 			}
 		}
 	}
@@ -592,8 +771,11 @@ func (m *Manager) executeJob(ctx context.Context, pj persistedJob) (snap BackupS
 			if out, err := runRcloneCommand(ctx, "copyto", "--immutable", output, target); err != nil {
 				return snap, fmt.Errorf("rclone gagal mengirim arsip: %w (%s)", err, strings.TrimSpace(string(out)))
 			}
-		} else if err := writeRecoveryManifest(output, snap); err != nil {
-			return snap, errors.Join(err, os.Remove(output))
+		} else {
+			hostname, _ := os.Hostname()
+			if err := writeRecoveryManifest(output, snap, scope, hostname, hooks.KideaVersion); err != nil {
+				return snap, errors.Join(err, os.Remove(output))
+			}
 		}
 		snap.ArchivePath = target
 		return snap, nil
@@ -646,6 +828,94 @@ func rcloneArchivePath(target, name string) string {
 		return target + name
 	}
 	return strings.TrimRight(target, "/") + "/" + name
+}
+
+func normalizeIncludeApps(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		id := strings.TrimSpace(item)
+		if id == "" {
+			continue
+		}
+		if !validBackupAppID(id) {
+			return nil, fmt.Errorf("ID aplikasi tidak valid untuk backup: %q", item)
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func copyRegularFileIfExists(src, dst string) error {
+	info, err := os.Lstat(src)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil
+	}
+	return copyRegularFile(src, dst, info.Mode().Perm())
+}
+
+func copyRegularFile(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if mode == 0 {
+		mode = 0o600
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func copyDirNoSymlinks(srcDir, dstDir string) error {
+	return filepath.WalkDir(srcDir, func(cur string, d os.DirEntry, werr error) error {
+		if werr != nil {
+			return werr
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if strings.HasPrefix(strings.ToLower(d.Name()), storage.StagingPrefix) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(srcDir, cur)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dstDir, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		info, err := d.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			return err
+		}
+		return copyRegularFile(cur, target, info.Mode().Perm())
+	})
 }
 
 func sanitizeFileSlug(s string) string {

@@ -4,10 +4,29 @@ package main
 
 import (
 	"encoding/json"
+	"kidead/internal/auth"
 	"kidead/internal/backup"
 	"net/http"
 	"strings"
 )
+
+func requireAdminOrSetupCode(authMgr *auth.Manager, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if user := authMgr.CurrentUserFromRequest(r); user != nil {
+			if user.Role != "admin" {
+				writeErr(w, http.StatusForbidden, "administrator required")
+				return
+			}
+			h(w, r)
+			return
+		}
+		if authMgr.SetupCode() != "" && authMgr.VerifySetupCode(r.Header.Get("X-Kidea-Activation-Code")) {
+			h(w, r)
+			return
+		}
+		writeErr(w, http.StatusUnauthorized, "autentikasi admin atau kode aktivasi yang valid diperlukan")
+	}
+}
 
 func newBackupsStatusHandler(mgr *backup.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +166,45 @@ func newRecoveryRestoreHandler(mgr *backup.Manager) http.HandlerFunc {
 			return
 		}
 		result, err := mgr.RestoreArchive(r.Context(), req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+}
+
+func newRecoveryResticScanHandler(mgr *backup.Manager) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Folder     string `json:"folder"`
+			Passphrase string `json:"passphrase"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "Permintaan pemindaian Restic tidak valid.")
+			return
+		}
+		snaps, err := mgr.ListResticRecoverySnapshots(r.Context(), req.Folder, req.Passphrase)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, snaps)
+	}
+}
+
+func newRecoveryResticRestoreHandler(mgr *backup.Manager) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Folder     string `json:"folder"`
+			SnapshotID string `json:"snapshotId"`
+			Passphrase string `json:"passphrase"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "Permintaan pemulihan Restic tidak valid.")
+			return
+		}
+		result, err := mgr.RestoreResticRecoverySnapshot(r.Context(), req.Folder, req.SnapshotID, req.Passphrase)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return

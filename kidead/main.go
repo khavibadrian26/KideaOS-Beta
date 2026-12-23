@@ -153,6 +153,30 @@ func main() {
 	remoteMgr := remote.NewManager(*dataDir, *port, *https, helperClient, collector.AddLog)
 	notifyMgr := notify.NewManager(*dataDir, collector.AddLog)
 	backupMgr := backup.NewManager(*dataDir, nasMgr.RootDir(), collector.AddLog)
+	backupMgr.SetSystemHooks(backup.SystemBackupHooks{
+		ExportAuthDB:   authMgr.BackupDB,
+		RestoreAuthDB:  authMgr.RestoreDB,
+		ReloadShares:   nasMgr.ReloadShares,
+		ReloadSettings: settingsMgr.Reload,
+		SyncSMB: func(ctx context.Context) (bool, []string, string) {
+			seen := make(map[string]bool)
+			var users []string
+			for _, sh := range nasMgr.GetShares() {
+				for _, u := range sh.AllowedUsers {
+					if u != "" && !seen[u] {
+						seen[u] = true
+						users = append(users, u)
+					}
+				}
+			}
+			_, syncErr := syncSharesToHelper(ctx, helperClient, nasMgr)
+			synced, warn := syncBestEffortMessage(syncErr)
+			return synced, users, warn
+		},
+		ReloadStartApps: appStore.ReloadAndStartRestored,
+		AppControl:      appStore,
+		KideaVersion:    buildinfo.Version,
+	})
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	defer bgCancel()
 	backupMgr.SetFailureCallback(func(job backup.BackupJob, runErr error) {
@@ -551,11 +575,13 @@ func main() {
 	mux.HandleFunc("/api/backups/jobs", requireAuth(newBackupJobsHandler(backupMgr)))
 	mux.HandleFunc("/api/backups/run", requireAuth(newBackupRunHandler(backupMgr)))
 	mux.HandleFunc("/api/backups/restore", requireAuth(newBackupRestoreHandler(backupMgr)))
-	mux.HandleFunc("GET /api/backups/recovery/scan", requireAuth(newRecoveryScanHandler(backupMgr)))
-	mux.HandleFunc("GET /api/backups/recovery/media", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/backups/recovery/scan", requireAdminOrSetupCode(authMgr, newRecoveryScanHandler(backupMgr)))
+	mux.HandleFunc("GET /api/backups/recovery/media", requireAdminOrSetupCode(authMgr, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, backupMgr.RecoveryMedia(r.Context()))
 	}))
-	mux.HandleFunc("POST /api/backups/recovery/restore", requireAuth(newRecoveryRestoreHandler(backupMgr)))
+	mux.HandleFunc("POST /api/backups/recovery/restore", requireAdminOrSetupCode(authMgr, newRecoveryRestoreHandler(backupMgr)))
+	mux.HandleFunc("POST /api/backups/recovery/restic/scan", requireAdminOrSetupCode(authMgr, newRecoveryResticScanHandler(backupMgr)))
+	mux.HandleFunc("POST /api/backups/recovery/restic/restore", requireAdminOrSetupCode(authMgr, newRecoveryResticRestoreHandler(backupMgr)))
 	mux.HandleFunc("/api/backups/snapshots", requireAuth(newBackupSnapshotsHandler(backupMgr)))
 	mux.HandleFunc("/api/notifications/config", requireAuth(newNotificationsConfigHandler(notifyMgr)))
 	mux.HandleFunc("/api/notifications/test", requireAuth(newNotificationsTestHandler(notifyMgr)))
@@ -1127,7 +1153,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Vary", "Origin")
 		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Kidea-Activation-Code")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

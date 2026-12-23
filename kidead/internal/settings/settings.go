@@ -69,6 +69,28 @@ func (m *Manager) Get() ServerSettings {
 	return m.current
 }
 
+// Reload refreshes in-memory settings from settings.json after a backup restore.
+func (m *Manager) Reload() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, err := os.ReadFile(m.filePath)
+	if err != nil {
+		return err
+	}
+	var st ServerSettings
+	if err := json.Unmarshal(data, &st); err != nil {
+		return err
+	}
+	if st.ServerName == "" || st.ServerName == "kOS Server" {
+		st.ServerName = "KIDEA Server"
+	}
+	if st.Theme != "dark" && st.Theme != "light" {
+		st.Theme = "dark"
+	}
+	m.current = st
+	return nil
+}
+
 func (m *Manager) Update(in ServerSettings) ServerSettings {
 	m.mu.Lock()
 	defer m.mu.Unlock()

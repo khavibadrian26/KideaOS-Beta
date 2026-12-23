@@ -28,6 +28,7 @@ import type {
   RecoveryArchive,
   RemoteConfig,
   RemoteStatusResponse,
+  ResticSnapshotInfo,
   ServerNode,
   ServerSettings,
   ShareConfig,
@@ -66,10 +67,14 @@ async function request<T>(url: string, init?: RequestInit, timeoutMs = DEFAULT_T
   }, timeoutMs);
 
   try {
+    const headers = new Headers(init?.headers);
+    if (!(init?.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
     const res = await fetch(url, {
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
       ...init,
+      headers,
       signal: controller.signal,
     });
 
@@ -396,13 +401,49 @@ export const api = {
     }),
 
   getBackupsStatus: () => request<BackupsStatusResponse>('/api/backups/status'),
-  getBackupMedia: () => request<BackupMedia[]>('/api/backups/recovery/media'),
-  scanBackupFolder: (folder: string) =>
-    request<RecoveryArchive[]>(`/api/backups/recovery/scan?folder=${encodeURIComponent(folder)}`, {}, LONG_TIMEOUT_MS),
-  restoreArchive: (folder: string, name: string, passphrase: string, allowLegacy: boolean, expectedSha256?: string) =>
+  getBackupMedia: (activationCode?: string) =>
+    request<BackupMedia[]>('/api/backups/recovery/media', {
+      headers: activationCode?.trim() ? { 'X-Kidea-Activation-Code': activationCode.trim() } : undefined,
+    }),
+  scanBackupFolder: (folder: string, activationCode?: string) =>
+    request<RecoveryArchive[]>(
+      `/api/backups/recovery/scan?folder=${encodeURIComponent(folder)}`,
+      { headers: activationCode?.trim() ? { 'X-Kidea-Activation-Code': activationCode.trim() } : undefined },
+      LONG_TIMEOUT_MS
+    ),
+  restoreArchive: (
+    folder: string,
+    name: string,
+    passphrase: string,
+    allowLegacy: boolean,
+    expectedSha256?: string,
+    options?: { applySystem?: boolean; activationCode?: string }
+  ) =>
     request<ArchiveRestoreResult>('/api/backups/recovery/restore', {
       method: 'POST',
-      body: JSON.stringify({ folder, name, passphrase, allowLegacy, expectedSha256 }),
+      headers: options?.activationCode?.trim()
+        ? { 'X-Kidea-Activation-Code': options.activationCode.trim() }
+        : undefined,
+      body: JSON.stringify({
+        folder,
+        name,
+        passphrase,
+        allowLegacy,
+        expectedSha256,
+        applySystem: Boolean(options?.applySystem),
+      }),
+    }, BACKUP_TIMEOUT_MS),
+  scanResticRecovery: (folder: string, passphrase: string, activationCode?: string) =>
+    request<ResticSnapshotInfo[]>('/api/backups/recovery/restic/scan', {
+      method: 'POST',
+      headers: activationCode?.trim() ? { 'X-Kidea-Activation-Code': activationCode.trim() } : undefined,
+      body: JSON.stringify({ folder, passphrase }),
+    }, LONG_TIMEOUT_MS),
+  restoreResticRecovery: (folder: string, snapshotId: string, passphrase: string, activationCode?: string) =>
+    request<ArchiveRestoreResult>('/api/backups/recovery/restic/restore', {
+      method: 'POST',
+      headers: activationCode?.trim() ? { 'X-Kidea-Activation-Code': activationCode.trim() } : undefined,
+      body: JSON.stringify({ folder, snapshotId, passphrase }),
     }, BACKUP_TIMEOUT_MS),
   saveBackupJob: (job: BackupJobRequest) =>
     request<BackupJob>('/api/backups/jobs', {

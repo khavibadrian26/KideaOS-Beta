@@ -157,6 +157,22 @@ func (m *Manager) loadShares() {
 	}
 }
 
+// ReloadShares refreshes in-memory share definitions from shares.json after a full backup restore.
+func (m *Manager) ReloadShares() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, err := os.ReadFile(m.sharesFile)
+	if err != nil {
+		return err
+	}
+	var saved []ShareConfig
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	m.shares = saved
+	return nil
+}
+
 func (m *Manager) saveSharesLocked() {
 	data, err := json.MarshalIndent(m.shares, "", "  ")
 	if err == nil {

@@ -207,6 +207,8 @@ export interface BackupJob {
   targetPath: string;
   requireExternalDisk?: boolean;
   targetVolumeUUID?: string;
+  includeSystemState?: boolean;
+  includeApps?: string[];
   engine: 'native' | 'restic' | 'rclone';
   schedule: 'manual' | 'daily' | 'weekly';
   hour: number;
@@ -227,6 +229,8 @@ export interface BackupJobRequest {
   targetPath: string;
   requireExternalDisk?: boolean;
   targetVolumeUUID?: string;
+  includeSystemState?: boolean;
+  includeApps?: string[];
   engine: 'native' | 'restic' | 'rclone';
   schedule: 'manual' | 'daily' | 'weekly';
   hour: number;
@@ -252,6 +256,9 @@ export interface BackupSnapshot {
   separateDevice: boolean;
   deviceVerifiable: boolean;
   separatePhysicalDisk?: boolean;
+  targetVolumeUUID?: string;
+  includesSystemState?: boolean;
+  includedApps?: string[];
   targetPath: string;
   verifiedRestoreAt?: string;
   verifiedRestorePath?: string;
@@ -276,14 +283,35 @@ export interface BackupMedia {
   separateDisk: boolean;
 }
 
+export interface RecoveryScope {
+  folders?: string[];
+  systemState?: boolean;
+  apps?: string[];
+  appConsistency?: Record<string, string>;
+}
+
+export interface ResticSnapshotInfo {
+  id: string;
+  shortId: string;
+  time: string;
+  hostname?: string;
+  paths?: string[];
+  tags?: string[];
+}
+
 export interface RecoveryArchive {
   name: string;
   sizeBytes: number;
   modifiedAt: string;
   encrypted: boolean;
   hasManifest: boolean;
+  manifestVersion?: number;
   sha256?: string;
   fileCount?: number;
+  createdAt?: string;
+  sourceHostname?: string;
+  kideaVersion?: string;
+  scope?: RecoveryScope;
   problem?: string;
 }
 
@@ -291,6 +319,13 @@ export interface ArchiveRestoreResult {
   restoredPath: string;
   filesRestored: number;
   manifestMatched: boolean;
+  appliedSystemState?: boolean;
+  restoredFolders?: string[];
+  restoredApps?: string[];
+  startedApps?: string[];
+  smbSynced?: boolean;
+  smbUsersNeedReset?: string[];
+  warnings?: string[];
 }
 
 export interface BackupRestoreResult {

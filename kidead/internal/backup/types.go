@@ -10,6 +10,8 @@ type BackupJob struct {
 	TargetPath          string   `json:"targetPath"`
 	RequireExternalDisk bool     `json:"requireExternalDisk,omitempty"`
 	TargetVolumeUUID    string   `json:"targetVolumeUUID,omitempty"`
+	IncludeSystemState  bool     `json:"includeSystemState,omitempty"`
+	IncludeApps         []string `json:"includeApps,omitempty"`
 	Engine              string   `json:"engine"`    // "native" | "restic" | "rclone"
 	Schedule            string   `json:"schedule"`  // "manual" | "daily" | "weekly"
 	Hour                int      `json:"hour"`      // 0-23 local time
@@ -31,6 +33,8 @@ type BackupJobRequest struct {
 	TargetPath          string   `json:"targetPath"`
 	RequireExternalDisk bool     `json:"requireExternalDisk,omitempty"`
 	TargetVolumeUUID    string   `json:"targetVolumeUUID,omitempty"`
+	IncludeSystemState  bool     `json:"includeSystemState,omitempty"`
+	IncludeApps         []string `json:"includeApps,omitempty"`
 	Engine              string   `json:"engine"`
 	Schedule            string   `json:"schedule"`
 	Hour                int      `json:"hour"`
@@ -57,9 +61,11 @@ type BackupSnapshot struct {
 	Encrypted            bool   `json:"encrypted"`
 	SeparateDevice       bool   `json:"separateDevice"`   // different filesystem from all source folders
 	DeviceVerifiable     bool   `json:"deviceVerifiable"` // filesystem comparison is conclusive
-	SeparatePhysicalDisk bool   `json:"separatePhysicalDisk,omitempty"`
-	TargetVolumeUUID     string `json:"targetVolumeUUID,omitempty"`
-	TargetPath           string `json:"targetPath"`
+	SeparatePhysicalDisk bool     `json:"separatePhysicalDisk,omitempty"`
+	TargetVolumeUUID     string   `json:"targetVolumeUUID,omitempty"`
+	IncludesSystemState  bool     `json:"includesSystemState,omitempty"`
+	IncludedApps         []string `json:"includedApps,omitempty"`
+	TargetPath           string   `json:"targetPath"`
 	VerifiedRestoreAt    string `json:"verifiedRestoreAt,omitempty"`
 	VerifiedRestorePath  string `json:"verifiedRestorePath,omitempty"`
 	VerifiedRestoreScope string `json:"verifiedRestoreScope,omitempty"`

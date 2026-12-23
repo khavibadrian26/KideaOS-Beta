@@ -940,7 +940,16 @@ install_payload() {
 
   install -m 0644 "$SYSTEMD_DIR/kidea-helper.service" /etc/systemd/system/kidea-helper.service
   install -m 0644 "$SYSTEMD_DIR/kidead.service" /etc/systemd/system/kidead.service
-  printf 'KIDEA OS %s\n' "${RESOLVED_VERSION:-0.3.0}" > /etc/kidea-release
+  local build_commit="" build_time=""
+  if [[ -n "$BUNDLE_DIR" && -f "$BUNDLE_DIR/manifest.json" ]]; then
+    build_commit="$(sed -n 's/.*"commit"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$BUNDLE_DIR/manifest.json" | head -n 1)"
+    build_time="$(sed -n 's/.*"builtAt"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$BUNDLE_DIR/manifest.json" | head -n 1)"
+  fi
+  {
+    printf 'KIDEA OS %s\n' "${RESOLVED_VERSION:-unknown}"
+    if [[ -n "$build_commit" ]]; then printf 'COMMIT=%s\n' "$build_commit"; fi
+    if [[ -n "$build_time" ]]; then printf 'BUILT_AT=%s\n' "$build_time"; fi
+  } > /etc/kidea-release
 
   configure_systemd_dropins
 }

@@ -745,6 +745,97 @@ func (s *Store) ActionWithOptions(id, action string, deleteData bool) (*AppItem,
 	return &cp, nil
 }
 
+// PauseForBackup stops a running installed app before archiving its AppData directory.
+func (s *Store) PauseForBackup(ctx context.Context, appID string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	cleanID := SanitizeAppID(appID)
+	if cleanID == "" || cleanID != appID {
+		return false, fmt.Errorf("invalid app id for backup: %q", appID)
+	}
+	s.mu.RLock()
+	app, ok := s.state[cleanID]
+	dockerActive := s.dockerActive
+	s.mu.RUnlock()
+	if !ok || !app.Installed {
+		return false, fmt.Errorf("aplikasi tidak ditemukan atau belum terpasang: %s", cleanID)
+	}
+	if !dockerActive || app.Status != "running" {
+		return false, nil
+	}
+	res, err := s.Action(cleanID, "stop")
+	if err != nil {
+		return false, err
+	}
+	if res != nil && res.Status == "error" {
+		return false, fmt.Errorf("gagal menghentikan aplikasi %s sebelum backup", cleanID)
+	}
+	return true, nil
+}
+
+// ResumeAfterBackup restarts an app previously paused for a consistent backup.
+func (s *Store) ResumeAfterBackup(ctx context.Context, appID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	cleanID := SanitizeAppID(appID)
+	if cleanID == "" || cleanID != appID {
+		return fmt.Errorf("invalid app id for resume: %q", appID)
+	}
+	s.mu.RLock()
+	dockerActive := s.dockerActive
+	s.mu.RUnlock()
+	if !dockerActive {
+		return nil
+	}
+	res, err := s.Action(cleanID, "start")
+	if err != nil {
+		return err
+	}
+	if res != nil && res.Status == "error" {
+		return fmt.Errorf("gagal menjalankan kembali aplikasi %s setelah backup", cleanID)
+	}
+	return nil
+}
+
+// ReloadAndStartRestored reloads apps_state.json after a backup restore and starts restored apps if Docker is active.
+func (s *Store) ReloadAndStartRestored(ctx context.Context, appIDs []string) ([]string, string) {
+	s.mu.Lock()
+	s.state = make(map[string]AppItem)
+	s.loadState()
+	dockerActive := s.dockerActive
+	s.invalidateDockerStates()
+	s.mu.Unlock()
+
+	if !dockerActive {
+		return nil, "Docker tidak aktif; konfigurasi dan AppData dipulihkan tanpa menyalakan kontainer."
+	}
+	var started []string
+	var warnings []string
+	for _, rawID := range appIDs {
+		if ctx.Err() != nil {
+			warnings = append(warnings, "Pemulihan dibatalkan sebelum semua aplikasi dijalankan.")
+			break
+		}
+		cleanID := SanitizeAppID(rawID)
+		if cleanID == "" || cleanID != rawID {
+			continue
+		}
+		res, err := s.Action(cleanID, "start")
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("Aplikasi %s belum berjalan: %v", cleanID, err))
+			continue
+		}
+		if res != nil && res.Status == "error" {
+			warnings = append(warnings, fmt.Sprintf("Aplikasi %s gagal dimulai ulang setelah pemulihan.", cleanID))
+			continue
+		}
+		started = append(started, cleanID)
+	}
+	return started, strings.Join(warnings, " ")
+}
+
 func (s *Store) RestartStoppedOrErrored() int {
 	if !s.dockerActive {
 		return 0

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api, formatBytes } from '../api';
 import type {
+  AppItem,
   BackupJobRequest,
   BackupSnapshot,
   BackupsStatusResponse,
@@ -66,6 +67,7 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
 
   const [backupStatus, setBackupStatus] = useState<BackupsStatusResponse | null>(null);
   const [usbTargets, setUsbTargets] = useState<BackupMedia[]>([]);
+  const [installedApps, setInstalledApps] = useState<AppItem[]>([]);
   const [showJobForm, setShowJobForm] = useState(false);
   const [savingJob, setSavingJob] = useState(false);
   const [runningJobId, setRunningJobId] = useState<string | null>(null);
@@ -76,6 +78,8 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
     name: 'Cadangan Dokumen Harian',
     sourceFolders: ['/Documents'],
     targetPath: '/Backups/Arsip-Harian',
+    includeSystemState: false,
+    includeApps: [],
     engine: 'native',
     schedule: 'daily',
     hour: 2,
@@ -94,16 +98,20 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
     setLoading(true);
     setErr(null);
     try {
-      const [list, engineStatus, media] = await Promise.all([
+      const [list, engineStatus, media, appsResp] = await Promise.all([
         api.listFiles('/Backups'),
         api.getBackupsStatus().catch(() => null),
         isPreview ? [] : api.getBackupMedia().catch(() => []),
+        isPreview ? null : api.getApps().catch(() => null),
       ]);
       setFiles(list.items);
       if (engineStatus) {
         setBackupStatus(engineStatus);
       }
       setUsbTargets(media);
+      if (appsResp?.apps) {
+        setInstalledApps(appsResp.apps.filter((app) => app.installed));
+      }
       const hasPolicy = list.items.some((f) => f.name === 'backup-policy.yaml');
       if (hasPolicy) {
         const pol = await api.readFile('/Backups/backup-policy.yaml');
@@ -537,7 +545,8 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                           const next = e.target.checked
                             ? [...jobForm.sourceFolders, folder]
                             : jobForm.sourceFolders.filter((f) => f !== folder);
-                          setJobForm({ ...jobForm, sourceFolders: next.length ? next : ['/Documents'] });
+                          const hasSystem = Boolean(jobForm.includeSystemState || (jobForm.includeApps && jobForm.includeApps.length > 0));
+                          setJobForm({ ...jobForm, sourceFolders: next.length || hasSystem ? next : ['/Documents'] });
                         }}
                       />
                       <span className="font-mono text-[11px]">{folder}</span>
@@ -545,6 +554,54 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                   );
                 })}
               </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <label className="flex items-start gap-2 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(jobForm.includeSystemState)}
+                  onChange={(e) => setJobForm({ ...jobForm, includeSystemState: e.target.checked })}
+                />
+                <span>
+                  <strong className="font-medium text-[var(--text-primary)]">Sertakan akun, share SMB, pengaturan, dan konfigurasi aplikasi</strong>
+                  <span className="block text-[11px] text-[var(--text-secondary)]">
+                    Membuat snapshot konsisten kidea.db (SQLite) agar server dapat dipulihkan ke mesin baru.
+                  </span>
+                </span>
+              </label>
+
+              {installedApps.length > 0 && (
+                <div className="pt-1 space-y-1.5">
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    Data aplikasi (AppData) — kontainer yang aktif akan dijeda singkat saat pengarsipan agar basis data konsisten:
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {installedApps.map((app) => {
+                      const selectedApps = jobForm.includeApps ?? [];
+                      const checked = selectedApps.includes(app.id);
+                      return (
+                        <label
+                          key={app.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 text-[11px] cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const nextApps = e.target.checked
+                                ? [...selectedApps, app.id]
+                                : selectedApps.filter((id) => id !== app.id);
+                              setJobForm({ ...jobForm, includeApps: nextApps });
+                            }}
+                          />
+                          <span>{app.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -665,6 +722,16 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                     {job.encrypted && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--status-success-bg)] text-[var(--status-success)] text-[11px]">
                         <Lock className="w-3 h-3" /> Terenkripsi
+                      </span>
+                    )}
+                    {job.includeSystemState && (
+                      <span className="px-2 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[11px]">
+                        State Sistem
+                      </span>
+                    )}
+                    {job.includeApps && job.includeApps.length > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-secondary)] text-[11px]">
+                        {job.includeApps.length} aplikasi
                       </span>
                     )}
                     {job.targetVolumeUUID && (
