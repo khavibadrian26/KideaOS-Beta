@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"kidead/internal/helperproto"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,21 +18,30 @@ import (
 
 const dockerStatesCacheTTL = 4 * time.Second
 
+// DockerHelper delegates Docker/Compose execution to kidea-helper over Unix socket RPC.
+type DockerHelper interface {
+	AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error)
+	AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error)
+}
+
 type Store struct {
-	mu             sync.RWMutex
-	state          map[string]AppItem
-	dataDir        string
-	appDataDir     string
-	hostArch       string
-	dockerActive   bool
-	composeBin     []string
-	catalog        *CatalogManager
-	jobs           *JobManager
-	portProbe      PortProbeFunc
-	logFn          func(level, source, msg string)
-	dockerStatesMu sync.Mutex
-	dockerStates   map[string]string
-	dockerStatesAt time.Time
+	mu                sync.RWMutex
+	state             map[string]AppItem
+	dataDir           string
+	appDataDir        string
+	hostArch          string
+	dockerActive      bool
+	composeBin        []string
+	helperMu          sync.RWMutex
+	helper            DockerHelper
+	helperDockerReady bool
+	catalog           *CatalogManager
+	jobs              *JobManager
+	portProbe         PortProbeFunc
+	logFn             func(level, source, msg string)
+	dockerStatesMu    sync.Mutex
+	dockerStates      map[string]string
+	dockerStatesAt    time.Time
 }
 
 func detectComposeCmd() []string {
@@ -78,6 +89,101 @@ func NewStore(dataDir string, dockerActive bool, logFn func(level, source, msg s
 
 func (s *Store) HostArch() string {
 	return s.hostArch
+}
+
+// SetHelperClient wires kidea-helper for isolated Docker/Compose execution.
+// Returns true when helper reports Docker Engine and Compose v2 are available.
+func (s *Store) SetHelperClient(h DockerHelper) bool {
+	s.helperMu.Lock()
+	s.helper = h
+	s.helperDockerReady = false
+	s.helperMu.Unlock()
+	if h == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	st, err := h.AppDockerStatus(ctx)
+	if err != nil || !st.DockerAvailable || !st.ComposeAvailable {
+		return false
+	}
+	s.helperMu.Lock()
+	s.helperDockerReady = true
+	s.helperMu.Unlock()
+	s.mu.Lock()
+	s.dockerActive = true
+	s.mu.Unlock()
+	s.invalidateDockerStates()
+	s.logFn("INFO", "app-store", "Docker App Store routed through isolated kidea-helper")
+	return true
+}
+
+func (s *Store) useHelperDocker() (DockerHelper, bool) {
+	s.helperMu.RLock()
+	h, ok := s.helper, s.helper != nil && s.helperDockerReady
+	s.helperMu.RUnlock()
+	return h, ok
+}
+
+func (s *Store) publishedHostPorts(ctx context.Context) map[string]string {
+	if h, ok := s.useHelperDocker(); ok {
+		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		st, err := h.AppDockerStatus(cctx)
+		if err != nil {
+			return map[string]string{}
+		}
+		return DockerPublishedHostPortsFromContainers(st.Containers)
+	}
+	return DockerPublishedHostPorts(ctx)
+}
+
+func parseComposeArgsToHelperParams(appID string, args []string) (helperproto.AppComposeExecParams, error) {
+	if len(args) == 0 {
+		return helperproto.AppComposeExecParams{}, fmt.Errorf("argumen operasi compose kosong")
+	}
+	p := helperproto.AppComposeExecParams{AppID: appID}
+	op := strings.TrimSpace(args[0])
+	switch op {
+	case helperproto.ComposeOpPull, helperproto.ComposeOpStart, helperproto.ComposeOpStop, helperproto.ComposeOpRestart:
+		p.Operation = op
+	case helperproto.ComposeOpUp:
+		p.Operation = helperproto.ComposeOpUp
+		for _, a := range args[1:] {
+			if a == "--remove-orphans" {
+				p.RemoveOrphans = true
+			}
+		}
+	case helperproto.ComposeOpDown:
+		p.Operation = helperproto.ComposeOpDown
+		for _, a := range args[1:] {
+			switch a {
+			case "-v", "--volumes":
+				p.RemoveVolumes = true
+			case "--remove-orphans":
+				p.RemoveOrphans = true
+			}
+		}
+	case helperproto.ComposeOpLogs:
+		p.Operation = helperproto.ComposeOpLogs
+		for i := 1; i < len(args); i++ {
+			if args[i] == "--tail" && i+1 < len(args) {
+				if n, err := strconv.Atoi(args[i+1]); err == nil && n > 0 {
+					if n > helperproto.MaxComposeLogTail {
+						n = helperproto.MaxComposeLogTail
+					}
+					p.TailLines = n
+				}
+				i++
+			}
+		}
+	default:
+		return helperproto.AppComposeExecParams{}, fmt.Errorf("operasi compose tidak diizinkan melalui helper: %q", op)
+	}
+	if err := helperproto.ValidateAppComposeExecParams(p); err != nil {
+		return helperproto.AppComposeExecParams{}, err
+	}
+	return p, nil
 }
 
 func (s *Store) AppDataDir() string {
@@ -487,6 +593,37 @@ func (s *Store) getDockerStates() map[string]string {
 		return cp
 	}
 
+	if h, ok := s.useHelperDocker(); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		st, err := h.AppDockerStatus(ctx)
+		cancel()
+		if err != nil || !st.DockerAvailable {
+			return map[string]string{}
+		}
+		parsed := make(map[string]string)
+		for _, c := range st.Containers {
+			key := strings.TrimSpace(c.Project)
+			if key == "" {
+				key = strings.TrimSpace(c.Name)
+			}
+			if key == "" {
+				continue
+			}
+			if c.State != "running" {
+				parsed[key] = "stopped"
+			} else if parsed[key] == "" {
+				parsed[key] = "running"
+			}
+		}
+		s.dockerStates = parsed
+		s.dockerStatesAt = time.Now()
+		cp := make(map[string]string, len(parsed))
+		for k, v := range parsed {
+			cp[k] = v
+		}
+		return cp
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	data, err := exec.CommandContext(ctx, "docker", "ps", "-a", "--format", `{{.Label "com.docker.compose.project"}} {{.State}}`).Output()
 	cancel()
@@ -542,14 +679,33 @@ func (s *Store) List() []AppItem {
 }
 
 func (s *Store) runCompose(composePath string, timeout time.Duration, args ...string) (string, error) {
+	stackDir := filepath.Dir(composePath)
+	projectName := filepath.Base(stackDir)
+
+	if h, ok := s.useHelperDocker(); ok {
+		params, err := parseComposeArgsToHelperParams(projectName, args)
+		if err != nil {
+			return "", err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		res, err := h.AppComposeExec(ctx, params)
+		out := strings.TrimSpace(res.Output)
+		if err != nil {
+			return out, err
+		}
+		if res.ExitCode != 0 {
+			return out, fmt.Errorf("compose %s gagal (exit %d): %s", params.Operation, res.ExitCode, out)
+		}
+		return out, nil
+	}
+
 	if len(s.composeBin) == 0 {
 		return "", fmt.Errorf("docker compose binary not found")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	stackDir := filepath.Dir(composePath)
-	projectName := filepath.Base(stackDir)
 	envPath := filepath.Join(stackDir, ".env")
 
 	fullArgs := append([]string{}, s.composeBin[1:]...)

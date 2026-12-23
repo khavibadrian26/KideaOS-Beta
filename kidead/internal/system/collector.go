@@ -341,6 +341,17 @@ func (c *Collector) appendLogLocked(level, source, message string) {
 	}
 }
 
+func (c *Collector) SetDockerAvailable(ok bool) {
+	c.mu.Lock()
+	changedToTrue := ok && !c.dockerOK
+	c.dockerOK = ok
+	c.current.DockerAvailable = ok
+	if changedToTrue {
+		c.appendLogLocked("INFO", "docker-engine", "Docker Engine active via kidea-helper (isolated — kidea-svc without docker group)")
+	}
+	c.mu.Unlock()
+}
+
 func (c *Collector) LogSeq() uint64 {
 	c.mu.RLock()
 	defer c.mu.RUnlock()

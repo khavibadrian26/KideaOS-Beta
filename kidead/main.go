@@ -134,8 +134,12 @@ func main() {
 	_ = os.MkdirAll(*dataDir, 0o755)
 
 	collector := system.NewCollector()
+	helperClient := helperclient.New(*helperSocket)
 	nasMgr := storage.NewManager(*dataDir)
 	appStore := apps.NewStore(*dataDir, collector.GetMetrics().DockerAvailable, collector.AddLog)
+	if appStore.SetHelperClient(helperClient) {
+		collector.SetDockerAvailable(true)
+	}
 	fleetMgr := fleet.NewManager(*dataDir)
 	aiDoctor := ai.NewDoctor(*dataDir)
 	authMgr, err := auth.Open(*dataDir)
@@ -149,7 +153,6 @@ func main() {
 		fmt.Println("Activation code file:", filepath.Join(*dataDir, "activation-code"))
 	}
 	settingsMgr := settings.NewManager(*dataDir)
-	helperClient := helperclient.New(*helperSocket)
 	remoteMgr := remote.NewManager(*dataDir, *port, *https, helperClient, collector.AddLog)
 	notifyMgr := notify.NewManager(*dataDir, collector.AddLog)
 	backupMgr := backup.NewManager(*dataDir, nasMgr.RootDir(), collector.AddLog)

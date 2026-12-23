@@ -6,6 +6,7 @@
 - **Referensi utama:** [Audit Kompetitif 2026-12-21](audit-kompetitif-2026-12-21.md) · [Roadmap R&D](../ROADMAP-RND.md)
 - **Lanjutan setelah 0.4:** [Rencana multi-platform 0.5–0.7](rencana-multiplatform-0.5-0.7.md)
 - **Rencana Multi-Server (Fleet Gratis · Apache-2.0):** [Rencana Fleet Gratis](rencana-fleet-gratis.md)
+- **Rencana 0.5 Beta Publik:** [Rencana 0.5 Beta Publik](rencana-0.5-beta-publik.md)
 
 ---
 

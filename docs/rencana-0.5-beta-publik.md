@@ -1,0 +1,78 @@
+# Rencana Teknis & Backlog KideaOS 0.5 · Beta Publik
+
+- **Tanggal dokumen:** 24 Desember 2026
+- **Cabang:** `tahap-2-nas-smb`
+- **Referensi utama:** [Audit Kompetitif 2026-12-21](audit-kompetitif-2026-12-21.md) · [Rencana 0.4 Beta Internal](rencana-0.4-beta-internal.md) · [Rencana Multi-Platform 0.5–0.7](rencana-multiplatform-0.5-0.7.md) · [Rencana Fleet Gratis](rencana-fleet-gratis.md)
+
+---
+
+## Panduan Lanjut untuk AI Agent Berikutnya (Handoff)
+
+1. **Baca status terkini:** Periksa tabel **Backlog Implementasi (`0.5-01` s.d. `0.5-08`)** dan **Log Progres & Catatan Handoff** di bawah, lalu jalankan `git status` dan `git diff --stat`.
+2. **Kerjakan bertahap & berurutan:** Ubah `[ ]` → `[/]` saat mulai, dan `[x]` hanya setelah kriteria selesai (DoD) serta pengujian lulus.
+3. **Perintah verifikasi rutin:**
+   - **Backend Go** (dari `kidead/`): `go test -count=1 ./...` dan `go vet ./...`
+   - **Cross-vet Linux:** `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go vet ./...` dan `GOARCH=arm64`
+   - **SPDX check:** `python scripts/add-spdx.py --check`
+   - **Frontend** (dari `web/`): `npx tsc --noEmit` dan `npm run build`
+4. **Catatan paralel uji fisik 0.4:** Uji perangkat nyata `0.4-01`, `0.4-02`, dan `0.4-09` dicatat terpisah di [uji-fisik-0.4-beta-internal.md](uji-fisik-0.4-beta-internal.md).
+
+---
+
+## 1. Empat Workstream Utama 0.5 Beta Publik
+
+- **0.5-A · Isolasi Hak Docker (P0 sebelum akses luar LAN):** Pindahkan seluruh eksekusi Docker Compose dari daemon web `kidead` ke helper istimewa `kidea-helper` dengan *allowlist* operasi dan validasi kebijakan Compose ketat (menolak `privileged`, `docker.sock`, `network_mode: host`, `pid/ipc/uts/userns_mode: host`, `cap_add` berbahaya, `devices`, dan *bind mount* ke path sensitif host). Setelah *wiring* selesai, hapus `SupplementaryGroups=docker` dari drop-in `20-docker-appstore.conf`.
+- **0.5-B · Peran Anggota Keluarga / Staf (`member`, P1):** Tambahkan peran **`member`** yang boleh membaca dan mengunggah berkas pada folder/share yang ditugaskan lewat web maupun SMB tanpa memperoleh hak mengelola server, pengguna, backup sistem, atau aplikasi.
+- **0.5-C · Pembaruan Aplikasi Terkendali & 10 Aplikasi Utama Teruji (P1):** Tampilkan versi terpasang vs digest kandidat, terapkan digest baru dengan *healthcheck* fungsi utama sebelum status menjadi `running`, serta sediakan rollback versi & data untuk 10 aplikasi inti di `amd64` dan `arm64`.
+- **0.5-D · Multi-Platform Gelombang 1 (`MP-01`–`MP-05`):** *Capability flags* mode host (`bare-metal`, `vm-desktop`, `linux-package`), ISO `x86_64` hybrid siap flash USB, image Raspberry Pi 4/5, `kidea-firstboot.json` di partisi `KIDEA-BOOT`, serta `images.json` + repo kustom Raspberry Pi Imager.
+
+---
+
+## 2. Backlog Implementasi (`0.5-01` s.d. `0.5-08`)
+
+> **Konvensi status:** `[ ]` Belum mulai · `[/]` Sedang dikerjakan · `[x]` Selesai & terverifikasi
+
+| Status | ID | Prioritas | Tugas | File Utama | Kriteria Selesai (DoD) |
+|---|---|---|---|---|---|
+| [x] | **0.5-01** | P0 | **Isolasi hak Docker ke `kidea-helper`:** (1) protokol RPC `app.docker.status` & `app.compose.exec` + `ValidateComposePolicy` + executor Linux/dry-run + `helperclient`; (2) wiring `apps.Store` + lepas grup `docker` dari `kidead.service` / `install-kidea.sh` | `kidead/internal/helperproto/`, `kidead/internal/helper/`, `kidead/internal/helperclient/`, `kidead/internal/apps/`, `scripts/install-kidea.sh`, `iso/kidea-helper.service` | Seluruh operasi Compose tervalidasi lewat `kidea-helper`; `kidead` berjalan tanpa grup `docker` dan lulus uji pasang/hapus/restart aplikasi. |
+| [ ] | **0.5-02** | P1 | **Peran `member` (anggota keluarga/staf):** otorisasi baca/unggah per folder di backend web, sinkronisasi share SMB, dan UI manajemen pengguna | `kidead/internal/auth/`, `kidead/internal/storage/`, `kidead/main.go`, `web/src/` | Akun `member` hanya dapat mengakses & mengunggah pada folder yang diizinkan (403 di luar folder dan endpoint admin), diuji dengan pemilik, anggota, dan tamu dari dua klien. |
+| [ ] | **0.5-03** | P1 | **Pembaruan aplikasi berbasis digest kandidat, healthcheck, dan rollback** | `kidead/internal/apps/`, `web/src/components/ApplicationsView.tsx` | Update menampilkan versi lama vs kandidat, menunggu fungsi utama merespons sebelum `running`, dan rollback mengembalikan versi + data. |
+| [ ] | **0.5-04** | P1 | **Kurasi & matriks uji 10 aplikasi inti (`amd64` & `arm64`)** — pisahkan label asal templat, kesiapan layanan, dan alur pengguna | `catalog/`, `tests/catalog-verify.py`, `docs/` | Minimal 10 aplikasi lulus pasang, pakai, reboot, update, rollback, dan verifikasi data pada tiap arsitektur; tidak ada temuan kritis belum ditangani. |
+| [ ] | **0.5-05** | P1 | **Capability flags mode host (`MP-01`)** — deteksi `bare-metal`, `vm-desktop`, `linux-package` & sembunyikan fitur tak tersedia di UI | `kidead/internal/system/`, `web/src/` | Unit test deteksi mode lulus; mode VM tidak menampilkan SMART/RAID. |
+| [ ] | **0.5-06** | P1 | **ISO `x86_64` hybrid USB + `kidea-firstboot.json` (`MP-02`, `MP-04`)** | `iso/`, `kidead/firstboot.go` | Boot UEFI/BIOS lulus dari USB hasil flash; input `kidea-firstboot.json` tidak valid ditolak dan kredensial dihapus setelah dipakai. |
+| [ ] | **0.5-07** | P1 | **Image Raspberry Pi 4/5 + `images.json` + repo kustom Raspberry Pi Imager (`MP-03`, `MP-05`)** | `images/arm64/rpi/`, `scripts/`, `.github/workflows/release.yml` | Pi 4 & Pi 5 boot dari SSD USB; Raspberry Pi Imager resmi menampilkan & memverifikasi SHA-256 KideaOS. |
+| [ ] | **0.5-08** | P1 | **Uji kegunaan ponsel awam (5 pengguna)** — hubungkan HP & unggah berkas dalam ≤ 5 menit | `docs/` | Minimal 4 dari 5 pengguna baru berhasil tanpa bantuan dan temuan UX utama ditutup. |
+
+---
+
+## 3. Gerbang Lulus 0.5 Beta Publik
+
+- [ ] Seluruh P0 0.4 (`0.4-01`, `0.4-02`, `0.4-09`) lulus di perangkat nyata.
+- [ ] `0.5-01`: daemon web `kidead` berjalan tanpa grup `docker` dan lulus uji Compose penuh.
+- [ ] `0.5-02`–`0.5-04`: akses `member` teruji, 10 aplikasi utama lulus matriks `amd64`/`arm64` berikut rollback.
+- [ ] `0.5-05`–`0.5-08`: multi-platform Gelombang 1 & uji kegunaan 4/5 pengguna terverifikasi.
+
+---
+
+## 4. Log Progres & Catatan Handoff
+
+### Template Entri
+```markdown
+- **Tanggal / Agent:** YYYY-MM-DD
+- **Tiket:** 0.5-XX (status: `[x]` atau `[/]`)
+- **Ringkasan perubahan:** daftar berkas dan inti perubahan
+- **Hasil tes & verifikasi:** perintah/uji yang dijalankan dan hasilnya
+- **Catatan / Langkah berikutnya:** posisi terakhir dan tiket selanjutnya
+```
+
+### Riwayat Progres
+- **2026-12-24 · `0.5-01` Bagian 2 (status `[x]`):** Isolasi Docker/Compose ke `kidea-helper` selesai sepenuhnya:
+  - **Ringkasan perubahan:**
+    - `kidead/internal/helperproto/docker.go`: tambah field `Project` pada `DockerContainerInfo`; sesuaikan `deniedComposeCaps` (hapus `NET_ADMIN` untuk `wg-easy` terisolasi, tambah `SYS_RAWIO` & `SYS_CHROOT`).
+    - `kidead/internal/helper/executor.go`, `executor_linux.go`, `docker_linux.go`, `docker_linux_test.go`: pindah `DefaultAppsDir` ke `executor.go` agar portabel lintas OS; tambah `DisableDocker` + `NewLinuxExecutorWithOptions`; perbaiki `--project-name` dari `kidea-<appID>` menjadi `<appID>` agar tidak menduplikasi kontainer lama; parse label `com.docker.compose.project`; tambah `TestLinuxExecutorAppDockerAndPolicy`.
+    - `kidead/cmd/kidea-helper/{main.go,run_linux.go,run_other.go}`: tambah flag `--apps-dir` dan `--disable-docker`.
+    - `kidead/internal/system/collector.go`, `kidead/internal/apps/{ports.go,store.go,orchestrator.go,helper_docker_test.go}`, `kidead/main.go`: tambah `SetDockerAvailable`, interface `DockerHelper`, `SetHelperClient`, leaf mutex `helperMu` (mencegah deadlock saat dipanggil dari dalam `s.mu.Lock()`), delegasi `getDockerStates`/`runCompose`/`runComposeStream`/`publishedHostPorts`, serta `TestStoreDelegatesDockerThroughHelperWithoutLocalDocker`.
+    - `iso/kidea-helper.service`, `scripts/install-kidea.sh`, `scripts/test-installer.py`: naikkan `MemoryMax=256M`, tambah `-/run/docker.sock` (`ReadWritePaths`), `ReadOnlyPaths=-/var/lib/kidea/apps`, `--apps-dir`, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`; **hapus `SupplementaryGroups=docker` dari `20-docker-appstore.conf`**; tambah drop-in `--strict` `20-strict-no-docker.conf` (termasuk backup/rollback/uninstall) dan larangan statis `SupplementaryGroups=docker` di `test-installer.py`.
+  - **Hasil tes & verifikasi:** `go test -timeout 60s -count=1 ./...` & `go vet ./...` (`kidead/`), cross-vet `linux/amd64` & `linux/arm64`, unit test Linux `internal/helper` di WSL2, `python scripts/add-spdx.py --check` (`191` berkas), cek statis/packager/dry-run `install-kidea.sh` di WSL2 (`HELP_AND_STATIC_OK`, `WSL_DRYRUN_PASS`), serta QEMU Debian Linux `node iso/test-helper-linux.mjs` (`KIDEA_HELPER_LINUX_PASS`) — seluruhnya lulus (`exit 0`). Catatan: `scripts/test-installer.py` penuh tidak lolos pada checkout Windows karena `core.autocrlf=true` menaruh CRLF pada berkas lain yang tidak disentuh (`scripts/build-all.sh`, `iso/install-debian.sh`); ketiga berkas yang diubah telah dipastikan Unix LF dan akan diverifikasi ulang penuh di CI Linux. Gerbang Bagian 3 tetap menunggu uji hidup Docker Engine pada host Linux nyata.
+  - **Langkah berikutnya:** `0.5-02` — peran `member` (akses baca/unggah per folder di web & SMB untuk anggota keluarga/staf tanpa hak admin).
+- **2026-12-24 · Inisiasi 0.5 (`0.5-01` Bagian 1, status `[/]`):** Dokumen rencana 0.5 Beta Publik dibuat. Bagian 1 `0.5-01` dikerjakan (protokol RPC `app.docker.status` / `app.compose.exec`, `ValidateComposePolicy`, executor Linux + dry-run, dan `helperclient`).

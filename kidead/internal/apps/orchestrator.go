@@ -234,6 +234,43 @@ func (s *Store) runComposeStream(
 	onLine func(string),
 	args ...string,
 ) error {
+	if h, ok := s.useHelperDocker(); ok {
+		appID := projectName
+		if appID == "" {
+			appID = filepath.Base(filepath.Dir(composePath))
+		}
+		params, err := parseComposeArgsToHelperParams(appID, args)
+		if err != nil {
+			return err
+		}
+		res, err := h.AppComposeExec(ctx, params)
+		var tail []string
+		for _, rawLine := range strings.Split(strings.ReplaceAll(res.Output, "\r", "\n"), "\n") {
+			line := stripANSI(rawLine)
+			if line == "" {
+				continue
+			}
+			tail = append(tail, line)
+			if len(tail) > 20 {
+				tail = tail[len(tail)-20:]
+			}
+			if onLine != nil {
+				onLine(line)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if res.ExitCode != 0 {
+			summary := strings.Join(tail, " | ")
+			if summary != "" {
+				return fmt.Errorf("compose %s gagal (exit %d): %s", params.Operation, res.ExitCode, summary)
+			}
+			return fmt.Errorf("compose %s gagal (exit %d)", params.Operation, res.ExitCode)
+		}
+		return nil
+	}
+
 	if len(s.composeBin) == 0 {
 		return fmt.Errorf("docker compose binary not found")
 	}
@@ -337,7 +374,7 @@ func (s *Store) Preflight(ctx context.Context, req PreflightRequest) (*Preflight
 
 	var dockerPorts map[string]string
 	if s.dockerActive {
-		dockerPorts = DockerPublishedHostPorts(ctx)
+		dockerPorts = s.publishedHostPorts(ctx)
 	}
 	conflicts := CheckPortConflicts(parsed.PortMappings, allApps, parsed.ID, dockerPorts, s.portProbe)
 
@@ -399,7 +436,7 @@ func (s *Store) StartInstallJob(req InstallRequest) (string, int, error) {
 		return "", 0, err
 	}
 
-	dockerPorts := DockerPublishedHostPorts(context.Background())
+	dockerPorts := s.publishedHostPorts(context.Background())
 	conflicts := CheckPortConflicts(parsed.PortMappings, allApps, app.ID, dockerPorts, s.portProbe)
 	portRemap := make(map[int]int)
 	if len(conflicts) > 0 {

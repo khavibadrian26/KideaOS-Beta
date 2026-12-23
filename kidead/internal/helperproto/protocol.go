@@ -85,8 +85,9 @@ type ValidatedRequest struct {
 	SMBUserRemove *SMBUserRemoveParams
 	DiskSMART     *DiskSMARTParams
 	USBMount      *USBMountParams
-	USBUnmount    *USBUnmountParams
-	TailscaleUp   *TailscaleUpParams
+	USBUnmount     *USBUnmountParams
+	TailscaleUp    *TailscaleUpParams
+	AppComposeExec *AppComposeExecParams
 }
 
 // ValidateServiceUnit checks exact unit identity against the fixed allowlist.
@@ -131,7 +132,7 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 	}
 
 	switch req.Action {
-	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus, ActionTailscaleStatus, ActionTailscaleDown:
+	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus, ActionTailscaleStatus, ActionTailscaleDown, ActionAppDockerStatus:
 		p := bytes.TrimSpace(req.Params)
 		if len(p) > 0 && !bytes.Equal(p, []byte("null")) {
 			var empty EmptyParams
@@ -255,6 +256,20 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 		}
 		return ValidatedRequest{Action: req.Action, USBUnmount: &up}, nil
 
+	case ActionAppComposeExec:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'appId' dan 'operation' wajib diisi untuk app.compose.exec")
+		}
+		var ap AppComposeExecParams
+		if err := decodeStrictJSON(p, &ap); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter app.compose.exec tidak valid: %w", err)
+		}
+		if err := ValidateAppComposeExecParams(ap); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, AppComposeExec: &ap}, nil
+
 	default:
 		return ValidatedRequest{}, fmt.Errorf("aksi tidak dikenal: %q", req.Action)
 	}
@@ -306,6 +321,10 @@ func SummarizeParams(v ValidatedRequest) string {
 			if v.TailscaleUp.Hostname != "" {
 				return "hostname=" + v.TailscaleUp.Hostname
 			}
+		}
+	case ActionAppComposeExec:
+		if v.AppComposeExec != nil {
+			return fmt.Sprintf("app=%s op=%s", v.AppComposeExec.AppID, v.AppComposeExec.Operation)
 		}
 	}
 	return "-"

@@ -37,6 +37,8 @@ type Client interface {
 	TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error)
 	TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error)
 	TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error)
+	AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error)
+	AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error)
 }
 
 // UnixClient connects to kidea-helper over a Unix domain socket with short timeouts.
@@ -96,6 +98,10 @@ func (c *UnixClient) dial(ctx context.Context) (net.Conn, error) {
 }
 
 func (c *UnixClient) call(ctx context.Context, action string, params any, out any) error {
+	return c.callWithTimeout(ctx, c.ioTO(), action, params, out)
+}
+
+func (c *UnixClient) callWithTimeout(ctx context.Context, timeout time.Duration, action string, params any, out any) error {
 	var rawParams json.RawMessage
 	if params != nil {
 		b, err := json.Marshal(params)
@@ -118,7 +124,7 @@ func (c *UnixClient) call(ctx context.Context, action string, params any, out an
 	}
 	defer conn.Close()
 
-	deadline := time.Now().Add(c.ioTO())
+	deadline := time.Now().Add(timeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
@@ -262,5 +268,24 @@ func (c *UnixClient) TailscaleUp(ctx context.Context, params helperproto.Tailsca
 func (c *UnixClient) TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error) {
 	var data helperproto.TailscaleActionResult
 	err := c.call(ctx, helperproto.ActionTailscaleDown, nil, &data)
+	return data, err
+}
+
+func (c *UnixClient) AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error) {
+	var data helperproto.AppDockerStatusData
+	err := c.call(ctx, helperproto.ActionAppDockerStatus, nil, &data)
+	return data, err
+}
+
+func (c *UnixClient) AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error) {
+	var data helperproto.AppComposeExecResult
+	timeout := 90 * time.Second
+	switch params.Operation {
+	case helperproto.ComposeOpPull:
+		timeout = 30 * time.Minute
+	case helperproto.ComposeOpUp:
+		timeout = 5 * time.Minute
+	}
+	err := c.callWithTimeout(ctx, timeout, helperproto.ActionAppComposeExec, params, &data)
 	return data, err
 }

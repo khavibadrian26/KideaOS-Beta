@@ -42,6 +42,9 @@ type LinuxExecutor struct {
 	MountPath        string
 	UmountPath       string
 	TailscalePath    string
+	AppsDir          string
+	DockerPath       string
+	DisableDocker    bool
 
 	mu             sync.Mutex
 	powerScheduled bool
@@ -52,8 +55,15 @@ func NewLinuxExecutor() *LinuxExecutor {
 }
 
 func NewLinuxExecutorWithNASRoot(nasRoot string) *LinuxExecutor {
+	return NewLinuxExecutorWithOptions(nasRoot, DefaultAppsDir, false)
+}
+
+func NewLinuxExecutorWithOptions(nasRoot, appsDir string, disableDocker bool) *LinuxExecutor {
 	if strings.TrimSpace(nasRoot) == "" {
 		nasRoot = DefaultNASRoot
+	}
+	if strings.TrimSpace(appsDir) == "" {
+		appsDir = DefaultAppsDir
 	}
 	return &LinuxExecutor{
 		SystemctlPath:    defaultSystemctlPath,
@@ -69,6 +79,8 @@ func NewLinuxExecutorWithNASRoot(nasRoot string) *LinuxExecutor {
 		TestparmPath:     defaultTestparmPath,
 		UseraddPath:      defaultUseraddPath,
 		UserdelPath:      defaultUserdelPath,
+		AppsDir:          appsDir,
+		DisableDocker:    disableDocker,
 	}
 }
 

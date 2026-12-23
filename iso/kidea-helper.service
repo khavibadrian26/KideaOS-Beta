@@ -1,6 +1,6 @@
 [Unit]
 Description=KIDEA OS Privileged Helper
-After=systemd-journald.service
+After=systemd-journald.service docker.service
 Before=kidead.service
 
 [Service]
@@ -9,13 +9,14 @@ Group=kidea-svc
 RuntimeDirectory=kidea
 RuntimeDirectoryMode=0750
 UMask=0017
-ExecStart=/usr/local/bin/kidea-helper --socket /run/kidea/helper.sock --group kidea-svc --nas-root /var/lib/kidea/nas-storage
+ExecStart=/usr/local/bin/kidea-helper --socket /run/kidea/helper.sock --group kidea-svc --nas-root /var/lib/kidea/nas-storage --apps-dir /var/lib/kidea/apps
 Restart=on-failure
 RestartSec=3
-MemoryMax=64M
+MemoryMax=256M
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/etc -/var/lib/samba -/var/cache/samba -/var/lib/kidea/nas-storage -/mnt/kidea-usb
+ReadWritePaths=/etc -/var/lib/samba -/var/cache/samba -/var/lib/kidea/nas-storage -/mnt/kidea-usb -/run/docker.sock
+ReadOnlyPaths=-/var/lib/kidea/apps
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=false
@@ -30,7 +31,7 @@ RestrictRealtime=true
 RestrictNamespaces=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
 SystemCallArchitectures=native
 CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_SYS_ADMIN CAP_SYS_RAWIO
 AmbientCapabilities=
