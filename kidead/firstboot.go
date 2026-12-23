@@ -10,11 +10,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"kidead/internal/buildinfo"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,23 +106,60 @@ func serverCertificate(dir string, ips []net.IP) (tls.Certificate, error) {
 	return tls.X509KeyPair(data, data)
 }
 
-func console(dir string, port int) {
+// Only display a code for a responding KIDEA service. Pin the local public
+// certificate so a stale PEM or a different listener cannot be advertised.
+func consoleStatus(dir string, port int, plain bool) (string, string, error) {
+	scheme, fingerprint := "https", ""
+	transport := &http.Transport{DisableKeepAlives: true}
+	if plain {
+		scheme = "http"
+	} else {
+		data, err := os.ReadFile(filepath.Join(dir, "server.pem"))
+		if err != nil {
+			return "", "", err
+		}
+		block, _ := pem.Decode(data)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return "", "", fmt.Errorf("missing server certificate")
+		}
+		leaf, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return "", "", err
+		}
+		roots := x509.NewCertPool()
+		roots.AddCert(leaf)
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		fingerprint = fmt.Sprintf("%X", sha256.Sum256(leaf.Raw))
+	}
+	client := &http.Client{Transport: transport, Timeout: 2 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(fmt.Sprintf("%s://127.0.0.1:%d/api/auth/status", scheme, port))
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	var status struct {
+		SetupRequired *bool `json:"setupRequired"`
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&status) != nil || status.SetupRequired == nil {
+		return "", "", fmt.Errorf("invalid KIDEA response")
+	}
+	return scheme, fingerprint, nil
+}
+
+func console(dir string, port int, plain bool) {
 	var last string
 	for {
 		var b strings.Builder
 		fmt.Fprintf(&b, "KIDEA OS %s   |   Ctrl+Alt+F2: login Linux\n", buildinfo.Version)
 		ips := lanAddresses()
-		pair, err := tls.LoadX509KeyPair(filepath.Join(dir, "server.pem"), filepath.Join(dir, "server.pem"))
-		conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
-		if conn != nil {
-			conn.Close()
-		}
+		scheme, fingerprint, err := consoleStatus(dir, port, plain)
 		if len(ips) == 0 {
 			fmt.Fprintln(&b, "Menunggu IPv4. Sambungkan kabel LAN ke router.")
-		} else if err != nil || dialErr != nil {
-			fmt.Fprintln(&b, "Menunggu layanan HTTPS...")
+		} else if err != nil {
+			fmt.Fprintf(&b, "Menunggu KIDEA pada port %d. Periksa layanan dan protokol.\n", port)
 		} else {
-			url := fmt.Sprintf("https://%s:%d", ips[0], port)
+			url := fmt.Sprintf("%s://%s:%d", scheme, ips[0], port)
 			fmt.Fprintln(&b, url, " | Gunakan Wi-Fi pada jaringan yang sama")
 			if qr, e := qrcode.New(url, qrcode.Low); e == nil {
 				fmt.Fprint(&b, qr.ToSmallString(true))
@@ -130,9 +169,13 @@ func console(dir string, port int) {
 			} else {
 				fmt.Fprintln(&b, "Masuk dengan akun pemilik.")
 			}
-			fmt.Fprintf(&b, "TLS SHA256: %X\n", sha256.Sum256(pair.Certificate[0]))
+			if plain {
+				fmt.Fprintln(&b, "HTTP tanpa enkripsi. Hanya untuk jaringan uji terisolasi.")
+			} else {
+				fmt.Fprintf(&b, "TLS SHA256: %s\n", fingerprint)
+			}
 			for _, ip := range ips[1:] {
-				fmt.Fprintf(&b, "https://%s:%d\n", ip, port)
+				fmt.Fprintf(&b, "%s://%s:%d\n", scheme, ip, port)
 			}
 		}
 		if b.String() != last {

@@ -6,9 +6,11 @@ import type {
   AppJobEvent,
   AppJobSnapshot,
   AppsResponse,
+  ArchiveRestoreResult,
   AuthStatus,
   BackupJob,
   BackupJobRequest,
+  BackupMedia,
   BackupRestoreResult,
   BackupSnapshot,
   BackupsStatusResponse,
@@ -23,6 +25,7 @@ import type {
   NotificationTestResult,
   NotificationUpdateRequest,
   PreflightResult,
+  RecoveryArchive,
   RemoteConfig,
   RemoteStatusResponse,
   ServerNode,
@@ -41,6 +44,7 @@ import type {
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const LONG_TIMEOUT_MS = 60000;
+const BACKUP_TIMEOUT_MS = 90 * 60 * 1000;
 
 async function request<T>(url: string, init?: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
@@ -392,6 +396,14 @@ export const api = {
     }),
 
   getBackupsStatus: () => request<BackupsStatusResponse>('/api/backups/status'),
+  getBackupMedia: () => request<BackupMedia[]>('/api/backups/recovery/media'),
+  scanBackupFolder: (folder: string) =>
+    request<RecoveryArchive[]>(`/api/backups/recovery/scan?folder=${encodeURIComponent(folder)}`, {}, LONG_TIMEOUT_MS),
+  restoreArchive: (folder: string, name: string, passphrase: string, allowLegacy: boolean, expectedSha256?: string) =>
+    request<ArchiveRestoreResult>('/api/backups/recovery/restore', {
+      method: 'POST',
+      body: JSON.stringify({ folder, name, passphrase, allowLegacy, expectedSha256 }),
+    }, BACKUP_TIMEOUT_MS),
   saveBackupJob: (job: BackupJobRequest) =>
     request<BackupJob>('/api/backups/jobs', {
       method: 'POST',
@@ -405,12 +417,12 @@ export const api = {
     request<{ ok: boolean; snapshot: BackupSnapshot }>('/api/backups/run', {
       method: 'POST',
       body: JSON.stringify({ jobId }),
-    }, LONG_TIMEOUT_MS * 3),
+    }, BACKUP_TIMEOUT_MS),
   restoreBackupSnapshot: (snapshotId: string, passphrase?: string, sampleOnly = false) =>
     request<{ ok: boolean; result: BackupRestoreResult }>('/api/backups/restore', {
       method: 'POST',
       body: JSON.stringify({ snapshotId, passphrase: passphrase || undefined, sampleOnly }),
-    }, LONG_TIMEOUT_MS * 2),
+    }, BACKUP_TIMEOUT_MS),
   deleteBackupSnapshot: (snapshotId: string) =>
     request<{ ok: boolean }>(`/api/backups/snapshots?snapshotId=${encodeURIComponent(snapshotId)}`, {
       method: 'DELETE',

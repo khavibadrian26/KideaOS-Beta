@@ -28,6 +28,7 @@ type BlockDevice struct {
 	Removable  bool          `json:"rm,omitempty"`
 	Hotplug    bool          `json:"hotplug,omitempty"`
 	Label      string        `json:"label,omitempty"`
+	UUID       string        `json:"uuid,omitempty"`
 	Children   []BlockDevice `json:"children,omitempty"`
 }
 
@@ -47,7 +48,7 @@ func (d *BlockDevice) cleanMounts() {
 func PhysicalDrives(parent context.Context) []Drive {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
-	raw, err := exec.CommandContext(ctx, "lsblk", "--json", "--bytes", "--tree", "--output", "NAME,MODEL,TYPE,TRAN,RM,HOTPLUG,LABEL,SIZE,ROTA,MAJ:MIN,FSTYPE,MOUNTPOINTS").Output()
+	raw, err := exec.CommandContext(ctx, "lsblk", "--json", "--bytes", "--tree", "--output", "NAME,MODEL,TYPE,TRAN,RM,HOTPLUG,LABEL,UUID,SIZE,ROTA,MAJ:MIN,FSTYPE,MOUNTPOINTS").Output()
 	if err != nil {
 		return nil
 	}

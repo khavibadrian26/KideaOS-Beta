@@ -155,7 +155,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
   const [shareForm, setShareForm] = useState({
     name: '',
     path: '/Shared-Team',
-    protocol: 'SMB + NFS',
+    protocol: 'SMB',
     access: 'Read/Write',
     description: '',
   });
@@ -279,11 +279,19 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
       return;
     }
     setShareErr(null);
-    await api.addShare(shareForm);
-    setShareForm({ name: '', path: '/Shared-Team', protocol: 'SMB + NFS', access: 'Read/Write', description: '' });
-    setShowAddShare(false);
-    onToast('success', 'Network share created.');
-    loadOverview();
+    try {
+      const saved = await api.addShare(shareForm);
+      setShareForm({ name: '', path: '/Shared-Team', protocol: 'SMB', access: 'Read/Write', description: '' });
+      setShowAddShare(false);
+      if (saved.smbSynced) {
+        onToast('success', 'Konfigurasi folder disinkronkan ke Samba.');
+      } else {
+        onToast('info', saved.smbError || 'Folder tersimpan. Sinkronisasi Samba masih diperlukan.');
+      }
+      loadOverview();
+    } catch (error) {
+      setShareErr(error instanceof Error ? error.message : 'Gagal menyimpan folder SMB.');
+    }
   };
 
   const copyText = (id: string, text: string) => {
@@ -308,12 +316,6 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
             <div className="text-xs font-mono text-[var(--text-secondary)]">{s.path}</div>
           </div>
         ),
-      },
-      {
-        id: 'protocol',
-        header: 'Protocol',
-        accessor: (s) => s.protocol,
-        render: (s) => <span className="font-mono text-[var(--text-primary)]">{s.protocol}</span>,
       },
       {
         id: 'access',
@@ -504,7 +506,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
           {[
             { id: 'volumes', label: 'Volumes & Pools' },
             { id: 'files', label: 'File Browser' },
-            { id: 'shares', label: 'Network Shares (SMB/NFS)' },
+            { id: 'shares', label: 'Folder bersama (SMB)' },
           ].filter(t => !readOnly || t.id === 'volumes').map((t) => (
             <button
               key={t.id}
@@ -858,7 +860,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
             <span className="text-xs text-[var(--text-secondary)] inline-flex items-center gap-2">
               <Share2 className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
               <span>
-                SMB & NFS Share Configuration ·{' '}
+                Berbagi folder melalui SMB ·{' '}
                 {smbLive
                   ? `Samba aktif (${smbStatus?.shareCount ?? 0} share)`
                   : smbStatus?.detail || 'Layanan SMB belum aktif'}
@@ -900,7 +902,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                   {shareErr}
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                 <div>
                   <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Share Name *</label>
                   <input
@@ -917,18 +919,6 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                     onChange={(e) => setShareForm({ ...shareForm, path: e.target.value })}
                     className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
                   />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Protocol</label>
-                  <select
-                    value={shareForm.protocol}
-                    onChange={(e) => setShareForm({ ...shareForm, protocol: e.target.value })}
-                    className="kidea-input w-full px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="SMB + NFS">SMB + NFS</option>
-                    <option value="SMB">SMB</option>
-                    <option value="NFS">NFS</option>
-                  </select>
                 </div>
                 <div>
                   <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Access</label>
@@ -949,24 +939,20 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
           )}
 
           <DataTable
-            data={overview.shares}
+            data={(overview.shares ?? []).filter(share => !share.protocol || share.protocol.toUpperCase().includes('SMB'))}
             columns={shareColumns}
             rowKey={(s) => s.id}
             compact={compact}
             searchPlaceholder="Filter shares..."
             renderExpandedRow={(s) => (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
                 <div>
-                  <span className="text-[var(--text-muted)]">Windows SMB:</span>
+                  <span className="text-[var(--text-muted)]">SMB di Windows</span>
                   <div className="font-mono text-[var(--text-primary)] mt-0.5">{s.mountWin}</div>
                 </div>
                 <div>
-                  <span className="text-[var(--text-muted)]">macOS SMB:</span>
+                  <span className="text-[var(--text-muted)]">SMB di macOS dan Linux</span>
                   <div className="font-mono text-[var(--text-primary)] mt-0.5">{s.mountMac}</div>
-                </div>
-                <div>
-                  <span className="text-[var(--text-muted)]">Linux Mount:</span>
-                  <div className="font-mono text-[var(--text-primary)] mt-0.5">{s.mountLinux}</div>
                 </div>
               </div>
             )}

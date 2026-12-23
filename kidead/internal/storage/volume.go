@@ -29,6 +29,16 @@ var (
 	ErrReadOnly = errors.New("Volume tujuan hanya bisa dibaca.")
 )
 
+// InspectVolume reads the live filesystem and mount identity of an open directory.
+func InspectVolume(folder *os.File) (Volume, error) {
+	v, err := probeVolume(folder)
+	if err != nil {
+		return Volume{}, err
+	}
+	describeVolume(folder, &v)
+	return v, nil
+}
+
 func (m *Manager) spaceLocked(folder *os.File) (Volume, error) {
 	v, err := m.probe(folder)
 	if err != nil || v.TotalBytes == 0 || v.DeviceID == "" {

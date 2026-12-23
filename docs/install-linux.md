@@ -15,18 +15,19 @@ Panduan ini menjelaskan cara memasang **KIDEA OS** di server atau SBC Linux yang
 
 ---
 
-## 2. Instalasi Cepat Satu Baris (GitHub Releases)
+## 2. Instalasi dari GitHub Releases
 
-Jalankan perintah berikut sebagai user dengan akses `sudo` di terminal server Anda:
+Jalur ini memerlukan akses ke skrip dan arsip rilis untuk arsitektur server. Unduh skrip dahulu agar proses berhenti dengan jelas jika sumber unduhan tidak dapat diakses.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh -o install-kidea.sh &&
+  sudo bash ./install-kidea.sh
 ```
 
-Untuk mengunci ke versi rilis tertentu (misalnya `v0.3.0`):
+Jika skrip atau arsip mengembalikan HTTP 404, gunakan [paket lokal](#3-instalasi-dari-paket-lokal). Untuk mengunci ke tag yang sudah diterbitkan, tambahkan `--version` saat menjalankan skrip yang telah diunduh.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash -s -- --version v0.3.0
+sudo bash ./install-kidea.sh --version v0.3.0
 ```
 
 Secara default, installer akan:
@@ -39,14 +40,16 @@ Secara default, installer akan:
 
 ---
 
-## 3. Mode Offline / Tarball Lokal (`--tarball`)
+## 3. Instalasi dari Paket Lokal
 
-Jika server tidak memiliki akses ke GitHub Releases atau Anda ingin memasang hasil build lokal:
+Siapkan skrip `scripts/install-kidea.sh`, arsip yang sesuai, dan file checksum `.sha256`. Paket KIDEA dibaca dari disk. Pemasangan Docker dan Samba tetap dapat memerlukan akses APT jika dependensinya belum tersedia.
 
 ```bash
-sha256sum -c kidea-os-linux-amd64.tar.gz.sha256   # atau linux-arm64
-sudo bash scripts/install-kidea.sh --tarball ./kidea-os-linux-amd64.tar.gz
+sha256sum -c kidea-os-linux-amd64.tar.gz.sha256 &&
+  sudo bash scripts/install-kidea.sh --tarball ./kidea-os-linux-amd64.tar.gz
 ```
+
+Pada target ARM64, gunakan nama arsip dan checksum yang memuat `arm64`.
 
 Atau langsung dari folder hasil build `dist-linux/`:
 

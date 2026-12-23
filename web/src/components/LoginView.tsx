@@ -103,7 +103,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ setup, serverName, onSucce
         <button
           type="submit"
           disabled={loading}
-          className="kidea-btn-primary w-full py-2 text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+          className="kidea-btn-primary w-full min-h-11 py-2 text-sm flex items-center justify-center gap-2 disabled:opacity-50"
         >
           <Lock className="w-4 h-4" strokeWidth={1.5} />
           {loading ? 'Memproses…' : needsOwner ? 'Aktifkan dan masuk' : 'Masuk'}

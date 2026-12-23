@@ -305,6 +305,7 @@ func (c *Collector) sample() {
 		HealthStatus:    status,
 		Version:         buildinfo.Version,
 		BuildCommit:     buildinfo.Commit,
+		BuildTime:       buildinfo.BuildTime,
 		Product:         "KIDEA Server",
 		Timestamp:       now,
 		History:         histCopy,

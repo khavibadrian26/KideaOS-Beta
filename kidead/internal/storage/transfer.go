@@ -16,7 +16,8 @@ import (
 
 const (
 	MaxUploadBytes int64 = 8 << 30
-	stagingPrefix        = ".kidea-upload-"
+	// StagingPrefix is reserved for unfinished uploads, backups and restores.
+	StagingPrefix = ".kidea-upload-"
 )
 
 var (
@@ -31,7 +32,7 @@ type UploadResult struct {
 }
 
 func isStaging(name string) bool {
-	return strings.HasPrefix(strings.ToLower(name), stagingPrefix)
+	return strings.HasPrefix(strings.ToLower(name), StagingPrefix)
 }
 
 // OpenFile hanya mengembalikan berkas biasa yang berada di dalam NAS.
@@ -140,7 +141,7 @@ func (m *Manager) Upload(ctx context.Context, rel string, src io.Reader, size in
 }
 
 func namedUpload(dir *os.Root) (*os.File, string, error) {
-	tmp := stagingPrefix + rand.Text()
+	tmp := StagingPrefix + rand.Text()
 	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	return f, tmp, err
 }

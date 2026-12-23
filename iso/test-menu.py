@@ -3,13 +3,18 @@ import os, time, subprocess, shutil, argparse
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parent)
 parser=argparse.ArgumentParser()
+parser.add_argument("--iso",type=Path,help="Installer to test, relative to iso/ or absolute")
 parser.add_argument("--uefi",type=Path,help="Path to a read-only OVMF firmware image")
 parser.add_argument("--seconds",type=int,default=18)
 parser.add_argument("--enter",action="store_true",help="Start installer in RAM, no disk attached")
 args=parser.parse_args()
 qemu=os.environ.get("QEMU") or shutil.which("qemu-system-x86_64") or "tools/qemu/qemu-system-x86_64.exe"
 kind="uefi" if args.uefi else "bios"
-cmd=[qemu,"-accel","tcg","-m","1536","-nic","none","-display","none","-monitor","stdio","-no-reboot","-boot","d","-cdrom","KIDEA-OS-0.3.0-amd64.iso"]
+images = list(Path.cwd().glob("KIDEA-OS-*-amd64.iso"))
+if args.iso is None and len(images) != 1:
+    parser.error("Pass --iso with the exact installer filename when zero or multiple images are present")
+image = args.iso if args.iso is not None else images[0]
+cmd=[qemu,"-accel","tcg","-m","1536","-nic","none","-display","none","-monitor","stdio","-no-reboot","-boot","d","-cdrom",str(image)]
 if args.uefi:
     cmd.extend(["-drive",f"if=pflash,format=raw,unit=0,readonly=on,file={args.uefi.resolve().as_posix()}"])
 def command(c):

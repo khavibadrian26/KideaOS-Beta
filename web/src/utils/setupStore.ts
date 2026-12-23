@@ -230,9 +230,9 @@ export function getSetupProgress(
 ) {
   const preview = isPreviewRuntime(metrics);
   const owner = Boolean(state.ownerAccountUsername || (user?.role === 'admin' && user.hasPassword));
-  const disk = (overview?.disks ?? metrics?.disks ?? []).some(d =>
-    d.totalBytes > 0 && (!state.selectedDiskMount || d.mountPoint === state.selectedDiskMount)
-  );
+  const volume = overview?.nasVolume;
+  const disk = Boolean(volume?.mountPoint && volume.totalBytes > 0 &&
+    state.selectedDiskMount === volume.mountPoint);
   const share = overview?.shares?.find(s => s.path === state.sharePath && s.protocol?.toUpperCase().includes('SMB'));
   const allowed = share?.allowedUsers ?? (preview ? state.shareAllowedUsers : []);
   const configured = Boolean(state.shareCreated && share?.enabled && allowed.length);

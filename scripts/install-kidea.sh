@@ -53,14 +53,15 @@ usage() {
 Installer Resmi KIDEA OS untuk Linux (amd64 & arm64)
 
 Pemakaian:
-  curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash
+  curl -fsSL https://github.com/khavibadrian26/KideaOS-Beta/releases/latest/download/install-kidea.sh -o install-kidea.sh &&
+    sudo bash ./install-kidea.sh
   sudo bash install-kidea.sh [opsi]
 
 Opsi Sumber Paket:
   --version <vX.Y.Z|latest>   Versi rilis GitHub (default: latest)
   --repo <owner/repo>         Repositori GitHub (default: khavibadrian26/KideaOS-Beta)
   --release-url <url>         URL dasar unduhan kustom (berisi kidea-os-linux-<arch>.tar.gz)
-  --tarball <path>            Pasang dari arsip lokal .tar.gz (mode offline)
+  --tarball <path>            Arsip KIDEA lokal, dependensi dapat memerlukan APT
   --from-dir <dir>            Pasang dari direktori build lokal (mis. dist-linux)
   --sha256 <hex>              Hash SHA-256 yang diharapkan untuk arsip tarball
   --skip-checksum             Lewati verifikasi SHA-256 arsip (tidak disarankan)
@@ -352,20 +353,30 @@ detect_os() {
 }
 
 cleanup() {
+  local status=$?
+  trap - EXIT
+  if (( status != 0 && ROLLBACK_ARMED == 1 )); then
+    restore_backup
+  fi
   if [[ -n "$WORK_DIR" && -d "$WORK_DIR" ]]; then
     rm -rf "$WORK_DIR"
   fi
+  exit "$status"
 }
-trap cleanup EXIT
 
 restore_backup() {
   if [[ "$ROLLBACK_ARMED" -ne 1 || -z "$BACKUP_DIR" || ! -d "$BACKUP_DIR" ]]; then
     return 0
   fi
   ROLLBACK_ARMED=0
-  warn "Memulihkan instalasi KIDEA OS sebelumnya (rollback otomatis)..."
+  warn "Mengembalikan berkas KIDEA sebelum pemasangan ini. Data pengguna tetap disimpan."
   systemctl stop kidead.service >/dev/null 2>&1 || true
   systemctl stop kidea-helper.service >/dev/null 2>&1 || true
+  for unit in kidead.service kidea-helper.service; do
+    if [[ ! -f "$BACKUP_DIR/$unit" ]]; then
+      systemctl disable "$unit" >/dev/null 2>&1 || true
+    fi
+  done
 
   if [[ -f "$BACKUP_DIR/kidead" ]]; then
     install -D -m 0755 "$BACKUP_DIR/kidead" /usr/local/bin/kidead || true
@@ -383,6 +394,8 @@ restore_backup() {
     mkdir -p /opt/kidea/web
     cp -a "$BACKUP_DIR/web/." /opt/kidea/web/ || true
     chmod -R a+rX /opt/kidea/web || true
+  else
+    rm -rf /opt/kidea/web
   fi
 
   for unit in kidead.service kidea-helper.service; do
@@ -417,12 +430,24 @@ restore_backup() {
   fi
 }
 
-on_err() {
-  local line="$1"
-  warn "Terjadi kesalahan pada baris ${line}."
-  restore_backup
+check_listener() {
+  local listeners pid
+  if ! command -v ss >/dev/null; then
+    if (( DRY_RUN )); then return; fi
+    die "Pasang iproute2 untuk memeriksa apakah port $KIDEA_PORT tersedia."
+  fi
+  listeners="$(ss -H -ltnp "sport = :${KIDEA_PORT}")" || die "Gagal memeriksa port $KIDEA_PORT."
+  [[ -n "$listeners" ]] || return 0
+  if (( DRY_RUN )); then
+    warn "Port $KIDEA_PORT sedang digunakan. Saat pemasangan hanya layanan kidead yang dikelola systemd dapat menggunakan port ini."
+    return 0
+  fi
+  pid="$(systemctl show -p MainPID --value kidead.service 2>/dev/null || true)"
+  if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && ! grep -qvF "pid=$pid," <<<"$listeners"; then
+    return 0
+  fi
+  die "Port $KIDEA_PORT sudah dipakai layanan lain. Pilih port kosong dengan --port, misalnya --port 8089."
 }
-trap 'on_err $LINENO' ERR
 
 run_preflight() {
   ARCH="$(detect_arch)"
@@ -435,19 +460,15 @@ run_preflight() {
     if [[ ! -d /run/systemd/system ]]; then
       die "systemd tidak aktif (/run/systemd/system tidak ditemukan). KideaOS memerlukan Linux berbasis systemd."
     fi
-    local avail_mb
-    avail_mb="$(df -Pm / | awk 'NR==2 {print $4}')"
-    if [[ -n "$avail_mb" && "$avail_mb" =~ ^[0-9]+$ ]] && (( avail_mb < 300 )); then
-      warn "Ruang disk tersisa di / hanya ${avail_mb} MiB (< 300 MiB)."
-    fi
   fi
 
-  if [[ "$UNINSTALL" -eq 0 ]] && command -v ss >/dev/null 2>&1; then
-    local listeners
-    listeners="$(ss -H -ltnp "sport = :${KIDEA_PORT}" 2>/dev/null || true)"
-    if [[ -n "$listeners" && "$listeners" != *"kidead"* ]]; then
-      warn "Port ${KIDEA_PORT} sedang dipakai proses lain:"
-      printf '%s\n' "$listeners" >&2
+  if (( ! UNINSTALL )); then
+    check_listener
+    if (( ! DRY_RUN )); then
+      local avail_mb
+      avail_mb="$(df -Pm / | awk 'NR==2 {print $4}')"
+      [[ "$avail_mb" =~ ^[0-9]+$ ]] || die "Ruang kosong pada / tidak dapat diperiksa."
+      (( avail_mb >= 300 )) || die "Tersisa $avail_mb MiB pada /. Siapkan minimal 300 MiB untuk KIDEA dan ruang tambahan untuk Docker dan Samba."
     fi
   fi
 }
@@ -621,7 +642,7 @@ prepare_bundle() {
     archive_file="$WORK_DIR/kidea-os-linux-${ARCH}.tar.gz"
     local sum_file="${archive_file}.sha256"
     log "Mengunduh paket KIDEA OS (${ARCH}) dari: $url"
-    download_file "$url" "$archive_file"
+    download_file "$url" "$archive_file" || die "Paket tidak dapat diunduh. Periksa jaringan dan akses rilis, atau gunakan --tarball dengan paket lokal dan checksum."
     if [[ "$SKIP_CHECKSUM" -eq 0 ]]; then
       if [[ -n "$SHA256_EXPECTED" ]]; then
         log "Memverifikasi checksum unduhan terhadap --sha256..."
@@ -629,7 +650,7 @@ prepare_bundle() {
       else
         log "Mengunduh checksum SHA-256: ${url}.sha256"
         if ! download_file "${url}.sha256" "$sum_file"; then
-          die "Berkas checksum .sha256 tidak tersedia dari sumber rilis. Gunakan --sha256 <hex> atau --skip-checksum."
+          die "Berkas checksum .sha256 tidak tersedia. Periksa rilis atau gunakan --sha256 dengan hash resmi."
         fi
         local expected_hash
         expected_hash="$(extract_hash_from_file "$sum_file")"
@@ -737,6 +758,7 @@ ensure_service_user_and_dirs() {
   fi
 
   install -d -o kidea-svc -g kidea-svc -m 0700 /var/lib/kidea /var/lib/kidea/nas-storage
+  install -d -o root -g root -m 0755 /mnt/kidea-usb
   if [[ ! -e /nas && ! -L /nas ]]; then
     ln -s /var/lib/kidea/nas-storage /nas
   fi
@@ -744,7 +766,14 @@ ensure_service_user_and_dirs() {
 
 apt_update_once() {
   if [[ "${APT_UPDATED:-0}" -eq 0 ]]; then
-    DEBIAN_FRONTEND=noninteractive apt-get update -y
+    command -v apt-get >/dev/null || die "APT diperlukan untuk memasang dependensi yang belum tersedia."
+    log "Memeriksa sumber paket APT sebelum mengubah instalasi KIDEA..."
+    if ! DEBIAN_FRONTEND=noninteractive apt-get -o APT::Update::Error-Mode=any update -y 2>&1 | tee "$WORK_DIR/apt-update.log"; then
+      if grep -qi 'cdrom:' "$WORK_DIR/apt-update.log"; then
+        die "APT masih menggunakan CD-ROM. Nonaktifkan sumber cdrom: yang tidak tersedia di /etc/apt/sources.list atau /etc/apt/sources.list.d/, aktifkan mirror jaringan, lalu jalankan sudo apt-get update dan ulangi pemasangan. Berkas KIDEA belum diubah."
+      fi
+      die "APT gagal memperbarui daftar paket. Periksa koneksi dan sumber paket, jalankan sudo apt-get update, lalu ulangi pemasangan. Berkas KIDEA belum diubah."
+    fi
     APT_UPDATED=1
   fi
 }
@@ -788,9 +817,10 @@ EOF
       rm -f /etc/apt/sources.list.d/docker.list
       apt-get update -y
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io
-      if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker-compose-v2; then
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker-compose-plugin || true
-      fi
+      local plugin
+      for plugin in docker-compose-v2 docker-compose-plugin docker-compose; do
+        if DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$plugin" && docker compose version >/dev/null 2>&1; then break; fi
+      done
     fi
   fi
 
@@ -798,6 +828,8 @@ EOF
     groupadd --system docker
   fi
   systemctl enable --now docker.service
+  docker compose version >/dev/null 2>&1 || die "Docker Compose v2 atau lebih baru diperlukan. Periksa docker compose version atau gunakan --no-docker."
+  systemctl is-active --quiet docker.service || die "Docker belum aktif. Periksa systemctl status docker."
 }
 
 install_samba_service() {
@@ -809,6 +841,11 @@ install_samba_service() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends samba
   fi
 
+  systemctl enable --now smbd.service
+  systemctl is-active --quiet smbd.service || die "Samba belum aktif. Periksa systemctl status smbd."
+}
+
+prepare_samba_files() {
   install -d -m 0755 /etc/samba
   if [[ ! -f /etc/samba/kidea-shares.conf ]]; then
     printf '# Managed by kidea-helper (KIDEA OS).\n' > /etc/samba/kidea-shares.conf
@@ -819,7 +856,6 @@ install_samba_service() {
     chmod 0644 /etc/samba/kidea-users.map
   fi
 
-  systemctl enable --now smbd.service
 }
 
 configure_systemd_dropins() {
@@ -888,20 +924,9 @@ wait_for_kidead_health() {
   return 1
 }
 
-perform_install() {
-  prepare_bundle
+install_payload() {
   ensure_service_user_and_dirs
-  backup_existing_install
-
-  if [[ "$WAS_UPGRADE" -eq 1 ]]; then
-    log "Instalasi KIDEA sebelumnya terdeteksi — melakukan upgrade aman (data /var/lib/kidea dipertahankan)..."
-  else
-    log "Memasang KIDEA OS v${RESOLVED_VERSION} (${ARCH})..."
-  fi
-
-  systemctl stop kidead.service >/dev/null 2>&1 || true
-  systemctl stop kidea-helper.service >/dev/null 2>&1 || true
-
+  if (( INSTALL_SAMBA )); then prepare_samba_files; fi
   install -D -m 0755 "$BIN_KIDEAD" /usr/local/bin/kidead
   install -D -m 0755 "$BIN_HELPER" /usr/local/bin/kidea-helper
 
@@ -917,6 +942,13 @@ perform_install() {
   install -m 0644 "$SYSTEMD_DIR/kidead.service" /etc/systemd/system/kidead.service
   printf 'KIDEA OS %s\n' "${RESOLVED_VERSION:-0.3.0}" > /etc/kidea-release
 
+  configure_systemd_dropins
+}
+
+perform_install() {
+  prepare_bundle
+  # APT may fail on a stale CD-ROM source, a missing mirror or a network outage.
+  # Keep the existing services and all KIDEA files untouched until dependencies are ready.
   if [[ "$INSTALL_DOCKER" -eq 1 ]]; then
     install_docker_engine
   else
@@ -929,7 +961,16 @@ perform_install() {
     log "Pemasangan Samba dilewati (--no-samba)."
   fi
 
-  configure_systemd_dropins
+  check_listener
+  backup_existing_install
+  if (( WAS_UPGRADE )); then
+    log "Memperbarui KIDEA OS. Data /var/lib/kidea dipertahankan."
+  else
+    log "Memasang KIDEA OS v${RESOLVED_VERSION} (${ARCH})..."
+  fi
+  systemctl stop kidead.service >/dev/null 2>&1 || true
+  systemctl stop kidea-helper.service >/dev/null 2>&1 || true
+  install_payload
 
   systemctl daemon-reload
   systemctl enable kidea-helper.service >/dev/null
@@ -950,9 +991,10 @@ perform_install() {
 }
 
 print_install_summary() {
-  local proto="https"
+  local proto="https" console_flag=""
   if [[ "$USE_HTTPS" -eq 0 ]]; then
     proto="http"
+    console_flag=" --console-http"
   fi
   local lan_ip
   lan_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -986,7 +1028,7 @@ EOF
   fi
   cat <<EOF
   Tampilkan QR & alamat LAN di terminal:
-    sudo runuser -u kidea-svc -- /usr/local/bin/kidead --console --data-dir /var/lib/kidea --port ${KIDEA_PORT}
+    sudo runuser -u kidea-svc -- /usr/local/bin/kidead --console${console_flag} --data-dir /var/lib/kidea --port ${KIDEA_PORT}
 
 Keamanan Jaringan:
   - Jangan ekspos port ${KIDEA_PORT} langsung ke internet publik.
@@ -1042,4 +1084,8 @@ main() {
   perform_install
 }
 
-main "$@"
+# Debian Installer reuses only the payload functions inside its offline target.
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "$0" ]]; then
+  trap cleanup EXIT
+  main "$@"
+fi

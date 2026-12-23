@@ -39,7 +39,7 @@ try {
   } else {
     entry('web/dist/index.html', 0o100644, readFileSync(join(iso, '../web/dist/index.html')));
   }
-  for (const [name, pkg] of [['storage.test', './internal/storage'], ['system.test', './internal/system'], ['server.test', '.']]) {
+  for (const [name, pkg] of [['storage.test', './internal/storage'], ['system.test', './internal/system'], ['backup.test', './internal/backup'], ['server.test', '.']]) {
     const out = join(work, name);
     execFileSync('go', ['test', '-c', '-o', out, pkg], {
       cwd: join(iso, '../kidead'), stdio: 'inherit',
@@ -54,10 +54,14 @@ mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
 mkdir -p /tmp
 mount -t tmpfs -o size=96m tmpfs /tmp || poweroff -f
+mkdir -p /mnt/kidea-usb/QEMU
+mount -t tmpfs -o size=8m tmpfs /mnt/kidea-usb/QEMU || poweroff -f
 ip link set lo up
 cd /kidead
 if [ -x ./bundle-kidead ]; then export KIDEA_TEST_BUNDLE=1; fi
-if ./storage.test -test.v && ./system.test -test.v && ./server.test -test.v -test.run '^TestHTTPSOnboarding$'; then
+if ./storage.test -test.v && ./system.test -test.v &&
+   ./backup.test -test.v -test.run '^Test(ExternalDiskPolicy|DisconnectedUSB|MountedBackupQEMU|RecoveryOnFreshServer|RestoreStagingHiddenFromNAS)$' &&
+   ./server.test -test.v -test.run '^TestHTTPSOnboarding$'; then
   echo KIDEA_LINUX_PASS
 fi
 poweroff -f

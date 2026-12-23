@@ -10,6 +10,10 @@ on:
         description: 'Build and verify multi-arch release bundles without publishing a GitHub Release'
         type: boolean
         default: true
+      build_iso:
+        description: 'Build a verified amd64 installer ISO as a workflow artifact'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -60,6 +64,29 @@ jobs:
         run: |
           sha256sum -c kidea-os-linux-amd64.tar.gz.sha256
           sha256sum -c kidea-os-linux-arm64.tar.gz.sha256
+
+      - name: Check amd64 installer payload
+        run: python3 iso/make-installer.py --verify-only
+
+      - name: Build pilot ISO from the verified release bundle
+        if: github.event_name == 'workflow_dispatch' && inputs.build_iso
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso
+          bash iso/build-iso.sh --use-package
+          cd iso
+          sha256sum -c KIDEA-OS-*-amd64.iso.sha256
+
+      - name: Upload pilot ISO and checksum
+        if: github.event_name == 'workflow_dispatch' && inputs.build_iso
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-os-amd64-installer
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            iso/KIDEA-OS-*-amd64.iso
+            iso/KIDEA-OS-*-amd64.iso.sha256
 
       - name: Upload workflow release artifacts
         uses: actions/upload-artifact@v4

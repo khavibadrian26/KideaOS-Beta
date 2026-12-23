@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ "${1:-}" == --use-package ]]; then
+  shift
+else
+  bash ../scripts/build-all.sh --arch amd64
+fi
 base=debian-13.8.0-amd64-netinst.iso
 if [[ ! -f "$base" ]]; then
-  curl --fail --location --retry 2 -o "$base" "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/$base"
+  tmp="$(mktemp ./debian-netinst.XXXXXXXX)"
+  trap 'rm -f "$tmp"' EXIT
+  for source in current archive/13.8.0; do
+    if curl -fSL --retry 2 -o "$tmp" "https://cdimage.debian.org/debian-cd/$source/amd64/iso-cd/$base" &&
+      echo "3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e  $tmp" | sha256sum -c -; then
+      mv "$tmp" "$base"
+      break
+    fi
+  done
+  [[ -f "$base" ]] || { echo "Debian 13.8.0 amd64 belum tersedia atau checksum salah." >&2; exit 1; }
 fi
-(cd ../web && npm ci && npm run build)
-VERSION="$(tr -d '[:space:]' < ../VERSION 2>/dev/null || echo 0.3.0)"
-COMMIT="$(git rev-parse --short=12 HEAD 2>/dev/null || echo dev)"
-LDFLAGS="-s -w -X kidead/internal/buildinfo.Version=${VERSION} -X kidead/internal/buildinfo.Commit=${COMMIT}"
-(cd ../kidead && go test ./... && \
-  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" -o ../iso/kidead-v0.3.0-amd64 . && \
-  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" -o ../iso/kidea-helper-v0.3.0-amd64 ./cmd/kidea-helper)
-python3 bundle.py
-python3 make-installer.py
+python3 make-installer.py "$@"

@@ -15,7 +15,6 @@ import {
   RefreshCw,
   RotateCcw,
   Shield,
-  ShieldAlert,
   UserCheck,
   Wifi,
 } from 'lucide-react';
@@ -31,6 +30,7 @@ import {
   type InstallPath,
 } from '../utils/setupStore';
 import { LearnButton } from './ui/LearnButton';
+import { ArchiveRecovery } from './ArchiveRecovery';
 import type { WindowId } from './ui/WindowManager';
 
 interface SetupWizardViewProps {
@@ -101,11 +101,6 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
   );
   const [allowTech, setAllowTech] = useState(setupState.technicianAccess.enabled);
 
-  // Step 2 separate Admin format (never runs automatically)
-  const [showAdminFormat, setShowAdminFormat] = useState(false);
-  const [formatDiskTarget, setFormatDiskTarget] = useState<string>('');
-  const [formatPhrase, setFormatPhrase] = useState('');
-
   // Step 3 share state
   const [folderReady, setFolderReady] = useState('');
   const [folderInput, setFolderInput] = useState(setupState.shareFolderName);
@@ -150,6 +145,7 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
         setSelectedUsers([defUser]);
       }
     } catch (err) {
+      setOverview(null);
       setFriendlyErr(translateFriendlyError(err, 'pemeriksaan perangkat dan pengguna'));
     } finally {
       setLoadingCheck(false);
@@ -463,9 +459,8 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
   const published = !isPreview && progress.configured && overview?.smbStatus?.running &&
     overview.smbStatus.activeShares?.some(name => name.toLowerCase() === setupState.shareFolderName.toLowerCase());
 
-  const nonSystemDisks = (overview?.disks || metrics.disks).filter(
-    (d) => !isSystemDiskMount(d.mountPoint)
-  );
+  const nas = overview?.nasVolume;
+  const ready = Boolean(nas?.mountPoint && nas.totalBytes > 0 && !nas.readOnly && nas.uploadBytes > 0);
   const winShareAddr = `\\\\${primaryIp}\\${setupState.shareFolderName}`;
   const macShareAddr = `smb://${primaryIp}/${setupState.shareFolderName}`;
 
@@ -489,6 +484,8 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
           <ArrowLeft size={16} /> Beranda
         </button>
       </header>
+
+      {!isPreview && currentUser?.role === 'admin' && <ArchiveRecovery />}
 
       {/* Offline / Friendly Error Banner */}
       {(!online || friendlyErr) && (
@@ -756,111 +753,33 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-2.5">
-            {(overview?.disks || metrics.disks).length === 0 ? (
-              <div className="rounded-xl border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] p-4 text-xs">
-                <div className="font-medium text-[var(--text-primary)]">
-                  Status disk: Tidak bisa diperiksa
-                </div>
-                <p className="text-[var(--text-secondary)] mt-1">
-                  Informasi kapasitas tidak terbaca. Sistem tidak akan menganggap disk kosong dan tidak akan memformat apa pun.
-                </p>
-              </div>
-            ) : (
-              (overview?.disks || metrics.disks).map((d) => {
-                const isSys = isSystemDiskMount(d.mountPoint);
-                const hasData = d.usedBytes > 0 || Boolean(d.filesystem);
-                return (
-                  <div
-                    key={d.mountPoint}
-                    className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-sm text-[var(--text-primary)]">
-                          {d.device}
-                        </span>
-                        {isSys && (
-                          <span className="px-2 py-0.5 rounded bg-[var(--status-warning-bg)] text-[var(--status-warning)] text-[11px] font-medium">
-                            Disk Sistem (Dilindungi)
-                          </span>
-                        )}
-                      </div>
-                      <div className="kidea-caption tabular-nums">
-                        Kapasitas {formatBytes(d.totalBytes)} · Ruang kosong {formatBytes(d.freeBytes)}
-                      </div>
-                      <div className="text-xs text-[var(--status-success)] font-medium">
-                        {hasData
-                          ? 'Penyimpanan siap dipakai tanpa format'
-                          : 'Status isi: Tidak bisa diperiksa'}
-                      </div>
-                    </div>
-
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--status-success-bg)] text-[var(--status-success)] font-medium shrink-0">
-                      <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      Pilihan Utama
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Separate Admin format area */}
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3.5 space-y-2 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-[var(--status-warning)]" strokeWidth={1.5} />
-                <span className="font-medium text-[var(--text-primary)]">
-                  Format Disk Baru (Khusus Admin, Terpisah dari Setup)
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <LearnButton topic="disk-format" label="Pelajari" />
-                <button
-                  type="button"
-                  onClick={() => setShowAdminFormat((v) => !v)}
-                  className="kidea-btn-secondary px-2.5 py-1 text-xs"
-                >
-                  {showAdminFormat ? 'Sembunyikan' : 'Lihat Opsi'}
-                </button>
-              </div>
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-4 space-y-2 text-xs" aria-live="polite">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-sm">Lokasi berkas NAS saat ini</span>
+              {nas && isSystemDiskMount(nas.mountPoint) && (
+                <span className="text-[var(--status-warning)]">Disk sistem</span>
+              )}
             </div>
-            {showAdminFormat && (
-              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2 text-[var(--text-secondary)]">
-                {nonSystemDisks.length === 0 ? (
-                  <p>Tidak ada disk tambahan non-sistem. Disk sistem selalu dikunci untuk mencegah kehilangan data.</p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    <select
-                      value={formatDiskTarget}
-                      onChange={(e) => setFormatDiskTarget(e.target.value)}
-                      className="kidea-input px-2.5 py-1.5 text-xs"
-                    >
-                      <option value="">-- Pilih disk non-sistem --</option>
-                      {nonSystemDisks.map((d) => (
-                        <option key={d.mountPoint} value={d.mountPoint}>
-                          {d.device} ({formatBytes(d.totalBytes)})
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      value={formatPhrase}
-                      onChange={(e) => setFormatPhrase(e.target.value)}
-                      placeholder="Ketik: HAPUS DATA DISK"
-                      className="kidea-input px-2.5 py-1.5 text-xs font-mono"
-                    />
-                    <button
-                      type="button"
-                      disabled
-                      className="kidea-btn-secondary px-3 py-1.5 text-xs opacity-50 cursor-not-allowed"
-                    >
-                      Belum Tersedia di Runtime Ini
-                    </button>
-                  </div>
-                )}
-              </div>
+            {nas && nas.totalBytes > 0 ? (
+              <>
+                <div className="break-all font-mono">{nas.mountPoint || 'Lokasi tidak diketahui'} · {nas.device} · {nas.filesystem}</div>
+                <p>Kapasitas {formatBytes(nas.totalBytes)} · Ruang kosong {formatBytes(nas.freeBytes)}</p>
+                <p className={ready ? 'text-[var(--status-success)]' : 'text-[var(--status-warning)]'}>
+                  {nas.readOnly ? 'Volume hanya bisa dibaca. Periksa akses tulis lalu periksa ulang.'
+                    : nas.uploadBytes <= 0 ? 'Ruang untuk unggahan habis. Kosongkan ruang lalu periksa ulang.'
+                    : !nas.mountPoint ? 'Lokasi volume belum diketahui. Periksa ulang.'
+                    : 'Siap unggah ' + formatBytes(nas.uploadBytes) + ' setelah menyisakan ruang pengaman.'}
+                </p>
+              </>
+            ) : (
+              <p className="text-[var(--status-warning)]">{loadingCheck ? 'Memeriksa kapasitas…' : 'Kapasitas volume NAS belum terbaca. Pilih Periksa Ulang.'}</p>
             )}
+            <p className="text-[var(--text-secondary)]">
+              Langkah ini memeriksa tempat KideaOS menyimpan berkas. Melanjutkan tidak memindahkan data atau memformat disk.
+            </p>
+            <button type="button" className="text-[var(--accent)] min-h-11" onClick={() => onNavigate('storage')}>
+              Lihat semua disk
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -874,13 +793,13 @@ export const SetupWizardView: React.FC<SetupWizardViewProps> = ({
             </button>
             <button
               type="button"
-              disabled={!overview?.disks.some(disk => disk.totalBytes > 0)}
+              disabled={!ready || loadingCheck}
               onClick={() =>
-                onUpdateSetup({ ...setupState, selectedDiskMount: overview?.disks.find(disk => disk.totalBytes > 0)?.mountPoint ?? null, deviceChecked: true, currentStep: 3 })
+                onUpdateSetup({ ...setupState, selectedDiskMount: nas?.mountPoint ?? null, deviceChecked: true, currentStep: 3 })
               }
               className="kidea-btn-primary inline-flex items-center gap-2 px-4 min-h-[44px] md:min-h-0 md:h-9 text-xs"
             >
-              <span>Gunakan penyimpanan ini</span>
+              <span>Saya sudah memeriksa kapasitas</span>
               <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
             </button>
           </div>

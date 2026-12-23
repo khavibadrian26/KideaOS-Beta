@@ -1,59 +1,55 @@
-# Rencana R&D KideaOS
+# Roadmap pengembangan KideaOS
 
-Edisi 15 Desember 2026 · Usulan 12 minggu · Target rilis internal v0.4.0 beta
+Edisi 18 Desember 2026 · Baseline v0.3.0 Alpha · Target pertama v0.4.0 beta internal
 
-## Tujuan
+KideaOS menargetkan server rumahan dan kantor kecil yang bisa dipasang sendiri, dikelola dari ponsel, dan dipulihkan ketika disk atau pembaruan gagal. Prioritas produk adalah integritas data, kontrol akses, lalu kinerja dan keluasan katalog. Tahap berakhir saat syarat lulusnya terpenuhi. Estimasi minggu membantu mengatur pekerjaan.
 
-KideaOS menjadi sistem operasi server rumahan dan NAS yang dapat dipasang pada mini PC amd64 dan dikelola lewat browser ponsel atau desktop. Rilis beta harus membuktikan tiga alur utama dari awal hingga akhir: instalasi dan aktivasi, penyimpanan dan pemulihan data, serta pemasangan aplikasi dari katalog.
+## Urutan pengembangan
 
-## Titik awal
-
-| Area | Bukti yang tersedia | Yang belum terbukti |
+| Tahap | Pekerjaan | Syarat lulus |
 |---|---|---|
-| Installer Debian amd64 | Boot BIOS dan UEFI diuji di QEMU. Instalasi penuh melalui BIOS, aktivasi, dan login ulang lulus. | Instalasi UEFI penuh di perangkat fisik, aktivasi QR dari ponsel, pemadaman, serta Secure Boot. |
-| NAS | Transfer streaming, pemeriksaan kapasitas, dan inventaris disk diuji di lingkungan pengembangan. | SMB/NFS dengan izin aktual, backup terjadwal, dan pemulihan dari kegagalan perangkat. |
-| App Store | Sepuluh aplikasi awal diuji sampai layanan merespons. Workspace memuat 143 kandidat tambahan dan 43 laporan uji. Dari laporan tersebut, 27 mencatat startup berhasil serta pemindaian dengan target terdeteksi dan nol temuan kritis. | Verifikasi ulang 27 kandidat melalui alur App Store, kelayakan seluruh kandidat lain, dan penerapan katalog tambahan ke server utama. Pekerjaan WSL sebelumnya terhenti saat batas penggunaan peninjauan otomatis tercapai. |
+| **0 · Integritas backup dan akses aplikasi** | Tangani sumber backup hilang, pemulihan nol berkas, pemilihan versi Restic/Rclone, dan tugas yang terputus saat restart. Gunakan arsip unik per cadangan. Lindungi template Frigate dan tinjau pemisahan akses Docker dari daemon web. | Uji otomatis membuktikan versi lama dan baru tetap berbeda, arsip rusak ditolak, dan status sukses hanya muncul setelah ada berkas yang dipulihkan. Uji di perangkat pilot memastikan aplikasi hanya terbuka pada antarmuka yang direncanakan. |
+| **1 · Instalasi dan rilis yang dapat diulang · minggu 1–2** | Terbitkan ISO dan paket Linux dengan checksum serta identitas commit. Uji akses unduhan dari akun baru. Sederhanakan pemilihan disk, deteksi dependensi, aktivasi QR, sertifikat awal, dan pesan saat gagal. | Tiga pemasangan bersih pada mini PC UEFI menghasilkan dashboard dan login ponsel tanpa terminal setelah reboot. Satu perangkat ARM64 menjalankan alur paket Linux. Catat waktu setup, firmware, status Secure Boot, dan hasil pemadaman. |
+| **2 · NAS dan pemulihan ke mesin bersih · minggu 3–5** | Uji SMB baca-saja, baca/tulis, pencabutan akses, dan pemulihan izin. Pastikan perangkat backup benar-benar terpisah. Pulihkan akun, konfigurasi, share, dan AppData dengan contoh basis data yang konsisten. Uji disk penuh, hard reset, dan retry. Sembunyikan kontrol NFS sampai ekspornya dapat diuji. | Pulihkan sampel 10 GiB ke mesin bersih dalam 60 menit dengan kehilangan data paling banyak 24 jam. Cocokkan SHA-256, buka aplikasi yang dipulihkan, dan buktikan izin benar setelah reboot. Uji unggahan sampai batas 8 GiB per file. |
+| **3 · Katalog yang teruji · minggu 5–8** | Mulai dari kandidat dengan bukti terbaik. Kunci setiap image ke digest. Tambahkan pemeriksaan kesiapan per layanan, simpan versi yang terpasang, dan buktikan pembaruan serta rollback versi. Uji kebutuhan LAN untuk DNS, CCTV, dan aplikasi lain. | Minimal 10 aplikasi utama lolos alur pasang, siap, uji fungsi, restart, simpan data, pembaruan, dan uninstall. Publikasikan matriks per arsitektur. Tahan image dengan temuan kritis yang belum ditangani. |
+| **4 · Ketahanan rilis dan pilot · minggu 8–12** | Pisahkan proses web dari kewenangan Docker, uji kebijakan akses jarak jauh, dan buat jalur pemulihan pembaruan yang juga menjaga akun, konfigurasi, serta data. Jalankan pilot LAN lebih dahulu. | Tiga siklus upgrade dan rollback pada perangkat uji berhasil. Sebanyak 3–5 perangkat pilot berjalan selama 14 hari. Setiap perangkat berhasil memulihkan setidaknya satu cadangan. Semua kegagalan boot, kehilangan data, dan akses tanpa izin yang diketahui sudah ditutup. |
+| **5 · Ekspansi sesudah beta** | Tambahkan NFS, pengelolaan pool redundan, scrub, dan penggantian disk hanya setelah desain pemulihan dan kompatibilitas perangkat teruji. Evaluasi akses jarak jauh, ARM tambahan, dan pilihan deployment lain berdasarkan kebutuhan pilot. | Simulasikan kegagalan dan penggantian disk, uji pembatasan akses jaringan, dan ukur degradasi performa saat pemulihan berlangsung. |
 
-## Roadmap eksperimen
+Tahap awal mengasumsikan satu mini PC Intel/AMD, SSD uji kosong, media backup terpisah, perangkat ARM64, klien Windows, dan ponsel. QEMU dan WSL2 dapat menjalankan regresi software. Validasi UEFI, SMB, USB, konsumsi daya, dan jaringan dilakukan pada perangkat fisik.
 
-| Waktu | Pertanyaan R&D | Eksperimen dan ukuran keberhasilan |
-|---|---|---|
-| Minggu 1–2 | Bisakah pengguna baru memasang KideaOS sendiri? | Uji pada satu mini PC fisik dengan UEFI dan disk uji terpisah. Jalankan tiga siklus dari instalasi bersih hingga aktivasi QR, login dari ponsel di LAN, reboot, dan pemadaman. Ketiganya harus selesai tanpa intervensi terminal setelah installer. Rekam waktu menuju dashboard. |
-| Minggu 3–4 | Bisakah data dipulihkan ketika transfer, disk, atau pembaruan gagal? | Uji unggah 1 dan 8 GiB, pembatalan, ruang penuh, nama bertabrakan, serta putus daya pada perangkat uji. Cocokkan SHA-256 setelah unduh, reboot, dan pemulihan. Pulihkan akun, konfigurasi, dan sampel AppData ke mesin bersih dari backup terpisah. Target awal untuk pilot adalah kehilangan data maksimal 24 jam dan pemulihan dalam 60 menit untuk sampel 10 GiB. |
-| Minggu 5–6 | Apakah akses berbagi mengikuti peran dan izin berkas? | Implementasikan SMB terlebih dahulu. Uji dari Windows dan ponsel, termasuk pengguna baca-saja, penolakan akses lintas share, dan pencabutan akses setelah reboot. Evaluasi NFS dengan klien Linux jika dibutuhkan pilot. |
-| Minggu 7–9 | Bisakah katalog diperluas tanpa mengorbankan kualitas pemasangan? | Jalankan validasi kandidat secara bertahap. Rilis gelombang pertama setelah sedikitnya 25 tambahan lulus seluruh kriteria katalog. Lanjutkan sampai lebih dari 100 tambahan memenuhi kriteria yang sama. Sediakan status dan alasan penundaan per aplikasi. |
-| Minggu 10–12 | Apakah beta cukup stabil untuk pilot kecil? | Jalankan 3–5 perangkat selama 14 hari. Ukur kegagalan instalasi, waktu setup, penggunaan RAM saat idle, dan masalah backup. Lakukan 3 siklus upgrade dan rollback pada perangkat uji. Buka beta saat seluruh syarat rilis terpenuhi. |
+## Pekerjaan awal dalam checkout ini
 
-Validasi katalog dapat berjalan sejak minggu pertama saat perangkat uji tersedia. Jadwal di atas mengasumsikan satu mini PC, disk yang boleh diformat, media backup terpisah, ponsel, dan klien Windows. Sesuaikan jadwal berdasarkan kecepatan unduhan image, hasil uji fisik, dan kapasitas tim.
+- Backup menolak sumber yang hilang dan arsip tanpa berkas. Tugas yang sebelumnya tertinggal pada status berjalan bisa dijadwalkan atau dijalankan kembali setelah layanan dimulai ulang.
+- Restic menyimpan ID snapshot yang tepat. Rclone membuat satu arsip per cadangan dan memeriksa SHA-256 saat pemulihan. Catatan lama tanpa versi yang dapat dibuktikan tetap bisa dilihat, dengan petunjuk pemulihan langsung dari repositori atau tujuan lama.
+- Pemulihan dilakukan di direktori sementara dan hasilnya dipublikasikan ke folder baru setelah pemeriksaan. Nama arsip unik menjaga dua cadangan yang dibuat dalam detik yang sama.
+- Template Frigate untuk pemasangan baru memakai port HTTPS berautentikasi dan membatasi publikasi port ke loopback. Instalasi Frigate yang sudah berjalan perlu migrasi terencana karena Compose aktif disimpan terpisah.
+- Pengujian lokal lulus untuk pemulihan dua versi dengan Restic 0.18.1 dan Rclone 1.60.1 pada backend lokal. Build `linux/amd64` dan `linux/arm64` lulus verifikasi paket dan simulasi installer. Uji ini belum mencakup penyedia Rclone eksternal dan boot pada server fisik.
 
-## Kriteria penerimaan aplikasi katalog
+Pemulihan akun, ACL dan AppData ke mesin kosong masih masuk tahap 2. Arsip native dan Rclone menerima berkas sampai 8 GiB per berkas. Versi Rclone dipertahankan di tujuan dan penghapusan dilakukan melalui penyimpanan tujuan. Sebelum mempromosikan Rclone di beta, uji keterbatasan penyimpanan sementara, pemulihan pada penyedia yang didukung, dan kebijakan retensi jarak jauh.
 
-1. Cocokkan image dengan dokumentasi proyek atau Docker Official Images. Simpan sumber versi stabil, tag, digest SHA-256, arsitektur, dan sumber logo serta ketentuan penggunaannya.
-2. Validasi Compose sebelum rilis. Tetapkan akses dan port sesuai kebutuhan aplikasi. Untuk layanan yang hanya perlu diakses lokal, gunakan loopback. Catat kebutuhan akses LAN, kapabilitas tambahan, dependensi, dan kredensial awal secara eksplisit.
-3. Pindai digest yang akan dipasang menggunakan basis data kerentanan terbaru. Tahan temuan kritis dan hasil dengan cakupan pemindaian kosong. Tinjau temuan tinggi berdasarkan paparan dan perbaikan yang tersedia. Simpan tanggal dan hasil pemindaian.
-4. Uji klik Pasang melalui App Store dan tunggu layanan siap. Gunakan HTTP, kueri SQL, atau klien protokol sesuai aplikasi. Uji restart, persistensi data, dan uninstall dengan opsi simpan data. Untuk aplikasi dengan beberapa layanan, uji seluruh stack.
-5. Verifikasi logo dan detail aplikasi dari browser. Publikasikan hanya kombinasi digest, Compose, arsitektur, dan hasil uji yang cocok. Ulangi verifikasi ketika digest berubah atau muncul advisori yang relevan.
+## Cara mengukur optimasi
 
-## Syarat rilis beta
+| Metrik | Prosedur |
+|---|---|
+| Waktu pemasangan | Ukur dari boot media sampai login pertama. Pisahkan waktu pengunduhan paket dari langkah pengguna. Catat median dan nilai terburuk dari tiga percobaan. |
+| RAM dan CPU idle | Ambil sampel satu menit sekali selama 30 menit setelah boot. Catat proses KIDEA dan total host secara terpisah, dengan dan tanpa aplikasi. Batas memori unit adalah konfigurasi, sedangkan RSS menunjukkan penggunaan aktual. |
+| Transfer dan respons saat ada beban | Pakai SSD, NIC, klien, dan kabel yang sama untuk perbandingan dengan CasaOS atau openmediavault. Ukur SMB dan web pada berkas 1 GiB dan 8 GiB. Catat MiB/s, SHA-256, dan p95 waktu respons dashboard. |
+| Pemulihan | Catat waktu pemulihan ke perangkat kosong, jumlah berkas, kecocokan hash, izin SMB, dan keberhasilan membuka basis data aplikasi. Gunakan target tahap 2. |
 
-- Installer UEFI berhasil pada perangkat fisik dan pemilihan disk dapat diverifikasi sebelum penulisan.
-- Aktivasi dari ponsel, akses NAS berbasis peran, integritas berkas, serta pemulihan backup dibuktikan dari perangkat bersih.
-- Upgrade dan rollback menjaga akun, konfigurasi, serta data. Paket rilis memiliki checksum dan langkah pemulihan yang sudah diuji.
-- Semua aplikasi yang ditawarkan untuk instalasi memiliki bukti sesuai kriteria katalog. Laporkan jumlah aplikasi yang benar-benar lulus dan status target 100+.
-- Tidak ada cacat terbuka yang menyebabkan kehilangan data, akses tanpa izin, kegagalan boot, atau pemulihan yang tidak bisa dijalankan.
+Simpan baseline sebelum optimasi. Untuk perubahan berikutnya, jalankan skenario yang sama dan catat selisih. Regresi lebih dari 10% pada waktu setup, RAM idle, atau throughput adalah batas awal untuk ditinjau sebelum rilis.
 
-## Sprint pertama di Antigravity
+## Penerimaan aplikasi katalog
 
-1. Cocokkan commit, checksum daemon WSL, versi ISO, dan laporan aplikasi. Catat perbedaan antara build yang berjalan dan perubahan di workspace.
-2. Siapkan matriks uji QEMU, WSL2, dan mini PC fisik. Catat versi, perangkat, langkah, hasil yang diharapkan, hasil aktual, dan bukti. Tautkan ke `iso/VALIDASI.md`.
-3. Jalankan uji UEFI fisik serta satu pemulihan backup. Gunakan temuan untuk menentukan prioritas perbaikan installer dan penyimpanan.
-4. Cocokkan ulang 27 kandidat dengan digest dan konfigurasi terbaru. Lanjutkan dari laporan yang sudah ada, uji pemasangan lewat App Store, dan siapkan gelombang pertama berdasarkan hasil.
-5. Tinjau bukti setiap minggu dan tetapkan keputusan lanjut, perbaiki, atau tunda untuk tiap eksperimen.
+1. Cocokkan image dengan dokumentasi proyek atau Docker Official Images. Simpan tag, digest, arsitektur, dan sumber logonya.
+2. Validasi Compose, port, dependensi, volume, dan izin host. Publikasi ke LAN harus menjadi pilihan yang jelas bagi pengguna.
+3. Pindai setiap digest dengan basis data terkini. Catat tanggal, cakupan, dan tindak lanjut temuan.
+4. Uji Pasang dari App Store sampai fungsi utama merespons. Uji data setelah restart dan uninstall dengan opsi simpan data. Untuk aplikasi multikontainer, uji seluruh stack.
+5. Kaitkan hasil dengan digest, template, dan arsitektur yang diuji. Ulangi pengujian ketika salah satunya berubah.
 
 ## Referensi proyek
 
-- [Serah terima proyek](HANDOFF.md)
 - [Arsitektur KideaOS](ARCHITECTURE.md)
-- [Panduan pengujian fisik](iso/PANDUAN.md)
+- [Panduan uji fisik dan aktivasi](iso/PANDUAN.md)
 - [Catatan validasi](iso/VALIDASI.md)
-- [Sumber dan logo katalog](catalog/sources.json)
+- [Panduan pemasangan Linux](docs/install-linux.md)
+- [Sumber katalog](catalog/sources.json)

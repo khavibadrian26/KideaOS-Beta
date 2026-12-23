@@ -108,6 +108,7 @@ func main() {
 	webDir := flag.String("web-dir", "../web/dist", "Path to built KIDEA Control web frontend")
 	https := flag.Bool("https", false, "Use per-device HTTPS certificate")
 	showConsole := flag.Bool("console", false, "Display LAN address and owner activation on local console")
+	consoleHTTP := flag.Bool("console-http", false, "Display an HTTP-only test server in --console mode")
 	showVersion := flag.Bool("version", false, "Print KIDEA daemon version and commit hash")
 	defaultHelperSocket := helperproto.DefaultSocketPath
 	if envSock := strings.TrimSpace(os.Getenv("KIDEA_HELPER_SOCKET")); envSock != "" {
@@ -126,7 +127,7 @@ func main() {
 		*dataDir = filepath.Join(filepath.Dir(cwd), "kidea-data")
 	}
 	if *showConsole {
-		console(*dataDir, *port)
+		console(*dataDir, *port, *consoleHTTP)
 		return
 	}
 	migrateLegacyDataDir(*dataDir)
@@ -550,6 +551,11 @@ func main() {
 	mux.HandleFunc("/api/backups/jobs", requireAuth(newBackupJobsHandler(backupMgr)))
 	mux.HandleFunc("/api/backups/run", requireAuth(newBackupRunHandler(backupMgr)))
 	mux.HandleFunc("/api/backups/restore", requireAuth(newBackupRestoreHandler(backupMgr)))
+	mux.HandleFunc("GET /api/backups/recovery/scan", requireAuth(newRecoveryScanHandler(backupMgr)))
+	mux.HandleFunc("GET /api/backups/recovery/media", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, backupMgr.RecoveryMedia(r.Context()))
+	}))
+	mux.HandleFunc("POST /api/backups/recovery/restore", requireAuth(newRecoveryRestoreHandler(backupMgr)))
 	mux.HandleFunc("/api/backups/snapshots", requireAuth(newBackupSnapshotsHandler(backupMgr)))
 	mux.HandleFunc("/api/notifications/config", requireAuth(newNotificationsConfigHandler(notifyMgr)))
 	mux.HandleFunc("/api/notifications/test", requireAuth(newNotificationsTestHandler(notifyMgr)))

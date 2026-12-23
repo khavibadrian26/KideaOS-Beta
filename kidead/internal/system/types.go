@@ -65,6 +65,7 @@ type SystemMetrics struct {
 	HealthStatus    string         `json:"healthStatus"`
 	Version         string         `json:"version"`
 	BuildCommit     string         `json:"buildCommit,omitempty"`
+	BuildTime       string         `json:"buildTime,omitempty"`
 	Product         string         `json:"product"`
 	Timestamp       time.Time      `json:"timestamp"`
 	History         []HistoryPoint `json:"history"`

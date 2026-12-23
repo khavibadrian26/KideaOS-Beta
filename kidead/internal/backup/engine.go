@@ -6,11 +6,12 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"kidead/internal/storage"
 	"os"
 	"os/exec"
 	"path"
@@ -18,6 +19,8 @@ import (
 	"strings"
 	"time"
 )
+
+const maxArchiveFileSize = 8 * 1024 * 1024 * 1024 // 8 GiB per file
 
 func DetectTools(ctx context.Context) BackupToolStatus {
 	st := BackupToolStatus{NativeAvailable: true}
@@ -54,20 +57,6 @@ func HasPathTraversal(p string) bool {
 	return false
 }
 
-func fileSHA256AndSize(pathStr string) (string, int64, error) {
-	f, err := os.Open(pathStr)
-	if err != nil {
-		return "", 0, err
-	}
-	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, f)
-	if err != nil {
-		return "", 0, err
-	}
-	return hex.EncodeToString(h.Sum(nil)), n, nil
-}
-
 func sanitizeArchiveRelPath(rel string) string {
 	slash := filepath.ToSlash(rel)
 	slash = strings.TrimPrefix(slash, "./")
@@ -75,20 +64,12 @@ func sanitizeArchiveRelPath(rel string) string {
 	return slash
 }
 
-// createTarGzArchive packs srcDirs (mapping folder label -> host path) into dstTarGz while skipping targetDir & temp files.
-func createTarGzArchive(dstTarGz string, srcDirs []namedDir, excludePrefix string) (int, error) {
+// writeTarGzArchive packs source folders directly into the caller's output stream.
+func writeTarGzArchive(out io.Writer, srcDirs []namedDir, excludePrefix string) (int, error) {
 	if len(srcDirs) == 0 {
 		return 0, errors.New("tidak ada folder sumber yang dipilih untuk backup")
 	}
-	outFile, err := os.OpenFile(dstTarGz, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return 0, err
-	}
-	defer func() {
-		_ = outFile.Close()
-	}()
-
-	gw := gzip.NewWriter(outFile)
+	gw := gzip.NewWriter(out)
 	tw := tar.NewWriter(gw)
 	fileCount := 0
 
@@ -104,18 +85,12 @@ func createTarGzArchive(dstTarGz string, srcDirs []namedDir, excludePrefix strin
 			_ = gw.Close()
 			return 0, err
 		}
-		if _, err := os.Stat(absSrc); err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			_ = tw.Close()
-			_ = gw.Close()
-			return 0, err
-		}
-
 		walkErr := filepath.WalkDir(absSrc, func(cur string, d os.DirEntry, werr error) error {
 			if werr != nil {
 				return werr
+			}
+			if cur == absSrc && !d.IsDir() {
+				return fmt.Errorf("sumber backup bukan folder: %s", sd.Label)
 			}
 			absCur, err := filepath.Abs(cur)
 			if err != nil {
@@ -128,7 +103,10 @@ func createTarGzArchive(dstTarGz string, srcDirs []namedDir, excludePrefix strin
 				return nil
 			}
 			name := d.Name()
-			if strings.HasPrefix(name, ".kidea-upload-") {
+			if strings.HasPrefix(strings.ToLower(name), storage.StagingPrefix) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
 				return nil
 			}
 			// Do not follow symlinks during backup archiving
@@ -159,6 +137,9 @@ func createTarGzArchive(dstTarGz string, srcDirs []namedDir, excludePrefix strin
 			}
 			if !info.Mode().IsRegular() {
 				return nil
+			}
+			if info.Size() > maxArchiveFileSize {
+				return fmt.Errorf("%s melebihi batas 8 GiB per berkas untuk backup arsip", archiveName)
 			}
 
 			hdr, err := tar.FileInfoHeader(info, "")
@@ -195,8 +176,8 @@ func createTarGzArchive(dstTarGz string, srcDirs []namedDir, excludePrefix strin
 	if err := gw.Close(); err != nil {
 		return 0, err
 	}
-	if err := outFile.Close(); err != nil {
-		return 0, err
+	if fileCount == 0 {
+		return 0, errors.New("backup tidak berisi berkas yang dapat dipulihkan")
 	}
 	return fileCount, nil
 }
@@ -208,6 +189,15 @@ type namedDir struct {
 
 // extractTarGzSafely extracts regular files and directories into restoreDir with zip-slip & symlink guards.
 func extractTarGzSafely(tarGzPath, restoreDir string, sampleOnly bool) (filesRestored int, sampleFile string, err error) {
+	f, err := os.Open(tarGzPath)
+	if err != nil {
+		return 0, "", err
+	}
+	defer f.Close()
+	return extractTarGz(f, restoreDir, sampleOnly)
+}
+
+func extractTarGz(input io.Reader, restoreDir string, sampleOnly bool) (filesRestored int, sampleFile string, err error) {
 	if err := os.MkdirAll(restoreDir, 0o755); err != nil {
 		return 0, "", err
 	}
@@ -216,13 +206,7 @@ func extractTarGzSafely(tarGzPath, restoreDir string, sampleOnly bool) (filesRes
 		return 0, "", err
 	}
 
-	f, err := os.Open(tarGzPath)
-	if err != nil {
-		return 0, "", err
-	}
-	defer f.Close()
-
-	gr, err := gzip.NewReader(f)
+	gr, err := gzip.NewReader(input)
 	if err != nil {
 		return 0, "", fmt.Errorf("arsip gzip backup rusak: %w", err)
 	}
@@ -262,11 +246,10 @@ func extractTarGzSafely(tarGzPath, restoreDir string, sampleOnly bool) (filesRes
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return 0, "", err
 			}
-			const maxEntryBytes = 8 * 1024 * 1024 * 1024 // 8 GiB safety ceiling per entry
-			if hdr.Size < 0 || hdr.Size > maxEntryBytes {
+			if hdr.Size < 0 || hdr.Size > maxArchiveFileSize {
 				return 0, "", fmt.Errorf("ukuran berkas dalam arsip tidak wajar: %s", hdr.Name)
 			}
-			outF, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+			outF, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
 			if err != nil {
 				return 0, "", err
 			}
@@ -291,7 +274,37 @@ func extractTarGzSafely(tarGzPath, restoreDir string, sampleOnly bool) (filesRes
 			// Ignore PAX extended headers or unsupported non-regular entries
 		}
 	}
+	// tar can reach its end before gzip has verified its trailer.
+	if _, err := io.Copy(io.Discard, gr); err != nil {
+		return 0, "", fmt.Errorf("arsip gzip tidak lengkap: %w", err)
+	}
 	return filesRestored, sampleFile, nil
+}
+
+type resticBackupSummary struct {
+	MessageType string `json:"message_type"`
+	SnapshotID  string `json:"snapshot_id"`
+	FileCount   int    `json:"total_files_processed"`
+	SizeBytes   int64  `json:"total_bytes_processed"`
+}
+
+func validResticSnapshotID(id string) bool {
+	_, err := hex.DecodeString(id)
+	return len(id) == 64 && err == nil
+}
+
+func readResticBackupSummary(output []byte) (resticBackupSummary, error) {
+	for _, line := range strings.Split(string(output), "\n") {
+		var summary resticBackupSummary
+		if json.Unmarshal([]byte(line), &summary) != nil || summary.MessageType != "summary" {
+			continue
+		}
+		if !validResticSnapshotID(summary.SnapshotID) || summary.FileCount <= 0 {
+			return resticBackupSummary{}, errors.New("Restic tidak melaporkan snapshot dan jumlah berkas yang dapat diverifikasi")
+		}
+		return summary, nil
+	}
+	return resticBackupSummary{}, errors.New("ringkasan backup Restic tidak ditemukan")
 }
 
 func runResticCommand(ctx context.Context, passphrase string, args ...string) ([]byte, error) {

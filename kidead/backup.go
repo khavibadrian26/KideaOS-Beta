@@ -127,3 +127,30 @@ func newBackupSnapshotsHandler(mgr *backup.Manager) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
 }
+
+func newRecoveryScanHandler(mgr *backup.Manager) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		archives, err := mgr.ListRecoveryArchives(r.URL.Query().Get("folder"))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, archives)
+	}
+}
+
+func newRecoveryRestoreHandler(mgr *backup.Manager) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req backup.ArchiveRestoreRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "Permintaan pemulihan tidak valid.")
+			return
+		}
+		result, err := mgr.RestoreArchive(r.Context(), req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+}

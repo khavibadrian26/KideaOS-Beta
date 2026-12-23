@@ -1,0 +1,197 @@
+# Rencana Teknis & Backlog Multi-Platform KideaOS (0.5–0.7)
+
+- **Tanggal dokumen:** 21 Desember 2026
+- **Cabang:** `tahap-2-nas-smb`
+- **Commit dasar:** `2a5972c3affd` (beserta perubahan lokal saat perencanaan)
+- **Referensi utama:** [Rencana 0.4 Beta Internal](rencana-0.4-beta-internal.md) · [Audit Kompetitif 2026-12-21](audit-kompetitif-2026-12-21.md) · [Arsitektur](../ARCHITECTURE.md) · [Roadmap R&D](../ROADMAP-RND.md)
+- **Prasyarat mulai:** Jangan mulai mengubah kode produksi untuk tiket `MP-*` sebelum seluruh tiket P0 pada 0.4 (`0.4-01` s.d. `0.4-07`) berstatus `[x]` di [rencana-0.4-beta-internal.md](rencana-0.4-beta-internal.md). *Pengecualian:* riset atau spike yang tidak mengubah kode produksi (mis. `MP-06`).
+
+---
+
+## Panduan Lanjut untuk AI Agent Berikutnya (Handoff)
+
+Protokol sama dengan dokumen 0.4:
+
+1. **Baca status terkini:** Periksa tabel **Backlog Multi-Platform (`MP-01` s.d. `MP-13`)** dan bagian **Log Progres & Catatan Handoff** di bawah, lalu jalankan `git status` dan `git diff --stat`.
+2. **Kerjakan berurutan:** Pastikan prasyarat P0 0.4 sudah beres, ambil tiket `[ ]` teratas (atau lanjutkan `[/]`), ubah ke `[/]` saat mulai.
+3. **Tutup tiket dengan bukti:** Ubah ke `[x]` hanya setelah DoD dan verifikasi terkait lulus, lalu tambahkan entri di bagian **Log Progres**.
+4. **Perintah verifikasi rutin:**
+   - **Backend Go** (dari `kidead/`):
+     ```bash
+     go test -count=1 ./...
+     go vet ./...
+     ```
+   - **Frontend** (dari `web/`):
+     ```bash
+     npx tsc --noEmit
+     npm run build
+     ```
+   - **Suite penuh** (WSL/Linux):
+     ```bash
+     bash scripts/dev-check.sh
+     ```
+   - **Image/VM:** tambahkan uji boot QEMU (`iso/test-boot.sh`) dan uji pada perangkat fisik yang sesuai tier.
+5. **Batasan penting:** **Jangan mengarang spesifikasi atau alur instalasi KideaNAS.** Detail alur fleksibel KideaNAS harus diminta langsung dari tim perusahaan dan dicatat di bagian **Pertanyaan Terbuka**.
+
+---
+
+## 1. Prinsip Arsitektur (Keputusan + Alasan)
+
+- **Inti KideaOS tetap Linux (basis Debian 13).**
+  Fungsi inti NAS (Samba, inspeksi disk/SMART/mdadm, Docker Engine, systemd, dan `kidea-helper`) hanya tersedia untuk Linux. Di checkout ini seluruh helper berupa `*_linux.go` (`kidead/internal/helper/*_linux.go`, `kidead/cmd/kidea-helper/run_linux.go`), sedangkan berkas Windows hanya menyediakan telemetri dan volume untuk kebutuhan dev (`kidead/internal/system/telemetry_windows.go`, `kidead/internal/storage/volume_windows.go`). ZimaOS, umbrelOS, dan FygoOS juga berbasis Linux dan berjalan di PC melalui VM. **Jangan membangun helper NAS native Windows/macOS.**
+- **Arsitektur yang didukung:**
+  - `linux/amd64` (baseline `x86-64-v2` agar mini PC lama tetap didukung).
+  - `linux/arm64` (ARMv8+: Raspberry Pi 4/5, RK3588, server Ampere, VM Apple Silicon).
+  - `riscv64` = eksperimental, dievaluasi setelah 1.0 karena ketersediaan image Docker masih terbatas.
+  - **32-bit (`armv7`/`i386`) tidak didukung.**
+  - [`scripts/build-all.sh`](../scripts/build-all.sh) sudah membangun target `amd64` dan `arm64`.
+- **Tiga cara pemasangan:**
+  1. **Bare-metal** melalui **Kidea Imager** (ISO x86_64 / image ARM64 per papan).
+  2. **PC Windows/macOS** melalui **Kidea Desktop** (VM appliance yang menjalankan KideaOS Linux).
+  3. **Linux yang sudah ada** melalui [`scripts/install-kidea.sh`](../scripts/install-kidea.sh) (sudah tersedia).
+- **Capability flags per host:**
+  Daemon melaporkan mode host (`bare-metal`, `vm-desktop`, `linux-package`) beserta fitur yang benar-benar tersedia di host tersebut (SMART, RAID, USB passthrough, SMB di port 445). UI menyembunyikan fitur yang tidak tersedia, selaras dengan temuan audit P2 (*"tampilkan fungsi yang dapat digunakan di host itu"*). Lokasi implementasi: `kidead/internal/system/` (types + collector) dan komponen `web/`.
+
+---
+
+## 2. Workstream MP-A · Image Instalasi Universal (Bahan untuk Imager)
+
+1. **ISO `x86_64` hybrid UEFI+BIOS** yang dapat ditulis langsung ke USB (`dd`/Etcher/Imager). Perluas [`iso/make-installer.py`](../iso/make-installer.py) dan [`iso/build-iso.sh`](../iso/build-iso.sh). Tampilkan pemilih disk yang jelas (model, ukuran, dan peringatan penghapusan data).
+2. **ISO installer `arm64` UEFI** untuk server/VM ARM64 generik, berbasis Debian `arm64` netinst dengan pola yang sama seperti `amd64` (checksum dipatok di skrip).
+3. **Image ARM64 per papan (siap boot tanpa installer):**
+   - Rootfs diperluas otomatis pada boot pertama, lalu konsol menampilkan QR aktivasi.
+   - Usulan direktori: `images/arm64/<papan>/`.
+   - Alat build yang dievaluasi: `debos` atau Armbian build framework (catat lisensinya saat dipilih).
+   - Catatan Raspberry Pi: tidak memakai UEFI dan membutuhkan firmware/partisi boot khusus; sarankan boot dari SSD USB alih-alih kartu SD.
+4. **Konfigurasi awal via partisi FAT `KIDEA-BOOT`:**
+   - Berkas `kidea-firstboot.json` (hostname, zona waktu, kunci SSH opsional, Wi-Fi opsional) dibaca oleh [`kidead/firstboot.go`](../kidead/firstboot.go) yang sudah ada.
+   - Wajib validasi ketat (tolak input tidak valid) dan hapus kredensial sensitif setelah diterapkan.
+5. **Manifest image `images.json`:**
+   - Berisi nama, papan, arsitektur, URL, ukuran, SHA-256, versi/commit, dan tier.
+   - Dibuat oleh pipeline rilis (perluas [`scripts/package-release.py`](../scripts/package-release.py) atau buat `scripts/generate-image-manifest.py`) dan diunggah ke GitHub Release sebagai lanjutan tiket `0.4-07`.
+
+---
+
+## 3. Workstream MP-B · Kidea Imager (Windows x64/arm64, macOS universal, Linux AppImage/deb)
+
+- **Fase 1 (jalur cepat):** terbitkan `os_list` berformat repositori kustom Raspberry Pi Imager sehingga Raspberry Pi Imager resmi dapat memasang KideaOS lewat opsi repo kustom. Verifikasi dukungan fitur ini dan lisensi `rpi-imager` sebelum mengklaimnya secara publik. Image juga harus kompatibel ditulis menggunakan balenaEtcher.
+- **Fase 2 (aplikasi bermerek):** **Kidea Imager**, dibangun dengan Tauri (sejalan dengan [`ARCHITECTURE.md`](../ARCHITECTURE.md) *"Opsional Tauri Desktop"*) atau fork `rpi-imager` bila lisensinya sesuai — diputuskan pada tiket spike `MP-06`.
+- **Alur utama:** pilih perangkat → unduh dari `images.json` → verifikasi SHA-256 → tulis raw ke USB/SD melalui helper ber-elevasi → baca ulang untuk verifikasi → isi `kidea-firstboot.json` opsional.
+- **Keamanan wajib:** hanya tampilkan disk removable/eksternal secara default, konfirmasi ganda sebelum menulis, dan **jangan pernah menawarkan disk sistem host**.
+- **Distribusi & penandatanganan kode:** Authenticode (Windows) dan Developer ID + notarisasi (macOS). Tanpa tanda tangan kode, SmartScreen/Gatekeeper akan memblokir pengguna; anggaran sertifikat dicatat di **Pertanyaan Terbuka**.
+
+---
+
+## 4. Workstream MP-C · Kidea Desktop (VM Appliance di Windows/macOS)
+
+Aplikasi host berbasis Tauri (berbagi komponen UI dengan `web/`) yang mengunduh image VM KideaOS dari `images.json`, membuat dan menyalakan VM, menampilkan URL/QR dashboard, menangani start/stop/update, serta mencadangkan disk VM.
+
+- **Windows:**
+  - Jalur utama: **Hyper-V** (Windows 10 22H2 / Windows 11 Pro, Enterprise, Education) dengan *External Virtual Switch* agar VM memperoleh IP LAN sendiri, dikelola lewat modul PowerShell Hyper-V. Image: VHDX `amd64`/`arm64`.
+  - **Windows Home** (tanpa Hyper-V): sediakan **"mode ringan" WSL2** (`wsl --import` rootfs KideaOS dengan systemd dan jaringan *mirrored*) tanpa SMB di port 445, cukup akses web/WebDAV. Tampilkan batasan ini secara jelas di UI.
+- **macOS 13+:**
+  - Gunakan **Apple Virtualization.framework** (`arm64` di Apple Silicon, `amd64` di Intel).
+  - Evaluasi penggunaan **Lima** (Apache-2.0) + `socket_vmnet` untuk jaringan bridged, alih-alih menulis glue hypervisor sendiri.
+
+**Pitfall wajib diperhatikan:**
+1. **Konflik port 445:** di Windows port 445 dipakai SMB Windows; di macOS dipakai bila File Sharing aktif. SMB KideaOS hanya dapat diakses melalui IP VM *bridged*.
+2. **Entitlement jaringan macOS:** jaringan *bridged* di Virtualization.framework membutuhkan entitlement `com.apple.vm.networking` yang memerlukan persetujuan Apple. Alternatifnya NAT + port forward, atau `socket_vmnet` yang membutuhkan helper root.
+3. **Passthrough disk fisik terbatas:** di Hyper-V memerlukan disk *offline* via `Add-VMHardDiskDrive -DiskNumber`; di macOS VZ praktis tidak tersedia. Karena itu data disimpan di disk virtual pada volume host, dan SMART/RAID tidak tersedia di mode VM (wajib disaring lewat capability flags).
+4. **Posisi produk mode VM:** diposisikan sebagai *"server pribadi di PC"*, bukan pengganti NAS 24/7. Saat PC tidur atau mati, layanan ikut berhenti — UI harus menjelaskannya dengan jujur.
+
+---
+
+## 5. Workstream MP-D · Program Kompatibilitas Perangkat
+
+- **Tier dukungan:**
+  - **Tier 0 — KideaNAS:** perangkat referensi perusahaan (alur instalasi fleksibel diperoleh dari tim internal).
+  - **Tier 1 — Diuji tiap rilis:** 1 mini PC x86 UEFI, 1 server/PC BIOS lama, Raspberry Pi 5, Raspberry Pi 4 8GB, 1 papan RK3588, VM Hyper-V, dan VM macOS Apple Silicon.
+  - **Tier 2 — Diuji komunitas.**
+  - **Tier 3 — Upaya terbaik.**
+- **Matriks per model (`docs/perangkat/README.md`):** catat hasil uji pasang, reboot, login dari HP, SMB, USB disk, backup+restore, serta idle RAM/watt. Selaras dengan syarat audit agar dukungan perangkat dipublikasikan per model.
+- **Katalog aplikasi per arsitektur:** tandai aplikasi yang digest image-nya tersedia untuk `arm64` (rujuk `catalog/reports` dan `tests/catalog-verify.py`), serta sembunyikan aplikasi yang tidak tersedia untuk arsitektur host.
+
+---
+
+## 6. Pembagian Versi (Usulan)
+
+- **0.5 · Installer universal + Imager fase 1:** MP-A lengkap untuk `x86_64` hybrid + `arm64` Raspberry Pi 4/5, `images.json`, repo kustom Raspberry Pi Imager, dan capability flags. *(Item audit 0.5 — pembatasan hak Docker, peran anggota non-admin, dan pembaruan aplikasi teruji — tetap berjalan pada versi ini.)*
+- **0.6 · Kidea Imager fase 2 + Kidea Desktop Windows (Hyper-V) & macOS (Apple Silicon):** termasuk penandatanganan kode.
+- **0.7 · Ekspansi perangkat:** RK3588, ISO `arm64` UEFI generik, WSL2 mode ringan, Kidea Desktop di Mac Intel, dan matriks Tier 1 lengkap.
+- Kriteria **1.0** dari [audit-kompetitif-2026-12-21.md](audit-kompetitif-2026-12-21.md) tidak berubah.
+
+---
+
+## 7. Backlog Multi-Platform (`MP-01` s.d. `MP-13`)
+
+> **Konvensi status:** `[ ]` Belum mulai · `[/]` Sedang dikerjakan · `[x]` Selesai & terverifikasi
+
+| Status | ID | Versi | Tugas | File/Direktori Utama | Kriteria Selesai (DoD) |
+|---|---|---|---|---|---|
+| [ ] | **MP-01** | 0.5 | Capability flags mode host (`bare-metal`, `vm-desktop`, `linux-package`) + UI menyembunyikan fitur tidak tersedia | `kidead/internal/system/`, `web/src/` | Unit test deteksi mode lulus; UI pada mode VM tidak menampilkan SMART/RAID. |
+| [ ] | **MP-02** | 0.5 | ISO `x86_64` hybrid UEFI+BIOS siap flash USB + pemilih disk yang jelas | `iso/` | Boot UEFI & BIOS lulus di QEMU (`iso/test-boot.sh`) dan 1 mini PC fisik dari USB hasil `dd`/Etcher. |
+| [ ] | **MP-03** | 0.5 | Image Raspberry Pi 4/5 siap boot + perluasan rootfs otomatis + QR konsol | `images/arm64/rpi/` | Boot fisik Pi 4 & Pi 5 dari SSD USB, login dari HP, reboot, dan berkas tetap ada. |
+| [ ] | **MP-04** | 0.5 | Konfigurasi awal `kidea-firstboot.json` pada partisi `KIDEA-BOOT` | `kidead/firstboot.go`, `kidead/firstboot_test.go` | Tes membuktikan input tidak valid ditolak dan kredensial dihapus setelah dipakai. |
+| [ ] | **MP-05** | 0.5 | `images.json` di pipeline rilis + repo kustom Raspberry Pi Imager | `scripts/`, `.github/workflows/release.yml` | Raspberry Pi Imager resmi menampilkan & menulis KideaOS dari URL repo; SHA-256 cocok. |
+| [ ] | **MP-06** | 0.6 | Spike: Tauri vs fork `rpi-imager` (lisensi, helper elevasi, ukuran) → putusan tertulis | `docs/` | Dokumen keputusan arsitektur disetujui dan tersimpan. |
+| [ ] | **MP-07** | 0.6 | Kidea Imager fase 2 (Win/macOS/Linux) + penandatanganan kode | `imager/` | Tulis & verifikasi lulus di ketiga OS; disk sistem host tidak pernah ditawarkan. |
+| [ ] | **MP-08** | 0.6 | Image VM (VHDX `amd64`/`arm64`, image VZ `arm64`) di pipeline rilis | `images/vm/` | Boot berhasil di Hyper-V dan Apple Virtualization.framework; dashboard terbuka. |
+| [ ] | **MP-09** | 0.6 | Kidea Desktop Windows (Hyper-V + External Virtual Switch) | `desktop/` | Windows 11 Pro bersih → VM jalan → SMB dari klien lain via IP VM → stop/start/update tanpa kehilangan data. |
+| [ ] | **MP-10** | 0.6 | Kidea Desktop macOS Apple Silicon (VZ/Lima) | `desktop/` | macOS 14+ M-series, dashboard terbuka dari HP di LAN, data bertahan setelah restart Mac. |
+| [ ] | **MP-11** | 0.7 | Image RK3588 + ISO `arm64` UEFI generik | `images/arm64/`, `iso/` | Lulus boot & alur dasar pada 1 papan RK3588 fisik dan 1 VM `arm64` UEFI. |
+| [ ] | **MP-12** | 0.7 | Mode ringan WSL2 (Windows Home) + Kidea Desktop Mac Intel | `desktop/`, `images/vm/` | Berjalan tanpa SMB port 445; seluruh batasan tampil jelas di UI. |
+| [ ] | **MP-13** | 0.5–0.7 | Matriks kompatibilitas `docs/perangkat/` + filter katalog per arsitektur *(berkelanjutan)* | `docs/perangkat/`, `kidead/internal/apps/` | Setiap perangkat Tier 1 memiliki baris hasil uji terbaru dan katalog menyembunyikan aplikasi yang tidak tersedia di arsitektur host. |
+
+---
+
+## 8. Di Luar Cakupan / Ditunda
+
+Item berikut ditunda dan menjadi kandidat setelah 0.7 berdasarkan permintaan pilot:
+- NAS bermerek (Synology, QNAP, TrueNAS, Unraid) melalui kontainer atau app VM (tidak dapat di-flash bare-metal).
+- Image VM Proxmox/ESXi (`qcow2`, `OVA`).
+- Instalasi jaringan PXE.
+- Dukungan `riscv64`.
+- Arsitektur 32-bit (`armv7`, `i386`).
+
+---
+
+## 9. Pertanyaan Terbuka
+
+- Detail alur instalasi fleksibel **KideaNAS** (perlu dari tim perusahaan agar dapat diadopsi ke Kidea Imager dan Kidea Desktop).
+- Anggaran sertifikat penandatanganan kode: Authenticode (Windows) dan Apple Developer ID (macOS).
+- Keputusan apakah mengajukan entitlement `com.apple.vm.networking` ke Apple atau menggunakan `socket_vmnet`/NAT.
+- Daftar papan ARM yang paling diprioritaskan untuk pasar Indonesia.
+
+---
+
+## 10. Gerbang Lulus per Versi
+
+### 0.5 · Installer Universal + Imager Fase 1
+- [ ] Seluruh P0 0.4 (`0.4-01` s.d. `0.4-07`) telah lulus.
+- [ ] `MP-01` s.d. `MP-05` lulus DoD (termasuk boot fisik mini PC USB, Pi 4, dan Pi 5 dari SSD USB).
+- [ ] Repo kustom Raspberry Pi Imager dapat menampilkan, mengunduh, dan memverifikasi SHA-256 KideaOS.
+
+### 0.6 · Kidea Imager Fase 2 + Kidea Desktop (Windows Hyper-V & macOS Apple Silicon)
+- [ ] `MP-06` s.d. `MP-10` lulus DoD pada perangkat dan OS bersih.
+- [ ] Build rilis Win/macOS telah ditandatangani (atau keterbatasan peringatan OS terdokumentasi bila belum).
+- [ ] Uji keamanan memastikan Kidea Imager tidak pernah menawarkan disk sistem host.
+
+### 0.7 · Ekspansi Perangkat
+- [ ] `MP-11` dan `MP-12` lulus DoD pada perangkat RK3588, VM ARM64 UEFI, Windows Home WSL2, dan Mac Intel.
+- [ ] `MP-13`: seluruh perangkat Tier 1 memiliki hasil uji terbaru di `docs/perangkat/README.md`.
+
+---
+
+## 11. Log Progres & Catatan Handoff
+
+### Template Entri
+```markdown
+- **Tanggal / Agent:** YYYY-MM-DD
+- **Tiket:** MP-XX (status: `[x]` atau `[/]`)
+- **Ringkasan perubahan:** daftar berkas dan inti perubahan yang dibuat
+- **Hasil tes & verifikasi:** perintah/uji fisik yang dijalankan dan hasilnya
+- **Catatan / Langkah berikutnya:** posisi terakhir, hal yang belum diuji, dan tiket selanjutnya
+```
+
+### Riwayat Progres
+- **2026-12-21 · Perencanaan:** Keputusan user ditetapkan — Windows/macOS via VM appliance **Kidea Desktop**, instalasi ke NAS/server pihak ketiga via **Kidea Imager**, urutan setelah P0 0.4 selesai (`0.4-01` s.d. `0.4-07`). Belum ada kode yang diubah.

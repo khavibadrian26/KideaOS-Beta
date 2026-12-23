@@ -14,12 +14,58 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestConsoleChecksProtocolAndIdentity(t *testing.T) {
+	dir := t.TempDir()
+	pair, err := serverCertificate(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/auth/status" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{"setupRequired":false}`)
+	})
+	https := httptest.NewUnstartedServer(ok)
+	https.TLS = &tls.Config{Certificates: []tls.Certificate{pair}}
+	https.StartTLS()
+	defer https.Close()
+	port := https.Listener.Addr().(*net.TCPAddr).Port
+	scheme, hash, err := consoleStatus(dir, port, false)
+	if err != nil || scheme != "https" || len(hash) != 64 {
+		t.Fatalf("HTTPS console: %q %q %v", scheme, hash, err)
+	}
+	other := t.TempDir()
+	if _, err := serverCertificate(other, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := consoleStatus(other, port, false); err == nil {
+		t.Fatal("unrelated certificate accepted")
+	}
+	plain := httptest.NewServer(ok)
+	defer plain.Close()
+	port = plain.Listener.Addr().(*net.TCPAddr).Port
+	scheme, hash, err = consoleStatus(dir, port, true)
+	if err != nil || scheme != "http" || hash != "" {
+		t.Fatalf("HTTP console: %q %q %v", scheme, hash, err)
+	}
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "<html></html>")
+	}))
+	defer bad.Close()
+	if _, _, err := consoleStatus(dir, bad.Listener.Addr().(*net.TCPAddr).Port, true); err == nil {
+		t.Fatal("unexpected response accepted")
+	}
+}
 
 func TestServerChild(t *testing.T) {
 	if os.Getenv("KIDEA_TEST_CHILD") != "yes" {
@@ -118,6 +164,11 @@ func TestHTTPSOnboarding(t *testing.T) {
 		t.Fatal("mobile HTML missing")
 	}
 	call("/api/system/metrics", nil, 401)
+	if os.Getenv("KIDEA_TEST_BUNDLE") != "1" {
+		call("/api/backups/recovery/media", nil, 401)
+		call("/api/backups/recovery/scan?folder=/Backups", nil, 401)
+		call("/api/backups/recovery/restore", map[string]string{}, 401)
+	}
 	checkTransferAccess(t, client, base, 401)
 	codePath := filepath.Join(dir, "activation-code")
 	code, err := os.ReadFile(codePath)
@@ -162,9 +213,17 @@ func TestHTTPSOnboarding(t *testing.T) {
 	call("/api/auth/login", data, 200)
 	call("/api/system/metrics", nil, 200)
 	verifyDownload(t, client, base, uploaded)
+	if os.Getenv("KIDEA_TEST_BUNDLE") != "1" {
+		testRecoveryAPI(t, dir, call)
+	}
 	viewer := map[string]string{"username": "monitor", "password": "SampleOnly732", "role": "viewer"}
 	call("/api/auth/users", viewer, 200)
 	call("/api/auth/logout", map[string]string{}, 200)
 	call("/api/auth/login", viewer, 200)
 	checkTransferAccess(t, client, base, 403)
+	if os.Getenv("KIDEA_TEST_BUNDLE") != "1" {
+		call("/api/backups/recovery/media", nil, 403)
+		call("/api/backups/recovery/scan?folder=/Backups", nil, 403)
+		call("/api/backups/recovery/restore", map[string]string{}, 403)
+	}
 }

@@ -24,9 +24,9 @@ func statNearestExisting(p string) (os.FileInfo, bool) {
 	}
 }
 
-// SameFilesystemDevice checks via st_dev whether targetPath resides on a distinct filesystem/device from nasRoot.
-func SameFilesystemDevice(nasRoot, targetPath string) (separate bool, verifiable bool) {
-	infoA, okA := statNearestExisting(nasRoot)
+// SameFilesystemDevice compares filesystem device IDs. Two filesystems can share one physical disk.
+func SameFilesystemDevice(sourcePath, targetPath string) (separate bool, verifiable bool) {
+	infoA, okA := statNearestExisting(sourcePath)
 	infoB, okB := statNearestExisting(targetPath)
 	if !okA || !okB {
 		return false, false

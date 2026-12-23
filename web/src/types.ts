@@ -82,6 +82,8 @@ export interface SystemMetrics {
   healthScore: number;
   healthStatus: string;
   version: string;
+  buildCommit?: string;
+  buildTime?: string;
   product: string;
   timestamp: string;
   history: HistoryPoint[];
@@ -203,6 +205,8 @@ export interface BackupJob {
   name: string;
   sourceFolders: string[];
   targetPath: string;
+  requireExternalDisk?: boolean;
+  targetVolumeUUID?: string;
   engine: 'native' | 'restic' | 'rclone';
   schedule: 'manual' | 'daily' | 'weekly';
   hour: number;
@@ -221,6 +225,8 @@ export interface BackupJobRequest {
   name: string;
   sourceFolders: string[];
   targetPath: string;
+  requireExternalDisk?: boolean;
+  targetVolumeUUID?: string;
   engine: 'native' | 'restic' | 'rclone';
   schedule: 'manual' | 'daily' | 'weekly';
   hour: number;
@@ -245,9 +251,12 @@ export interface BackupSnapshot {
   encrypted: boolean;
   separateDevice: boolean;
   deviceVerifiable: boolean;
+  separatePhysicalDisk?: boolean;
   targetPath: string;
   verifiedRestoreAt?: string;
   verifiedRestorePath?: string;
+  verifiedRestoreScope?: 'sample' | 'full';
+  restoreBlockedReason?: string;
   status: string;
   error?: string;
 }
@@ -256,6 +265,32 @@ export interface BackupsStatusResponse {
   tools: BackupToolStatus;
   jobs: BackupJob[];
   snapshots: BackupSnapshot[];
+}
+
+export interface BackupMedia {
+  mountPoint: string;
+  label: string;
+  uuid: string;
+  freeBytes: number;
+  readOnly: boolean;
+  separateDisk: boolean;
+}
+
+export interface RecoveryArchive {
+  name: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  encrypted: boolean;
+  hasManifest: boolean;
+  sha256?: string;
+  fileCount?: number;
+  problem?: string;
+}
+
+export interface ArchiveRestoreResult {
+  restoredPath: string;
+  filesRestored: number;
+  manifestMatched: boolean;
 }
 
 export interface BackupRestoreResult {

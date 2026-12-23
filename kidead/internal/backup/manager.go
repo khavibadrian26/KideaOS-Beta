@@ -5,14 +5,16 @@ package backup
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"kidead/internal/storage"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,18 +65,31 @@ func (m *Manager) load() {
 	}
 	var st persistedState
 	if json.Unmarshal(raw, &st) != nil {
+		m.logFn("ERROR", "backup", "Status backup tidak dapat dibaca")
 		return
 	}
 	for _, j := range st.Jobs {
 		if j.ID != "" {
 			j.HasPassphrase = j.Passphrase != ""
+			if j.LastStatus == "running" {
+				j.LastStatus = "error"
+				j.LastError = "Backup terputus saat layanan dimulai ulang. Jalankan kembali tugas ini."
+			}
 			m.jobs[j.ID] = j
 		}
 	}
 	m.snapshots = st.Snapshots
+	for i := range m.snapshots {
+		snap := &m.snapshots[i]
+		if snap.restoreBlockedReason() != "" {
+			snap.VerifiedRestoreAt = ""
+			snap.VerifiedRestorePath = ""
+			snap.VerifiedRestoreScope = ""
+		}
+	}
 }
 
-func (m *Manager) saveLocked() {
+func (m *Manager) saveLocked() error {
 	jobs := make([]persistedJob, 0, len(m.jobs))
 	for _, j := range m.jobs {
 		j.HasPassphrase = j.Passphrase != ""
@@ -84,20 +99,22 @@ func (m *Manager) saveLocked() {
 		return jobs[i].Name < jobs[j].Name
 	})
 
-	sort.Slice(m.snapshots, func(i, j int) bool {
-		return m.snapshots[i].CreatedAt > m.snapshots[j].CreatedAt
+	sort.SliceStable(m.snapshots, func(i, j int) bool {
+		left, _ := time.Parse(time.RFC3339Nano, m.snapshots[i].CreatedAt)
+		right, _ := time.Parse(time.RFC3339Nano, m.snapshots[j].CreatedAt)
+		return left.After(right)
 	})
-	if len(m.snapshots) > 200 {
-		m.snapshots = m.snapshots[:200]
-	}
-
 	raw, err := json.MarshalIndent(persistedState{
 		Jobs:      jobs,
 		Snapshots: m.snapshots,
 	}, "", "  ")
-	if err == nil {
-		_ = os.WriteFile(m.stateFile, raw, 0o600)
+	if err != nil {
+		return err
 	}
+	return stageBackupFile(m.stateFile, func(out *os.File) error {
+		_, err := out.Write(raw)
+		return err
+	})
 }
 
 func randomID(prefix string) string {
@@ -120,7 +137,10 @@ func (m *Manager) Status(ctx context.Context) map[string]any {
 	sort.Slice(jobs, func(i, j int) bool {
 		return jobs[i].Name < jobs[j].Name
 	})
-	snaps := append([]BackupSnapshot(nil), m.snapshots...)
+	snaps := append([]BackupSnapshot{}, m.snapshots...)
+	for i := range snaps {
+		snaps[i].RestoreBlockedReason = snaps[i].restoreBlockedReason()
+	}
 	return map[string]any{
 		"tools":     tools,
 		"jobs":      jobs,
@@ -170,6 +190,7 @@ func (m *Manager) resolveSourceHostDirs(folders []string) ([]namedDir, error) {
 	}
 
 	seen := make(map[string]bool)
+	labels := make(map[string]string)
 	var out []namedDir
 	for _, raw := range folders {
 		norm, err := normalizeNASFolder(raw)
@@ -188,6 +209,10 @@ func (m *Manager) resolveSourceHostDirs(folders []string) ([]namedDir, error) {
 			}
 		}
 		label := strings.ReplaceAll(rel, "/", "_")
+		if other := labels[label]; other != "" {
+			return nil, fmt.Errorf("folder %s dan %s mempunyai nama arsip yang sama", other, norm)
+		}
+		labels[label] = norm
 		out = append(out, namedDir{Label: label, HostPath: hostPath})
 	}
 	return out, nil
@@ -303,9 +328,18 @@ func (m *Manager) UpsertJob(req BackupJobRequest) (BackupJob, error) {
 		cleanSources = []string{"/Documents"}
 	}
 
-	displayTarget, _, _, err := m.resolveTargetHostDir(engine, req.TargetPath)
+	displayTarget, _, remote, err := m.resolveTargetHostDir(engine, req.TargetPath)
 	if err != nil {
 		return BackupJob{}, err
+	}
+	volumeUUID := strings.TrimSpace(req.TargetVolumeUUID)
+	if req.RequireExternalDisk || volumeUUID != "" {
+		if remote || !isMediaPath(displayTarget) {
+			return BackupJob{}, errors.New("pilih folder pada volume eksternal yang terpasang")
+		}
+		if req.RequireExternalDisk && volumeUUID == "" {
+			return BackupJob{}, errors.New("pilih media eksternal untuk mengikat tugas ke UUID volume")
+		}
 	}
 
 	m.mu.Lock()
@@ -339,26 +373,35 @@ func (m *Manager) UpsertJob(req BackupJobRequest) (BackupJob, error) {
 
 	pj := persistedJob{
 		BackupJob: BackupJob{
-			ID:            id,
-			Name:          name,
-			SourceFolders: cleanSources,
-			TargetPath:    displayTarget,
-			Engine:        engine,
-			Schedule:      schedule,
-			Hour:          req.Hour,
-			DayOfWeek:     req.DayOfWeek,
-			KeepLast:      keepLast,
-			Encrypted:     req.Encrypted || engine == "restic",
-			HasPassphrase: passphrase != "",
-			Enabled:       req.Enabled,
-			LastRunAt:     prev.LastRunAt,
-			LastStatus:    prev.LastStatus,
-			LastError:     prev.LastError,
+			ID:                  id,
+			Name:                name,
+			SourceFolders:       cleanSources,
+			TargetPath:          displayTarget,
+			RequireExternalDisk: req.RequireExternalDisk,
+			TargetVolumeUUID:    volumeUUID,
+			Engine:              engine,
+			Schedule:            schedule,
+			Hour:                req.Hour,
+			DayOfWeek:           req.DayOfWeek,
+			KeepLast:            keepLast,
+			Encrypted:           req.Encrypted || engine == "restic",
+			HasPassphrase:       passphrase != "",
+			Enabled:             req.Enabled,
+			LastRunAt:           prev.LastRunAt,
+			LastStatus:          prev.LastStatus,
+			LastError:           prev.LastError,
 		},
 		Passphrase: passphrase,
 	}
 	m.jobs[id] = pj
-	m.saveLocked()
+	if err := m.saveLocked(); err != nil {
+		if exists {
+			m.jobs[id] = prev
+		} else {
+			delete(m.jobs, id)
+		}
+		return BackupJob{}, fmt.Errorf("gagal menyimpan tugas backup: %w", err)
+	}
 	m.logFn("INFO", "backup", fmt.Sprintf("Saved backup job %s (%s -> %s, %s)", pj.Name, pj.Engine, pj.TargetPath, pj.Schedule))
 	return pj.BackupJob, nil
 }
@@ -367,11 +410,18 @@ func (m *Manager) DeleteJob(id string) error {
 	id = strings.TrimSpace(id)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.jobs[id]; !ok {
+	job, ok := m.jobs[id]
+	if !ok {
 		return fmt.Errorf("tugas backup tidak ditemukan: %s", id)
 	}
+	if job.LastStatus == "running" {
+		return errors.New("tugas backup ini sedang berjalan")
+	}
 	delete(m.jobs, id)
-	m.saveLocked()
+	if err := m.saveLocked(); err != nil {
+		m.jobs[id] = job
+		return err
+	}
 	m.logFn("WARN", "backup", "Deleted backup job "+id)
 	return nil
 }
@@ -387,10 +437,15 @@ func (m *Manager) RunJob(ctx context.Context, jobID string) (BackupSnapshot, err
 		m.mu.Unlock()
 		return BackupSnapshot{}, errors.New("tugas backup ini sedang berjalan")
 	}
-	pj.LastStatus = "running"
-	pj.LastError = ""
-	m.jobs[pj.ID] = pj
-	m.saveLocked()
+	running := pj
+	running.LastStatus = "running"
+	running.LastError = ""
+	m.jobs[pj.ID] = running
+	if err := m.saveLocked(); err != nil {
+		m.jobs[pj.ID] = pj
+		m.mu.Unlock()
+		return BackupSnapshot{}, fmt.Errorf("gagal menyimpan status backup: %w", err)
+	}
 	m.mu.Unlock()
 
 	snap, runErr := m.executeJob(ctx, pj)
@@ -410,11 +465,14 @@ func (m *Manager) RunJob(ctx context.Context, jobID string) (BackupSnapshot, err
 	}
 	if snap.ID != "" {
 		m.snapshots = append([]BackupSnapshot{snap}, m.snapshots...)
-		if runErr == nil {
-			m.pruneJobSnapshotsLocked(pj.ID, pj.KeepLast)
-		}
 	}
-	m.saveLocked()
+	if err := m.saveLocked(); err != nil {
+		runErr = errors.Join(runErr, fmt.Errorf("gagal menyimpan hasil backup: %w", err))
+		cur := m.jobs[pj.ID]
+		cur.LastStatus = "error"
+		cur.LastError = runErr.Error()
+		m.jobs[pj.ID] = cur
+	}
 	cb := m.onFailureFn
 	m.mu.Unlock()
 
@@ -425,157 +483,169 @@ func (m *Manager) RunJob(ctx context.Context, jobID string) (BackupSnapshot, err
 		}
 		return snap, runErr
 	}
+	m.pruneJobSnapshots(ctx, snap, pj.KeepLast, pj.Passphrase)
 	m.logFn("INFO", "backup", fmt.Sprintf("Backup '%s' selesai (%d berkas, %d byte)", pj.Name, snap.FileCount, snap.SizeBytes))
 	return snap, nil
 }
 
-func (m *Manager) executeJob(ctx context.Context, pj persistedJob) (BackupSnapshot, error) {
+func (m *Manager) executeJob(ctx context.Context, pj persistedJob) (snap BackupSnapshot, runErr error) {
+	snap = BackupSnapshot{
+		ID: randomID("snap"), JobID: pj.ID, JobName: pj.Name, CreatedAt: time.Now().Format(time.RFC3339Nano),
+		Engine: pj.Engine, TargetPath: pj.TargetPath, Status: "completed", Encrypted: pj.Encrypted,
+	}
+	defer func() {
+		if runErr != nil {
+			snap.Status = "failed"
+			snap.Error = runErr.Error()
+		}
+	}()
+
 	srcDirs, err := m.resolveSourceHostDirs(pj.SourceFolders)
 	if err != nil {
-		return BackupSnapshot{}, err
+		return snap, err
+	}
+	for _, source := range srcDirs {
+		info, err := os.Lstat(source.HostPath)
+		if err != nil {
+			return snap, fmt.Errorf("folder sumber %s tidak dapat diakses: %w", source.Label, err)
+		}
+		if !info.IsDir() {
+			return snap, fmt.Errorf("sumber backup %s harus berupa folder", source.Label)
+		}
 	}
 	displayTarget, targetHost, isRemote, err := m.resolveTargetHostDir(pj.Engine, pj.TargetPath)
 	if err != nil {
-		return BackupSnapshot{}, err
+		return snap, err
 	}
-
-	snapID := randomID("snap")
-	nowISO := time.Now().Format(time.RFC3339)
-	sepDev, devVerifiable := false, false
+	snap.TargetPath = displayTarget
 	if !isRemote {
-		sepDev, devVerifiable = SameFilesystemDevice(m.nasRoot, targetHost)
+		if isMediaPath(displayTarget) || pj.RequireExternalDisk || pj.TargetVolumeUUID != "" {
+			media, held, err := m.checkBackupMedia(ctx, targetHost, pj.BackupJob, srcDirs)
+			if err != nil {
+				return snap, err
+			}
+			defer held.Close()
+			snap.SeparatePhysicalDisk = media.SeparateDisk
+			snap.TargetVolumeUUID = media.UUID
+		}
+		if err := os.MkdirAll(targetHost, 0o755); err != nil {
+			return snap, fmt.Errorf("tidak dapat membuat folder tujuan backup %s: %w", displayTarget, err)
+		}
+		snap.SeparateDevice, snap.DeviceVerifiable = true, true
+		for _, source := range srcDirs {
+			separate, known := SameFilesystemDevice(source.HostPath, targetHost)
+			if known && !separate {
+				snap.SeparateDevice, snap.DeviceVerifiable = false, true
+				break
+			}
+			if !known {
+				snap.SeparateDevice, snap.DeviceVerifiable = false, false
+			}
+		}
 	}
 
 	switch pj.Engine {
-	case "native":
-		if err := os.MkdirAll(targetHost, 0o755); err != nil {
-			return BackupSnapshot{}, fmt.Errorf("tidak dapat membuat folder tujuan backup %s: %w", displayTarget, err)
+	case "native", "rclone":
+		excluded := targetHost
+		if isRemote {
+			excluded = ""
 		}
-		stamp := time.Now().Format("20060102-150405")
-		tmpTar := filepath.Join(m.tmpDir, snapID+".tar.gz")
-		defer func() { _ = os.Remove(tmpTar) }()
-
-		fileCount, err := createTarGzArchive(tmpTar, srcDirs, targetHost)
-		if err != nil {
-			return BackupSnapshot{
-				ID: snapID, JobID: pj.ID, JobName: pj.Name, CreatedAt: nowISO,
-				Engine: pj.Engine, TargetPath: displayTarget, Status: "failed", Error: err.Error(),
-			}, err
-		}
-
-		ext := ".tar.gz"
-		readySrc := tmpTar
+		archiveName := fmt.Sprintf("kidea-%s-%s.tar.gz", sanitizeFileSlug(pj.Name), snap.ID)
 		if pj.Encrypted {
-			ext = ".tar.gz.kidea.enc"
-			tmpEnc := filepath.Join(m.tmpDir, snapID+ext)
-			defer func() { _ = os.Remove(tmpEnc) }()
-			if err := EncryptFile(tmpTar, tmpEnc, pj.Passphrase); err != nil {
-				return BackupSnapshot{
-					ID: snapID, JobID: pj.ID, JobName: pj.Name, CreatedAt: nowISO,
-					Engine: pj.Engine, TargetPath: displayTarget, Status: "failed", Error: err.Error(),
-				}, err
+			archiveName += ".kidea.enc"
+		}
+		target := filepath.Join(targetHost, archiveName)
+		output := target
+		if pj.Engine == "rclone" {
+			if isRemote {
+				target = rcloneArchivePath(targetHost, archiveName)
 			}
-			readySrc = tmpEnc
+			output = filepath.Join(m.tmpDir, archiveName)
+			defer os.Remove(output)
 		}
 
-		finalName := fmt.Sprintf("kidea-%s-%s%s", sanitizeFileSlug(pj.Name), stamp, ext)
-		finalPath := filepath.Join(targetHost, finalName)
-		stagePath := finalPath + ".tmp"
-		if err := copyFileAtomic(readySrc, stagePath, finalPath); err != nil {
-			_ = os.Remove(stagePath)
-			return BackupSnapshot{
-				ID: snapID, JobID: pj.ID, JobName: pj.Name, CreatedAt: nowISO,
-				Engine: pj.Engine, TargetPath: displayTarget, Status: "failed", Error: err.Error(),
-			}, err
-		}
-
-		sum, size, err := fileSHA256AndSize(finalPath)
+		digest := sha256.New()
+		err = stageBackupFile(output, func(out *os.File) error {
+			dest := io.MultiWriter(out, digest)
+			pack := func(w io.Writer) error {
+				var err error
+				snap.FileCount, err = writeTarGzArchive(w, srcDirs, excluded)
+				return err
+			}
+			if pj.Encrypted {
+				return throughPipe(pack, func(r io.Reader) error {
+					return encryptArchive(r, dest, pj.Passphrase)
+				})
+			}
+			return pack(dest)
+		})
 		if err != nil {
-			return BackupSnapshot{}, err
+			return snap, err
 		}
-		return BackupSnapshot{
-			ID:               snapID,
-			JobID:            pj.ID,
-			JobName:          pj.Name,
-			CreatedAt:        nowISO,
-			Engine:           pj.Engine,
-			ArchivePath:      finalPath,
-			FileCount:        fileCount,
-			SizeBytes:        size,
-			SHA256:           sum,
-			Encrypted:        pj.Encrypted,
-			SeparateDevice:   sepDev,
-			DeviceVerifiable: devVerifiable,
-			TargetPath:       displayTarget,
-			Status:           "completed",
-		}, nil
+		info, err := os.Stat(output)
+		if err != nil {
+			return snap, err
+		}
+		snap.SizeBytes = info.Size()
+		snap.SHA256 = hex.EncodeToString(digest.Sum(nil))
+		if pj.Engine == "rclone" {
+			if out, err := runRcloneCommand(ctx, "copyto", "--immutable", output, target); err != nil {
+				return snap, fmt.Errorf("rclone gagal mengirim arsip: %w (%s)", err, strings.TrimSpace(string(out)))
+			}
+		} else if err := writeRecoveryManifest(output, snap); err != nil {
+			return snap, errors.Join(err, os.Remove(output))
+		}
+		snap.ArchivePath = target
+		return snap, nil
 
 	case "restic":
-		if err := os.MkdirAll(targetHost, 0o755); err != nil {
-			return BackupSnapshot{}, err
+		absTarget, err := filepath.EvalSymlinks(targetHost)
+		if err != nil {
+			return snap, err
 		}
-		if _, err := runResticCommand(ctx, pj.Passphrase, "snapshots", "-r", targetHost); err != nil {
-			if initOut, initErr := runResticCommand(ctx, pj.Passphrase, "init", "-r", targetHost); initErr != nil {
-				return BackupSnapshot{
-					ID: snapID, JobID: pj.ID, JobName: pj.Name, CreatedAt: nowISO,
-					Engine: "restic", TargetPath: displayTarget, Status: "failed",
-					Error: fmt.Sprintf("restic init gagal: %v (%s)", initErr, strings.TrimSpace(string(initOut))),
-				}, initErr
+		for _, source := range srcDirs {
+			absSource, err := filepath.EvalSymlinks(source.HostPath)
+			if err != nil {
+				return snap, err
+			}
+			if absTarget == absSource || strings.HasPrefix(absTarget, absSource+string(filepath.Separator)) {
+				return snap, errors.New("repositori Restic harus berada di luar folder sumber")
 			}
 		}
-		args := []string{"backup", "--json", "-r", targetHost}
-		for _, sd := range srcDirs {
-			if _, err := os.Stat(sd.HostPath); err == nil {
-				args = append(args, sd.HostPath)
+		if _, err := os.Stat(filepath.Join(targetHost, "config")); errors.Is(err, os.ErrNotExist) {
+			if out, err := runResticCommand(ctx, pj.Passphrase, "init", "-r", targetHost); err != nil {
+				return snap, fmt.Errorf("restic init gagal: %w (%s)", err, strings.TrimSpace(string(out)))
 			}
+		}
+		tagHash := sha256.Sum256([]byte(pj.ID))
+		tag := fmt.Sprintf("kidea-%x", tagHash)
+		args := []string{"backup", "--json", "-r", targetHost, "--tag", tag, "--"}
+		for _, source := range srcDirs {
+			args = append(args, source.HostPath)
 		}
 		out, err := runResticCommand(ctx, pj.Passphrase, args...)
 		if err != nil {
-			return BackupSnapshot{
-				ID: snapID, JobID: pj.ID, JobName: pj.Name, CreatedAt: nowISO,
-				Engine: "restic", TargetPath: displayTarget, Status: "failed",
-				Error: fmt.Sprintf("restic backup gagal: %v (%s)", err, strings.TrimSpace(string(out))),
-			}, err
+			return snap, fmt.Errorf("restic backup gagal: %w (%s)", err, strings.TrimSpace(string(out)))
 		}
-		_, _ = runResticCommand(ctx, pj.Passphrase, "forget", "-r", targetHost, "--keep-last", strconv.Itoa(pj.KeepLast), "--prune")
-		return BackupSnapshot{
-			ID: snapID, JobID: pj.ID, JobName: pj.Name, CreatedAt: nowISO,
-			Engine: "restic", ArchivePath: targetHost, Encrypted: true,
-			SeparateDevice: sepDev, DeviceVerifiable: devVerifiable, TargetPath: displayTarget, Status: "completed",
-		}, nil
-
-	case "rclone":
-		if !isRemote {
-			if err := os.MkdirAll(targetHost, 0o755); err != nil {
-				return BackupSnapshot{}, err
-			}
+		summary, err := readResticBackupSummary(out)
+		if err != nil {
+			return snap, err
 		}
-		for _, sd := range srcDirs {
-			if _, err := os.Stat(sd.HostPath); err != nil {
-				continue
-			}
-			destSub := targetHost
-			if isRemote {
-				destSub = strings.TrimRight(targetHost, "/") + "/" + sd.Label
-			} else {
-				destSub = filepath.Join(targetHost, sd.Label)
-			}
-			if out, err := runRcloneCommand(ctx, "copy", sd.HostPath, destSub); err != nil {
-				return BackupSnapshot{
-					ID: snapID, JobID: pj.ID, JobName: pj.Name, CreatedAt: nowISO,
-					Engine: "rclone", TargetPath: displayTarget, Status: "failed",
-					Error: fmt.Sprintf("rclone gagal: %v (%s)", err, strings.TrimSpace(string(out))),
-				}, err
-			}
-		}
-		return BackupSnapshot{
-			ID: snapID, JobID: pj.ID, JobName: pj.Name, CreatedAt: nowISO,
-			Engine: "rclone", ArchivePath: targetHost, Encrypted: false,
-			SeparateDevice: sepDev, DeviceVerifiable: devVerifiable, TargetPath: displayTarget, Status: "completed",
-		}, nil
+		snap.ArchivePath = targetHost
+		snap.ResticSnapshotID = summary.SnapshotID
+		snap.FileCount = summary.FileCount
+		snap.SizeBytes = summary.SizeBytes
+		return snap, nil
 	}
 
-	return BackupSnapshot{}, errors.New("engine tidak didukung")
+	return snap, errors.New("engine tidak didukung")
+}
+
+func rcloneArchivePath(target, name string) string {
+	if strings.HasSuffix(target, ":") {
+		return target + name
+	}
+	return strings.TrimRight(target, "/") + "/" + name
 }
 
 func sanitizeFileSlug(s string) string {
@@ -597,68 +667,114 @@ func sanitizeFileSlug(s string) string {
 	return res
 }
 
-func copyFileAtomic(src, stagePath, finalPath string) error {
-	in, err := os.Open(src)
+// Keep archive data in flight. Closing the read end wakes the producer on early failure.
+func throughPipe(produce func(io.Writer) error, consume func(io.Reader) error) error {
+	reader, writer := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := produce(writer)
+		writer.CloseWithError(err)
+		done <- err
+	}()
+	err := consume(reader)
+	reader.CloseWithError(err)
+	writeErr := <-done
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	return writeErr
+}
 
-	out, err := os.OpenFile(stagePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+func stageBackupFile(finalPath string, write func(*os.File) error) error {
+	out, err := os.CreateTemp(filepath.Dir(finalPath), storage.StagingPrefix+"backup-*")
 	if err != nil {
 		return err
 	}
-	buf := make([]byte, 128*1024)
-	for {
-		n, rerr := in.Read(buf)
-		if n > 0 {
-			if _, werr := out.Write(buf[:n]); werr != nil {
-				_ = out.Close()
-				return werr
-			}
-		}
-		if rerr != nil {
-			if rerr.Error() == "EOF" {
-				break
-			}
-			_ = out.Close()
-			return rerr
-		}
+	defer os.Remove(out.Name())
+	defer out.Close()
+	if err := write(out); err != nil {
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		return err
 	}
 	if err := out.Close(); err != nil {
 		return err
 	}
-	return os.Rename(stagePath, finalPath)
+	return os.Rename(out.Name(), finalPath)
 }
 
-func (m *Manager) pruneJobSnapshotsLocked(jobID string, keepLast int) {
-	if keepLast <= 0 {
+func (m *Manager) pruneJobSnapshots(ctx context.Context, current BackupSnapshot, keepLast int, passphrase string) {
+	if keepLast <= 0 || current.Engine == "rclone" {
 		return
 	}
-	var matchingIdx []int
-	for i, s := range m.snapshots {
-		if s.JobID == jobID && s.Status == "completed" {
-			matchingIdx = append(matchingIdx, i)
+	m.mu.Lock()
+	var matching []BackupSnapshot
+	for _, snap := range m.snapshots {
+		if snap.JobID == current.JobID && snap.Engine == current.Engine && snap.TargetPath == current.TargetPath &&
+			snap.TargetVolumeUUID == current.TargetVolumeUUID && snap.Status == "completed" {
+			matching = append(matching, snap)
 		}
 	}
-	if len(matchingIdx) <= keepLast {
+	m.mu.Unlock()
+	if len(matching) <= keepLast {
 		return
 	}
-	dropSet := make(map[int]bool)
-	for _, idx := range matchingIdx[keepLast:] {
-		s := m.snapshots[idx]
-		if s.Engine == "native" && s.ArchivePath != "" {
-			_ = os.Remove(s.ArchivePath)
+	if isMediaPath(current.TargetPath) {
+		_, held, err := m.checkBackupMedia(ctx, current.TargetPath, BackupJob{TargetVolumeUUID: current.TargetVolumeUUID}, nil)
+		if err != nil {
+			m.logFn("WARN", "backup", fmt.Sprintf("Retensi ditunda karena media tidak siap: %v", err))
+			return
 		}
-		dropSet[idx] = true
+		defer held.Close()
 	}
-	kept := make([]BackupSnapshot, 0, len(m.snapshots)-len(dropSet))
-	for i, s := range m.snapshots {
-		if !dropSet[i] {
+
+	removed := make(map[string]bool)
+	if current.Engine == "restic" {
+		args := []string{"forget", "-r", current.ArchivePath, "--prune", "--"}
+		for _, snap := range matching[keepLast:] {
+			if snap.ArchivePath == current.ArchivePath && validResticSnapshotID(snap.ResticSnapshotID) {
+				args = append(args, snap.ResticSnapshotID)
+				removed[snap.ID] = true
+			}
+		}
+		if len(removed) > 0 {
+			if out, err := runResticCommand(ctx, passphrase, args...); err != nil {
+				m.logFn("WARN", "backup", fmt.Sprintf("Retensi Restic gagal: %v (%s)", err, strings.TrimSpace(string(out))))
+				return
+			}
+		}
+	} else {
+		inUse := make(map[string]bool)
+		for _, snap := range matching[:keepLast] {
+			inUse[snap.ArchivePath] = true
+		}
+		for _, snap := range matching[keepLast:] {
+			if snap.ArchivePath != "" && !inUse[snap.ArchivePath] {
+				if err := removeNativeArchive(snap.ArchivePath); err != nil {
+					m.logFn("WARN", "backup", fmt.Sprintf("Retensi arsip gagal: %v", err))
+					continue
+				}
+			}
+			removed[snap.ID] = true
+		}
+	}
+	if len(removed) == 0 {
+		return
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := make([]BackupSnapshot, 0, len(m.snapshots))
+	for _, s := range m.snapshots {
+		if !removed[s.ID] {
 			kept = append(kept, s)
 		}
 	}
 	m.snapshots = kept
+	if err := m.saveLocked(); err != nil {
+		m.logFn("ERROR", "backup", fmt.Sprintf("Status retensi tidak tersimpan: %v", err))
+	}
 }
 
 func (m *Manager) DeleteSnapshot(snapshotID string) error {
@@ -667,15 +783,58 @@ func (m *Manager) DeleteSnapshot(snapshotID string) error {
 	defer m.mu.Unlock()
 	for i, s := range m.snapshots {
 		if s.ID == id {
-			if s.Engine == "native" && s.ArchivePath != "" {
-				_ = os.Remove(s.ArchivePath)
+			if s.Engine == "native" && s.ArchivePath != "" && isMediaPath(s.TargetPath) {
+				_, held, err := m.checkBackupMedia(context.Background(), s.TargetPath, BackupJob{TargetVolumeUUID: s.TargetVolumeUUID}, nil)
+				if err != nil {
+					return fmt.Errorf("penghapusan ditunda karena media tidak siap: %w", err)
+				}
+				defer held.Close()
 			}
+			prev := append([]BackupSnapshot(nil), m.snapshots...)
 			m.snapshots = append(m.snapshots[:i], m.snapshots[i+1:]...)
-			m.saveLocked()
+			if err := m.saveLocked(); err != nil {
+				m.snapshots = prev
+				return err
+			}
+			if s.Engine != "native" || s.ArchivePath == "" {
+				return nil
+			}
+			for _, other := range m.snapshots {
+				if s.ArchivePath == other.ArchivePath {
+					return nil
+				}
+			}
+			if err := removeNativeArchive(s.ArchivePath); err != nil {
+				m.logFn("WARN", "backup", fmt.Sprintf("Catatan snapshot dihapus, arsip tetap tersimpan: %v", err))
+			}
 			return nil
 		}
 	}
 	return fmt.Errorf("snapshot tidak ditemukan: %s", id)
+}
+
+func (s BackupSnapshot) restoreBlockedReason() string {
+	if s.Status != "completed" {
+		return "Backup gagal dan belum dapat dipulihkan."
+	}
+	switch s.Engine {
+	case "restic":
+		if !validResticSnapshotID(s.ResticSnapshotID) {
+			return "Snapshot Restic lama belum memiliki ID yang pasti. Pilih versi yang benar langsung dari repositori Restic."
+		}
+	case "rclone":
+		if s.SHA256 == "" {
+			return "Salinan Rclone lama belum memiliki versi arsip. Periksa berkas langsung di lokasi tujuan backup."
+		}
+	case "native":
+		if s.SHA256 == "" {
+			return "Arsip belum memiliki checksum SHA-256 untuk verifikasi."
+		}
+	}
+	if s.FileCount <= 0 {
+		return "Backup ini tidak mencatat berkas yang dapat dipulihkan."
+	}
+	return ""
 }
 
 func (m *Manager) RestoreSnapshot(ctx context.Context, snapshotID, passphraseOverride string, sampleOnly bool) (RestoreResult, error) {
@@ -699,52 +858,58 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, snapshotID, passphraseOve
 	if targetIdx < 0 {
 		return RestoreResult{}, fmt.Errorf("snapshot tidak ditemukan: %s", id)
 	}
-	if snap.Status != "completed" {
-		return RestoreResult{}, errors.New("snapshot gagal tidak dapat dipulihkan")
+	if reason := snap.restoreBlockedReason(); reason != "" {
+		return RestoreResult{}, errors.New(reason)
 	}
-
-	stamp := time.Now().Format("20060102-150405")
-	relRestore := "/Backups/Pulih-" + stamp
-	absRestore := filepath.Join(m.nasRoot, filepath.FromSlash(strings.TrimPrefix(relRestore, "/")))
+	if sampleOnly && snap.Engine == "restic" {
+		return RestoreResult{}, errors.New("pilih pemulihan penuh untuk snapshot Restic")
+	}
 
 	pass := passphraseOverride
 	if pass == "" {
 		pass = jobPass
 	}
 
+	stage, err := m.newRestoreStage()
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	defer os.RemoveAll(stage)
+
 	var filesRestored int
 	var sampleFile string
 
 	switch snap.Engine {
-	case "native":
-		if _, err := os.Stat(snap.ArchivePath); err != nil {
-			return RestoreResult{}, fmt.Errorf("berkas arsip backup tidak ditemukan: %w", err)
-		}
-		if snap.SHA256 != "" {
-			actualSum, _, err := fileSHA256AndSize(snap.ArchivePath)
+	case "native", "rclone":
+		archivePath := snap.ArchivePath
+		if snap.Engine == "rclone" {
+			downloadDir, err := os.MkdirTemp(m.tmpDir, "rclone-")
 			if err != nil {
 				return RestoreResult{}, err
 			}
-			if !strings.EqualFold(actualSum, snap.SHA256) {
-				return RestoreResult{}, errors.New("verifikasi integritas SHA-256 gagal: arsip mungkin rusak atau dimodifikasi")
+			defer os.RemoveAll(downloadDir)
+			archivePath = filepath.Join(downloadDir, "archive")
+			if out, err := runRcloneCommand(ctx, "copyto", snap.ArchivePath, archivePath); err != nil {
+				return RestoreResult{}, fmt.Errorf("rclone gagal mengambil arsip: %w (%s)", err, strings.TrimSpace(string(out)))
 			}
 		}
-
-		tarGzPath := snap.ArchivePath
-		if snap.Encrypted {
-			if pass == "" {
-				return RestoreResult{}, errors.New("kata sandi enkripsi diperlukan untuk memulihkan snapshot ini")
-			}
-			decPath := filepath.Join(m.tmpDir, "restore-"+id+".tar.gz")
-			defer func() { _ = os.Remove(decPath) }()
-			if err := DecryptFile(snap.ArchivePath, decPath, pass); err != nil {
-				return RestoreResult{}, err
-			}
-			tarGzPath = decPath
+		archive, err := os.Open(archivePath)
+		if err != nil {
+			return RestoreResult{}, err
 		}
-
-		var err error
-		filesRestored, sampleFile, err = extractTarGzSafely(tarGzPath, absRestore, sampleOnly)
+		defer archive.Close()
+		input := recoveryReader{ctx, archive}
+		digest := sha256.New()
+		if _, err := io.Copy(digest, input); err != nil {
+			return RestoreResult{}, err
+		}
+		if !strings.EqualFold(hex.EncodeToString(digest.Sum(nil)), snap.SHA256) {
+			return RestoreResult{}, errors.New("verifikasi integritas SHA-256 gagal: arsip mungkin rusak atau dimodifikasi")
+		}
+		if _, err := archive.Seek(0, io.SeekStart); err != nil {
+			return RestoreResult{}, err
+		}
+		filesRestored, sampleFile, err = restoreStream(input, stage, snap.Encrypted, pass, sampleOnly)
 		if err != nil {
 			return RestoreResult{}, err
 		}
@@ -753,37 +918,51 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, snapshotID, passphraseOve
 		if pass == "" {
 			return RestoreResult{}, errors.New("kata sandi Restic diperlukan untuk memulihkan snapshot")
 		}
-		if err := os.MkdirAll(absRestore, 0o755); err != nil {
+		if out, err := runResticCommand(ctx, pass, "restore", snap.ResticSnapshotID, "-r", snap.ArchivePath, "--target", stage, "--verify"); err != nil {
+			return RestoreResult{}, fmt.Errorf("restic restore gagal: %w (%s)", err, strings.TrimSpace(string(out)))
+		}
+		if err := filepath.WalkDir(stage, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && entry.Type().IsRegular() {
+				filesRestored++
+			}
+			return err
+		}); err != nil {
 			return RestoreResult{}, err
 		}
-		if out, err := runResticCommand(ctx, pass, "restore", "latest", "-r", snap.ArchivePath, "--target", absRestore); err != nil {
-			return RestoreResult{}, fmt.Errorf("restic restore gagal: %v (%s)", err, strings.TrimSpace(string(out)))
-		}
-		filesRestored = 1
-
-	case "rclone":
-		if err := os.MkdirAll(absRestore, 0o755); err != nil {
-			return RestoreResult{}, err
-		}
-		if out, err := runRcloneCommand(ctx, "copy", snap.ArchivePath, absRestore); err != nil {
-			return RestoreResult{}, fmt.Errorf("rclone restore gagal: %v (%s)", err, strings.TrimSpace(string(out)))
-		}
-		filesRestored = 1
 
 	default:
 		return RestoreResult{}, errors.New("engine tidak mendukung pemulihan otomatis")
+	}
+
+	if filesRestored == 0 || (!sampleOnly && filesRestored != snap.FileCount) {
+		return RestoreResult{}, fmt.Errorf("pemulihan menghasilkan %d berkas dari %d berkas yang tercatat", filesRestored, snap.FileCount)
+	}
+	if err := ctx.Err(); err != nil {
+		return RestoreResult{}, err
+	}
+	relRestore, err := publishRestore(stage)
+	if err != nil {
+		return RestoreResult{}, err
 	}
 
 	verifiedAt := time.Now().Format(time.RFC3339)
 	m.mu.Lock()
 	for i := range m.snapshots {
 		if m.snapshots[i].ID == id {
+			prior := m.snapshots[i]
 			m.snapshots[i].VerifiedRestoreAt = verifiedAt
 			m.snapshots[i].VerifiedRestorePath = relRestore
+			m.snapshots[i].VerifiedRestoreScope = "full"
+			if sampleOnly {
+				m.snapshots[i].VerifiedRestoreScope = "sample"
+			}
+			if err := m.saveLocked(); err != nil {
+				m.snapshots[i] = prior
+				m.logFn("WARN", "backup", fmt.Sprintf("Berkas dipulihkan ke %s tetapi status tidak tersimpan: %v", relRestore, err))
+			}
 			break
 		}
 	}
-	m.saveLocked()
 	m.mu.Unlock()
 
 	m.logFn("INFO", "backup", fmt.Sprintf("Pemulihan terverifikasi snapshot %s ke %s (%d berkas)", id, relRestore, filesRestored))
