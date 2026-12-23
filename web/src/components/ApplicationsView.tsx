@@ -76,7 +76,7 @@ interface ApplicationsViewProps {
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
 
-type CategoryFilter = '__discover__' | '__installed__' | string;
+type CategoryFilter = '__discover__' | '__core__' | '__installed__' | string;
 type DetailTab = 'overview' | 'info' | 'customize';
 
 function pickFeaturedApp(apps: AppItem[]): AppItem | null {
@@ -170,6 +170,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   }, [apps, storeStatus?.categories]);
 
   const installedCount = useMemo(() => apps.filter((a) => a.installed).length, [apps]);
+  const coreCount = useMemo(() => apps.filter((a) => a.coreTier).length, [apps]);
 
   const featuredApp = useMemo(() => pickFeaturedApp(apps), [apps]);
 
@@ -177,8 +178,10 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
     const q = search.trim().toLowerCase();
     return apps.filter((app) => {
       if (activeCategory === '__installed__' && !app.installed) return false;
+      if (activeCategory === '__core__' && !app.coreTier) return false;
       if (
         activeCategory !== '__discover__' &&
+        activeCategory !== '__core__' &&
         activeCategory !== '__installed__' &&
         app.category !== activeCategory
       ) {
@@ -464,9 +467,11 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   const activeCategoryTitle =
     activeCategory === '__discover__'
       ? 'Temukan Aplikasi'
-      : activeCategory === '__installed__'
-        ? 'Aplikasi Terpasang'
-        : activeCategory;
+      : activeCategory === '__core__'
+        ? '10 Inti Terkurasi'
+        : activeCategory === '__installed__'
+          ? 'Aplikasi Terpasang'
+          : activeCategory;
 
   const selectedJob = selectedApp ? activeJobs[selectedApp.id] ?? null : null;
   const selectedJobRunning = selectedJob?.event?.status === 'running';
@@ -527,6 +532,25 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
               </span>
               <span className="appstore-nav-count">{apps.length}</span>
             </button>
+
+            {coreCount > 0 && (
+              <button
+                type="button"
+                className="appstore-nav-btn"
+                data-active={activeCategory === '__core__' && !selectedApp}
+                aria-current={activeCategory === '__core__' && !selectedApp ? 'page' : undefined}
+                onClick={() => {
+                  setActiveCategory('__core__');
+                  setSelectedAppId(null);
+                }}
+              >
+                <span className="appstore-nav-btn-left">
+                  <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                  <span>10 Inti Terkurasi</span>
+                </span>
+                <span className="appstore-nav-count">{coreCount}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -942,10 +966,32 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                 </span>
               </div>
               <div className="appstore-meta-cell" role="listitem">
-                <span className="appstore-meta-label">Kurasi</span>
+                <span className="appstore-meta-label">Asal templat</span>
                 <span className="appstore-meta-value inline-flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-success)] shrink-0" />
-                  <span>{selectedApp.custom ? 'Compose Kustom' : 'Kidea Official'}</span>
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span>
+                    {selectedApp.templateOrigin === 'custom' || selectedApp.custom
+                      ? 'Compose kustom'
+                      : selectedApp.templateOrigin === 'builtin'
+                        ? 'Bawaan Kidea'
+                        : 'Kurasi Kidea'}
+                  </span>
+                </span>
+              </div>
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Kesiapan layanan</span>
+                <span className="appstore-meta-value">
+                  {selectedApp.serviceReadiness === 'verified-smoke'
+                    ? 'Uji respons lulus'
+                    : 'Belum diuji otomatis'}
+                </span>
+              </div>
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Alur pengguna</span>
+                <span className="appstore-meta-value">
+                  {selectedApp.userFlowStatus === 'verified'
+                    ? 'Teruji penuh'
+                    : 'Menunggu uji alur penuh'}
                 </span>
               </div>
             </div>
@@ -1449,6 +1495,11 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                         <div className="appstore-card-body">
                           <div className="appstore-card-title-row">
                             <span className="appstore-card-name">{app.name}</span>
+                            {app.coreTier && (
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[10px] font-medium shrink-0">
+                                Inti
+                              </span>
+                            )}
                             {app.installed && (
                               <span
                                 className="appstore-status-dot"

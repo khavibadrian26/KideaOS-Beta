@@ -477,6 +477,7 @@ func defaultCatalog(hostArch, appDataDir string) []AppItem {
 	items = append(items, cloneApps(local.Apps)...)
 	for i := range items {
 		EnrichAppMetadata(&items[i], hostArch, appDataDir)
+		applyVerificationMetadata(&items[i])
 	}
 	return items
 }
@@ -561,8 +562,10 @@ func (s *Store) mergedAppsLocked() []AppItem {
 					merged.RollbackCapturedAt = rm.CapturedAt
 				}
 			}
+			applyVerificationMetadata(&merged)
 			out = append(out, merged)
 		} else {
+			applyVerificationMetadata(&cat)
 			out = append(out, cat)
 		}
 	}
@@ -571,9 +574,10 @@ func (s *Store) mergedAppsLocked() []AppItem {
 		if seen[id] {
 			continue
 		}
-		if st.Installed || st.Custom || st.ComposeModified {
-			EnrichAppMetadata(&st, s.hostArch, s.appDataDir)
-			if st.Installed {
+			if st.Installed || st.Custom || st.ComposeModified {
+				EnrichAppMetadata(&st, s.hostArch, s.appDataDir)
+				applyVerificationMetadata(&st)
+				if st.Installed {
 				st.InstalledImage = st.Image
 				if rm := s.readRollbackManifest(st.ID); rm != nil {
 					st.RollbackAvailable = true

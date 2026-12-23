@@ -63,9 +63,13 @@ type AppItem struct {
 	UpdatedAt     string       `json:"updatedAt"`
 
 	// Additive Kidea Official Store & Orchestrator metadata
-	StoreID           string       `json:"storeId,omitempty"`
-	TrustTier         string       `json:"trustTier,omitempty"` // "official" | "custom"
-	Custom            bool         `json:"custom,omitempty"`
+	StoreID             string       `json:"storeId,omitempty"`
+	TrustTier           string       `json:"trustTier,omitempty"` // "official" | "custom"
+	CoreTier            bool         `json:"coreTier,omitempty"`
+	TemplateOrigin      string       `json:"templateOrigin,omitempty"`   // "kidea-curated" | "builtin" | "custom"
+	ServiceReadiness    string       `json:"serviceReadiness,omitempty"` // "verified-smoke" | "unverified"
+	UserFlowStatus      string       `json:"userFlowStatus,omitempty"`   // "verified" | "pending-e2e"
+	Custom              bool         `json:"custom,omitempty"`
 	ComposeModified   bool         `json:"composeModified,omitempty"`
 	Featured          bool         `json:"featured,omitempty"`
 	Developer         string       `json:"developer,omitempty"`

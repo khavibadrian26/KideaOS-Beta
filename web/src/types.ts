@@ -566,6 +566,10 @@ export interface AppItem {
   updatedAt: string;
   storeId?: string;
   trustTier?: 'official' | 'custom';
+  coreTier?: boolean;
+  templateOrigin?: 'kidea-curated' | 'builtin' | 'custom';
+  serviceReadiness?: 'verified-smoke' | 'unverified';
+  userFlowStatus?: 'verified' | 'pending-e2e';
   custom?: boolean;
   composeModified?: boolean;
   featured?: boolean;

@@ -5,6 +5,7 @@ package apps
 import (
 	"context"
 	"encoding/json"
+	"kidead/internal/helperproto"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -61,6 +62,48 @@ func TestBundledCatalogImagesAndLaunchPorts(t *testing.T) {
 			parsed, err := ParseManifestYAML(raw, app.ID, "amd64", root, nil)
 			if err != nil || parsed.Image != app.Image {
 				t.Fatalf("catalog and Compose image mismatch: %s, %v", app.Image, err)
+			}
+		})
+	}
+}
+
+func TestCoreTenAppsPolicyAndSeparatedLabels(t *testing.T) {
+	catalog := defaultCatalog("amd64", t.TempDir())
+	var core []AppItem
+	for _, app := range catalog {
+		if app.TemplateOrigin == "" || app.ServiceReadiness == "" || app.UserFlowStatus == "" {
+			t.Fatalf("app %s missing separated verification labels: origin=%q readiness=%q flow=%q",
+				app.ID, app.TemplateOrigin, app.ServiceReadiness, app.UserFlowStatus)
+		}
+		if app.CoreTier {
+			core = append(core, app)
+		}
+	}
+	if len(core) != 10 {
+		t.Fatalf("expected exactly 10 core apps, got %d", len(core))
+	}
+	for _, app := range core {
+		t.Run(app.ID, func(t *testing.T) {
+			if app.TemplateOrigin != "kidea-curated" {
+				t.Fatalf("expected kidea-curated origin, got %q", app.TemplateOrigin)
+			}
+			if app.ServiceReadiness != "verified-smoke" {
+				t.Fatalf("expected verified-smoke readiness, got %q", app.ServiceReadiness)
+			}
+			if app.UserFlowStatus != "pending-e2e" {
+				t.Fatalf("expected honest pending-e2e userFlowStatus until physical tests pass, got %q", app.UserFlowStatus)
+			}
+			if app.Review == nil || app.Review.Critical != 0 {
+				t.Fatalf("expected 0 CRITICAL vulnerabilities for core app %s, got %+v", app.ID, app.Review)
+			}
+			if !strings.Contains(app.Image, "@sha256:") {
+				t.Fatalf("core app %s must use digest-pinned image, got %s", app.ID, app.Image)
+			}
+			if !IsArchCompatible(app.Architectures, "amd64") || !IsArchCompatible(app.Architectures, "arm64") {
+				t.Fatalf("core app %s must support amd64 and arm64, got %v", app.ID, app.Architectures)
+			}
+			if err := helperproto.ValidateComposePolicy(app.ComposeYAML); err != nil {
+				t.Fatalf("core app %s failed helper ValidateComposePolicy: %v", app.ID, err)
 			}
 		})
 	}
