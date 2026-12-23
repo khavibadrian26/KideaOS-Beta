@@ -6,7 +6,7 @@
 
 **KIDEA** adalah platform manajemen server Linux dan NAS modern (*KIDEA OS*, *KIDEA Server*, dan *KIDEA Control*) yang dibangun dengan daemon Go ultra-ringan (`kidead`), helper berhak istimewa terisolasi (`kidea-helper`), serta antarmuka berbasis React & TypeScript — mendukung Linux `amd64` (`x86_64`) dan `arm64` (`aarch64`).
 
-## v0.3.0 Alpha
+## v0.4.0-beta.1 (Beta Internal)
 
 Gunakan Go 1.24+ dan Node.js dengan npm. Jalankan versi ini di jaringan uji privat. Installer mengaktifkan HTTPS di port 8088. Perintah development tanpa --https masih menggunakan HTTP. Lihat [panduan instalasi cepat Linux (`amd64` & `arm64`)](docs/install-linux.md) dan [panduan mini PC dan smartphone](iso/PANDUAN.md). Jangan gunakan untuk menyimpan satu-satunya salinan data.
 

@@ -205,7 +205,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ setup, serverName, onSucce
         )}
 
         <div className="text-xs text-center text-[var(--text-muted)]">
-          KideaOS · 0.3.0 Alpha
+          KideaOS · 0.4.0-beta.1
         </div>
       </div>
     </div>
