@@ -5,6 +5,7 @@
 - **Commit dasar:** `2a5972c3affd` (beserta perubahan lokal saat audit 21 Desember 2026)
 - **Referensi utama:** [Audit Kompetitif 2026-12-21](audit-kompetitif-2026-12-21.md) · [Roadmap R&D](../ROADMAP-RND.md)
 - **Lanjutan setelah 0.4:** [Rencana multi-platform 0.5–0.7](rencana-multiplatform-0.5-0.7.md)
+- **Rencana Fleet Pro (Multi-Server Berbayar):** [Rencana Fleet Pro](rencana-fleet-pro.md)
 
 ---
 
