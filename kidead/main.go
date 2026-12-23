@@ -492,6 +492,7 @@ func main() {
 			"shares":         shares,
 			"rootDir":        nasMgr.RootDir(),
 			"smbStatus":      querySMBStatus(r.Context(), helperClient),
+			"capabilities":   collector.Capabilities(),
 		})
 	}))
 

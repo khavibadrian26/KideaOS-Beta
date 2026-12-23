@@ -490,6 +490,11 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
   if (loadingOverview && !overview) return <div className="p-5"><TableSkeleton /></div>;
   if (err && !overview) return <div className="p-5"><ErrorState message={err} onRetry={loadOverview} /></div>;
 
+  const caps = overview?.capabilities;
+  const showSmartAndUsb = caps ? caps.smart || caps.usbPassthrough : true;
+  const showRaid = Boolean(caps?.raid);
+  const smbSupported = caps ? caps.smbPort445 : true;
+
   const breadcrumbs = currentPath.split('/').filter(Boolean);
 
   return (
@@ -504,7 +509,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
 
         <div className="inline-flex flex-wrap bg-[var(--bg-inset)] border border-[var(--border-default)] p-1 rounded-lg text-xs">
           {[
-            { id: 'volumes', label: 'Volumes & Pools' },
+            { id: 'volumes', label: showRaid ? 'Volumes & Pools' : 'Volumes & Disk' },
             { id: 'files', label: 'File Browser' },
             { id: 'shares', label: 'Folder bersama (SMB)' },
           ].filter(t => !readOnly || t.id === 'volumes').map((t) => (
@@ -522,6 +527,16 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
           ))}
         </div>
       </div>
+
+      {/* Host Capability Notice for VM / Desktop / WSL2 */}
+      {caps?.hostMode === 'vm-desktop' && caps.notice && (
+        <div
+          role="status"
+          className="kidea-panel border border-[var(--border-default)] bg-[var(--bg-inset)] px-4 py-3 text-xs text-[var(--text-secondary)]"
+        >
+          {caps.notice}
+        </div>
+      )}
 
       {/* TAB 1: Volumes & Pools */}
       {tab === 'volumes' && overview && (
@@ -642,21 +657,24 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
             </div>
           </div>
 
+          {showSmartAndUsb && (
           <div className="kidea-panel overflow-hidden">
             <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[var(--text-primary)]">
               <span className="inline-flex items-center gap-2">
                 <Database className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
                 <span>Physical drives, S.M.A.R.T & USB Eksternal</span>
               </span>
-              <button
-                type="button"
-                disabled={loadingSmart}
-                onClick={loadSmart}
-                className="kidea-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
-              >
-                <Activity className="w-3.5 h-3.5 text-[var(--accent)]" strokeWidth={1.6} />
-                <span>{loadingSmart ? 'Memeriksa...' : 'Periksa S.M.A.R.T'}</span>
-              </button>
+              {(!caps || caps.smart) && (
+                <button
+                  type="button"
+                  disabled={loadingSmart}
+                  onClick={loadSmart}
+                  className="kidea-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px]"
+                >
+                  <Activity className="w-3.5 h-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+                  <span>{loadingSmart ? 'Memeriksa...' : 'Periksa S.M.A.R.T'}</span>
+                </button>
+              )}
             </div>
             {smartNote && (
               <div className="px-4 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[11px] text-[var(--text-secondary)]">
@@ -721,7 +739,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                 </div>
                 );
               })}
-              {overview.pools.map((p) => (
+              {showRaid && overview.pools.map((p) => (
                 <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
                   <div>
                     <div className="font-mono font-medium text-[var(--text-primary)]">{p.name}</div>
@@ -739,6 +757,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
               ))}
             </div>
           </div>
+          )}
         </div>
       )}
 
@@ -856,6 +875,14 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
       {/* TAB 3: Network Shares */}
       {!readOnly && tab === 'shares' && overview && (
         <div className="space-y-3">
+          {!smbSupported && (
+            <div
+              role="status"
+              className="kidea-panel border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] px-4 py-3 text-xs text-[var(--text-primary)]"
+            >
+              SMB port 445 tidak tersedia pada mode host saat ini ({caps?.virtualization || caps?.hostMode}). Gunakan tab <strong>File Browser</strong> atau menu <strong>File Saya</strong> untuk transfer berkas melalui web.
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-[var(--text-secondary)] inline-flex items-center gap-2">
               <Share2 className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />

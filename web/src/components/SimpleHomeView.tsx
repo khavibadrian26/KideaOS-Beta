@@ -2,6 +2,7 @@
 import { memo } from 'react';
 import { ArrowRight, ChevronRight, CloudUpload, FolderClosed, HelpCircle, Activity, Network, Users } from 'lucide-react';
 import { formatBytes } from '../api';
+import { getHostModeLabel } from '../utils/runtimeMode';
 import type { NavPage, StorageOverview, SystemMetrics, UserAccount } from '../types';
 import type { BeginnerSetupState, SetupProgress } from '../utils/setupStore';
 import { storageSummary } from '../utils/storageSummary';
@@ -60,6 +61,12 @@ function SimpleHomeViewImpl({
           <div className="horizon-status" data-offline={!online}>
             <span>{online ? 'Terhubung' : 'Offline'}</span>
             <span>·</span><span title={metrics.hostname}>{serverName || metrics.hostname}</span>
+            {metrics.capabilities?.hostMode === 'vm-desktop' && (
+              <>
+                <span>·</span>
+                <span>{getHostModeLabel(metrics.capabilities.hostMode)}</span>
+              </>
+            )}
           </div>
           <h1 id="home-title">Selamat datang{firstName && ', ' + firstName}</h1>
           <p>{!online ? 'Koneksi ke perangkat terputus. Kapasitas yang ditampilkan adalah data terakhir.'

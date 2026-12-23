@@ -26,6 +26,7 @@ type Collector struct {
 	kernel       string
 	hostname     string
 	dockerOK     bool
+	capabilities HostCapabilities
 	prevNetRx    uint64
 	prevNetTx    uint64
 	prevNetTime  time.Time
@@ -47,15 +48,17 @@ func NewCollector() *Collector {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	dockerErr := exec.CommandContext(ctx, "docker", "info", "--format", "{{.ServerVersion}}").Run()
+	dockerOK := dockerErr == nil
 	c := &Collector{
-		cpuModel: readCPUModel(),
-		kernel:   readKernelVersion(),
-		hostname: host,
-		dockerOK: dockerErr == nil,
-		history:  make([]HistoryPoint, 0, 32),
-		logs:     make([]LogEntry, 0, 120),
-		subs:     make(map[chan SystemMetrics]struct{}),
-		wakeCh:   make(chan struct{}, 1),
+		cpuModel:     readCPUModel(),
+		kernel:       readKernelVersion(),
+		hostname:     host,
+		dockerOK:     dockerOK,
+		capabilities: ProbeHostCapabilities(dockerOK),
+		history:      make([]HistoryPoint, 0, 32),
+		logs:         make([]LogEntry, 0, 120),
+		subs:         make(map[chan SystemMetrics]struct{}),
+		wakeCh:       make(chan struct{}, 1),
 	}
 
 	c.AddLog("INFO", "kidead", fmt.Sprintf("KIDEA Server %s (%s) initialized on %s (%s/%s)", buildinfo.Version, buildinfo.Commit, host, runtime.GOOS, runtime.GOARCH))
@@ -301,6 +304,7 @@ func (c *Collector) sample() {
 		NetSupported:    netSupported,
 		NetInterfaces:   netIfaces,
 		DockerAvailable: c.dockerOK,
+		Capabilities:    c.capabilities,
 		HealthScore:     score,
 		HealthStatus:    status,
 		Version:         buildinfo.Version,
@@ -345,11 +349,19 @@ func (c *Collector) SetDockerAvailable(ok bool) {
 	c.mu.Lock()
 	changedToTrue := ok && !c.dockerOK
 	c.dockerOK = ok
+	c.capabilities.DockerApps = ok
 	c.current.DockerAvailable = ok
+	c.current.Capabilities = c.capabilities
 	if changedToTrue {
 		c.appendLogLocked("INFO", "docker-engine", "Docker Engine active via kidea-helper (isolated — kidea-svc without docker group)")
 	}
 	c.mu.Unlock()
+}
+
+func (c *Collector) Capabilities() HostCapabilities {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.capabilities
 }
 
 func (c *Collector) LogSeq() uint64 {

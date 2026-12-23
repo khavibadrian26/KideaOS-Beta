@@ -59,6 +59,20 @@ export interface LogEntry {
   message: string;
 }
 
+export type HostMode = 'bare-metal' | 'vm-desktop' | 'linux-package';
+
+export interface HostCapabilities {
+  hostMode: HostMode;
+  virtualization?: string;
+  smart: boolean;
+  raid: boolean;
+  usbPassthrough: boolean;
+  smbPort445: boolean;
+  powerControl: boolean;
+  dockerApps: boolean;
+  notice?: string;
+}
+
 export interface SystemMetrics {
   hostname: string;
   os: string;
@@ -79,6 +93,7 @@ export interface SystemMetrics {
   netSupported: boolean;
   netInterfaces?: NetInterface[];
   dockerAvailable: boolean;
+  capabilities?: HostCapabilities;
   healthScore: number;
   healthStatus: string;
   version: string;
@@ -440,6 +455,7 @@ export interface StorageOverview {
   shares: ShareConfig[];
   rootDir: string;
   smbStatus?: SMBRuntimeStatus;
+  capabilities?: HostCapabilities;
 }
 
 export interface PortSpec {

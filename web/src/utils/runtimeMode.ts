@@ -1,8 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import type { SystemMetrics } from '../types';
+import type { HostMode, SystemMetrics } from '../types';
 
 export type RuntimeMode = 'live' | 'preview' | 'offline' | 'unknown';
+
+export function getHostModeLabel(mode?: HostMode): string {
+  switch (mode) {
+    case 'bare-metal':
+      return 'Appliance Bare-Metal';
+    case 'vm-desktop':
+      return 'Server Pribadi (VM/Desktop)';
+    case 'linux-package':
+      return 'Paket Linux';
+    default:
+      return '';
+  }
+}
 
 export function isPreviewRuntime(metrics: SystemMetrics | null): boolean {
   return Boolean(

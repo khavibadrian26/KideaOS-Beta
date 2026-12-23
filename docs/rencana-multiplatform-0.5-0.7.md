@@ -128,7 +128,7 @@ Aplikasi host berbasis Tauri (berbagi komponen UI dengan `web/`) yang mengunduh 
 
 | Status | ID | Versi | Tugas | File/Direktori Utama | Kriteria Selesai (DoD) |
 |---|---|---|---|---|---|
-| [ ] | **MP-01** | 0.5 | Capability flags mode host (`bare-metal`, `vm-desktop`, `linux-package`) + UI menyembunyikan fitur tidak tersedia | `kidead/internal/system/`, `web/src/` | Unit test deteksi mode lulus; UI pada mode VM tidak menampilkan SMART/RAID. |
+| [x] | **MP-01** | 0.5 | Capability flags mode host (`bare-metal`, `vm-desktop`, `linux-package`) + UI menyembunyikan fitur tidak tersedia | `kidead/internal/system/`, `web/src/` | Unit test deteksi mode lulus; UI pada mode VM tidak menampilkan SMART/RAID. |
 | [ ] | **MP-02** | 0.5 | ISO `x86_64` hybrid UEFI+BIOS siap flash USB + pemilih disk yang jelas | `iso/` | Boot UEFI & BIOS lulus di QEMU (`iso/test-boot.sh`) dan 1 mini PC fisik dari USB hasil `dd`/Etcher. |
 | [ ] | **MP-03** | 0.5 | Image Raspberry Pi 4/5 siap boot + perluasan rootfs otomatis + QR konsol | `images/arm64/rpi/` | Boot fisik Pi 4 & Pi 5 dari SSD USB, login dari HP, reboot, dan berkas tetap ada. |
 | [ ] | **MP-04** | 0.5 | Konfigurasi awal `kidea-firstboot.json` pada partisi `KIDEA-BOOT` | `kidead/firstboot.go`, `kidead/firstboot_test.go` | Tes membuktikan input tidak valid ditolak dan kredensial dihapus setelah dipakai. |
