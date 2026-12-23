@@ -13,6 +13,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -43,6 +44,9 @@ import './ApplicationsView.css';
 const AppUninstallDialog = lazy(() =>
   import('./ui/AppUninstallDialog').then((m) => ({ default: m.AppUninstallDialog }))
 );
+const ConfirmDialog = lazy(() =>
+  import('./ui/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog }))
+);
 const CustomAppModal = lazy(() =>
   import('./ui/CustomAppModal').then((m) => ({ default: m.CustomAppModal }))
 );
@@ -60,6 +64,7 @@ interface ApplicationsViewProps {
   activeJobs: Record<string, { event: AppJobEvent | null; lines: string[] }>;
   onStartInstallJob: (req: InstallRequest) => Promise<void>;
   onUpdateAppJob: (id: string) => Promise<void>;
+  onRollbackAppJob?: (id: string) => Promise<void>;
   onUninstallAppJob: (id: string, deleteData: boolean) => Promise<void>;
   onSyncStore: () => Promise<void>;
   onTrackJob: (jobId: string, appId: string) => void;
@@ -102,6 +107,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   activeJobs,
   onStartInstallJob,
   onUpdateAppJob,
+  onRollbackAppJob,
   onUninstallAppJob,
   onSyncStore,
   onTrackJob,
@@ -122,6 +128,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   const [customOpen, setCustomOpen] = useState(false);
   const [lastCustomAppId, setLastCustomAppId] = useState<string | null>(null);
   const [uninstallTarget, setUninstallTarget] = useState<AppItem | null>(null);
+  const [rollbackTarget, setRollbackTarget] = useState<AppItem | null>(null);
 
   // Detail preflight & customization state
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
@@ -780,6 +787,55 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
             {/* Live Install / Update Progress */}
             {selectedJob && (
               <AppInstallProgress event={selectedJob.event} lines={selectedJob.lines} />
+            )}
+
+            {/* Controlled Version, Candidate Update & Rollback Panel */}
+            {selectedApp.installed && (
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="space-y-1 min-w-0">
+                  <div className="font-medium text-[var(--text-primary)]">
+                    Versi & Pembaruan Terkendali
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)] break-all">
+                    Terpasang: {selectedApp.installedImage || selectedApp.image}
+                  </div>
+                  {selectedApp.updateAvailable && selectedApp.candidateImage && (
+                    <div className="font-mono text-[11px] text-[var(--accent)] break-all">
+                      Kandidat baru: {selectedApp.candidateImage}
+                    </div>
+                  )}
+                  {selectedApp.rollbackAvailable && selectedApp.rollbackTargetImage && (
+                    <div className="text-[11px] text-[var(--text-muted)] break-all">
+                      Cadangan rollback: <span className="font-mono">{selectedApp.rollbackTargetImage}</span>
+                      {selectedApp.rollbackCapturedAt ? ` · ${selectedApp.rollbackCapturedAt}` : ''}
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedApp.updateAvailable && (
+                    <button
+                      type="button"
+                      disabled={selectedBusy || !canMutateDocker}
+                      onClick={() => onUpdateAppJob(selectedApp.id)}
+                      className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span>Terapkan Pembaruan</span>
+                    </button>
+                  )}
+                  {selectedApp.rollbackAvailable && onRollbackAppJob && (
+                    <button
+                      type="button"
+                      disabled={selectedBusy || !canMutateDocker}
+                      onClick={() => setRollbackTarget(selectedApp)}
+                      className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span>Pulihkan Versi Sebelumnya</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
 
             {/* Honest Status / Compatibility Banners */}
@@ -1457,6 +1513,29 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
             busy={Boolean(uninstallTarget && busyAppId === uninstallTarget.id)}
             onCancel={() => setUninstallTarget(null)}
             onConfirm={handleConfirmUninstall}
+          />
+        </Suspense>
+      )}
+
+      {rollbackTarget && onRollbackAppJob && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            open={Boolean(rollbackTarget)}
+            title={`Pulihkan ${rollbackTarget.name} ke versi sebelumnya?`}
+            description={`Image akan dikembalikan ke ${rollbackTarget.rollbackTargetImage || 'versi sebelumnya'} beserta cadangan data AppData yang diambil pada ${rollbackTarget.rollbackCapturedAt || 'sebelum pembaruan'}.`}
+            confirmLabel="Pulihkan Sekarang"
+            cancelLabel="Batal"
+            onCancel={() => setRollbackTarget(null)}
+            onConfirm={async () => {
+              const target = rollbackTarget;
+              setRollbackTarget(null);
+              try {
+                await onRollbackAppJob(target.id);
+                onToast('info', `Memulai rollback ${target.name}...`);
+              } catch (err) {
+                onToast('error', err instanceof Error ? err.message : 'Gagal memulai rollback.');
+              }
+            }}
           />
         </Suspense>
       )}

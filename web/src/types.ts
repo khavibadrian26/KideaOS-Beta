@@ -554,6 +554,12 @@ export interface AppItem {
   port: number;
   ramEstimateMB: number;
   installed: boolean;
+  installedImage?: string;
+  candidateImage?: string;
+  updateAvailable?: boolean;
+  rollbackAvailable?: boolean;
+  rollbackTargetImage?: string;
+  rollbackCapturedAt?: string;
   status: 'available' | 'running' | 'stopped' | 'error' | 'unavailable' | 'unknown';
   composeYaml: string;
   recentLogs: string[];

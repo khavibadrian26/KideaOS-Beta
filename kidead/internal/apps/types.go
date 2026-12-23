@@ -79,9 +79,15 @@ type AppItem struct {
 	ArchCompatible    bool         `json:"archCompatible"`
 	TipsBeforeInstall string       `json:"tipsBeforeInstall,omitempty"`
 	AppDataPath       string       `json:"appDataPath,omitempty"`
-	PortMappings      []PortSpec   `json:"portMappings,omitempty"`
-	VolumeMappings    []VolumeSpec `json:"volumeMappings,omitempty"`
-	EnvVars           []EnvVarSpec `json:"envVars,omitempty"`
+	PortMappings        []PortSpec   `json:"portMappings,omitempty"`
+	VolumeMappings      []VolumeSpec `json:"volumeMappings,omitempty"`
+	EnvVars             []EnvVarSpec `json:"envVars,omitempty"`
+	InstalledImage      string       `json:"installedImage,omitempty"`
+	CandidateImage      string       `json:"candidateImage,omitempty"`
+	UpdateAvailable     bool         `json:"updateAvailable,omitempty"`
+	RollbackAvailable   bool         `json:"rollbackAvailable,omitempty"`
+	RollbackTargetImage string       `json:"rollbackTargetImage,omitempty"`
+	RollbackCapturedAt  string       `json:"rollbackCapturedAt,omitempty"`
 }
 
 type StoreStatus struct {
@@ -161,6 +167,11 @@ type InstallRequest struct {
 type UninstallRequest struct {
 	ID         string `json:"id"`
 	DeleteData bool   `json:"deleteData"`
+}
+
+type UpdateRequest struct {
+	ID          string `json:"id"`
+	TargetImage string `json:"targetImage,omitempty"`
 }
 
 type CustomAppRequest struct {

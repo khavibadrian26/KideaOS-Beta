@@ -584,6 +584,14 @@ export function App() {
     [trackAppJob]
   );
 
+  const handleRollbackAppJob = useCallback(
+    async (id: string) => {
+      const res = await api.rollbackAppJob(id);
+      trackAppJob(res.jobId, id);
+    },
+    [trackAppJob]
+  );
+
   const handleUninstallAppJob = useCallback(
     async (id: string, deleteData: boolean) => {
       const res = await api.uninstallAppJob(id, deleteData);
@@ -946,6 +954,7 @@ export function App() {
               activeJobs={activeJobs}
               onStartInstallJob={handleStartInstallJob}
               onUpdateAppJob={handleUpdateAppJob}
+              onRollbackAppJob={handleRollbackAppJob}
               onUninstallAppJob={handleUninstallAppJob}
               onSyncStore={handleSyncStore}
               onTrackJob={trackAppJob}
@@ -1040,6 +1049,7 @@ export function App() {
               compact={settings.compactTables}
               onAppAction={handleAppAction}
               onUpdateAppJob={handleUpdateAppJob}
+              onRollbackAppJob={handleRollbackAppJob}
               onUninstallAppJob={handleUninstallAppJob}
               onInspectApp={handleInspectApp}
               onNavigate={handleNavigate}
@@ -1188,6 +1198,7 @@ export function App() {
       activeJobs,
       handleStartInstallJob,
       handleUpdateAppJob,
+      handleRollbackAppJob,
       handleUninstallAppJob,
       handleSyncStore,
       trackAppJob,

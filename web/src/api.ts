@@ -329,8 +329,13 @@ export const api = {
       { method: 'POST', body: JSON.stringify(payload) },
       LONG_TIMEOUT_MS
     ),
-  updateAppJob: (id: string) =>
+  updateAppJob: (id: string, targetImage?: string) =>
     request<{ ok: boolean; jobId: string; appId: string }>('/api/appstore/update', {
+      method: 'POST',
+      body: JSON.stringify(targetImage ? { id, targetImage } : { id }),
+    }, LONG_TIMEOUT_MS),
+  rollbackAppJob: (id: string) =>
+    request<{ ok: boolean; jobId: string; appId: string }>('/api/appstore/rollback', {
       method: 'POST',
       body: JSON.stringify({ id }),
     }, LONG_TIMEOUT_MS),

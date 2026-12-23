@@ -38,6 +38,9 @@ type Store struct {
 	catalog           *CatalogManager
 	jobs              *JobManager
 	portProbe         PortProbeFunc
+	healthCheck       func(ctx context.Context, app AppItem) error
+	healthTimeout     time.Duration
+	healthInterval    time.Duration
 	logFn             func(level, source, msg string)
 	dockerStatesMu    sync.Mutex
 	dockerStates      map[string]string
@@ -79,9 +82,12 @@ func NewStore(dataDir string, dockerActive bool, logFn func(level, source, msg s
 		dockerActive: dockerActive,
 		composeBin:   composeBin,
 		catalog:      NewCatalogManager(dataDir, appDataDir, hostArch, defaultCatalog(hostArch, appDataDir), logFn),
-		jobs:         NewJobManager(),
-		portProbe:    defaultHostPortProbe,
-		logFn:        logFn,
+		jobs:           NewJobManager(),
+		portProbe:      defaultHostPortProbe,
+		healthCheck:    defaultAppHealthCheck,
+		healthTimeout:  30 * time.Second,
+		healthInterval: 500 * time.Millisecond,
+		logFn:          logFn,
 	}
 	s.loadState()
 	return s
@@ -543,6 +549,18 @@ func (s *Store) mergedAppsLocked() []AppItem {
 				}
 				EnrichAppMetadata(&merged, s.hostArch, s.appDataDir)
 			}
+			if st.Installed {
+				merged.InstalledImage = st.Image
+				if !st.Custom && cat.Image != "" {
+					merged.CandidateImage = cat.Image
+					merged.UpdateAvailable = st.Image != cat.Image
+				}
+				if rm := s.readRollbackManifest(st.ID); rm != nil {
+					merged.RollbackAvailable = true
+					merged.RollbackTargetImage = rm.PreviousImage
+					merged.RollbackCapturedAt = rm.CapturedAt
+				}
+			}
 			out = append(out, merged)
 		} else {
 			out = append(out, cat)
@@ -555,6 +573,14 @@ func (s *Store) mergedAppsLocked() []AppItem {
 		}
 		if st.Installed || st.Custom || st.ComposeModified {
 			EnrichAppMetadata(&st, s.hostArch, s.appDataDir)
+			if st.Installed {
+				st.InstalledImage = st.Image
+				if rm := s.readRollbackManifest(st.ID); rm != nil {
+					st.RollbackAvailable = true
+					st.RollbackTargetImage = rm.PreviousImage
+					st.RollbackCapturedAt = rm.CapturedAt
+				}
+			}
 			out = append(out, st)
 		}
 	}

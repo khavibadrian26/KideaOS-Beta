@@ -751,6 +751,28 @@ func main() {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
+		var req apps.UpdateRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		jobID, err := appStore.StartUpdateJobWithOptions(req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok":    true,
+			"jobId": jobID,
+			"appId": req.ID,
+		})
+	}))
+
+	mux.HandleFunc("/api/appstore/rollback", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
 		var req struct {
 			ID string `json:"id"`
 		}
@@ -758,7 +780,7 @@ func main() {
 			writeErr(w, http.StatusBadRequest, "invalid json")
 			return
 		}
-		jobID, err := appStore.StartUpdateJob(req.ID)
+		jobID, err := appStore.StartRollbackJob(req.ID)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
