@@ -7,7 +7,9 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,7 +69,6 @@ func TestNativeEncryptedBackupRetentionAndVerifiedRestore(t *testing.T) {
 			t.Fatalf("unexpected snapshot metadata: %+v", s)
 		}
 		snaps = append(snaps, s)
-		time.Sleep(1100 * time.Millisecond) // distinct 1-sec archive filename stamp
 	}
 
 	st := mgr.Status(ctx)
@@ -110,6 +111,183 @@ func TestNativeEncryptedBackupRetentionAndVerifiedRestore(t *testing.T) {
 	_ = f.Close()
 	if _, err := mgr.RestoreSnapshot(ctx, latestSnap.ID, "", false); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatalf("expected SHA-256 integrity failure on tampered archive, got: %v", err)
+	}
+}
+
+func TestBackupRejectsMissingOrEmptySource(t *testing.T) {
+	for _, makeSource := range []bool{false, true} {
+		t.Run(map[bool]string{false: "missing", true: "empty"}[makeSource], func(t *testing.T) {
+			data := t.TempDir()
+			nas := filepath.Join(data, "nas")
+			if makeSource {
+				if err := os.MkdirAll(filepath.Join(nas, "Documents"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mgr := NewManager(data, nas, nil)
+			job, err := mgr.UpsertJob(BackupJobRequest{Name: "Documents", TargetPath: "/Backups/Archive"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			snap, err := mgr.RunJob(context.Background(), job.ID)
+			if err == nil || snap.Status != "failed" || snap.ArchivePath != "" {
+				t.Fatalf("expected a failed backup with no archive, got %+v, %v", snap, err)
+			}
+			if _, err := mgr.RestoreSnapshot(context.Background(), snap.ID, "", true); err == nil {
+				t.Fatal("a failed backup must not receive a verified restore")
+			}
+		})
+	}
+}
+
+func TestBackupReloadMakesInterruptedJobRetryableAndClearsLegacyVerification(t *testing.T) {
+	data := t.TempDir()
+	nas := filepath.Join(data, "nas")
+	source := filepath.Join(nas, "Documents")
+	if err := os.MkdirAll(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "note.txt"), []byte("backup after restart"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(data, nas, nil)
+	job, err := mgr.UpsertJob(BackupJobRequest{Name: "Documents", TargetPath: "/Backups/Archive"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := mgr.jobs[job.ID]
+	saved.LastStatus = "running"
+	mgr.jobs[job.ID] = saved
+	for _, engine := range []string{"native", "restic", "rclone"} {
+		mgr.snapshots = append(mgr.snapshots, BackupSnapshot{
+			ID: engine + "-legacy", Engine: engine, Status: "completed", VerifiedRestoreAt: "2026-12-17T01:00:00Z",
+		})
+	}
+	if err := mgr.saveLocked(); err != nil {
+		t.Fatal(err)
+	}
+	mgr = NewManager(data, nas, nil)
+	ctx := context.Background()
+	if last := mgr.ListJobs()[0]; last.LastStatus != "error" || last.LastError == "" {
+		t.Fatalf("stale running job was not reset: %+v", last)
+	}
+	for _, snap := range mgr.Status(ctx)["snapshots"].([]BackupSnapshot) {
+		if snap.VerifiedRestoreAt != "" || snap.RestoreBlockedReason == "" {
+			t.Fatalf("old verification was accepted: %+v", snap)
+		}
+		if _, err := mgr.RestoreSnapshot(ctx, snap.ID, "", false); err == nil {
+			t.Fatalf("unidentified snapshot version accepted: %+v", snap)
+		}
+	}
+	if snap, err := mgr.RunJob(ctx, job.ID); err != nil || snap.FileCount != 1 {
+		t.Fatalf("retry after restart failed: %+v %v", snap, err)
+	}
+}
+
+func TestExternalBackupRestoresTheSelectedVersion(t *testing.T) {
+	for _, engine := range []string{"restic", "rclone"} {
+		t.Run(engine, func(t *testing.T) {
+			if _, err := exec.LookPath(engine); err != nil {
+				t.Skipf("%s is not on PATH", engine)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			data := t.TempDir()
+			nas := filepath.Join(data, "nas")
+			source := filepath.Join(nas, "Documents")
+			if err := os.MkdirAll(source, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(data, "external-storage")
+			if engine == "rclone" {
+				config := filepath.Join(data, "rclone.conf")
+				if err := os.WriteFile(config, []byte("[kideaaudit]\ntype = local\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("RCLONE_CONFIG", config)
+				target = "kideaaudit:" + filepath.ToSlash(target)
+			}
+
+			mgr := NewManager(data, nas, nil)
+			job, err := mgr.UpsertJob(BackupJobRequest{
+				Name: "Versioned", TargetPath: target, Engine: engine, KeepLast: 2,
+				Encrypted: true, Passphrase: "test-backup-password",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var snaps []BackupSnapshot
+			for _, body := range []string{"versi lama", "versi baru"} {
+				if err := os.WriteFile(filepath.Join(source, "note.txt"), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				snap, err := mgr.RunJob(ctx, job.ID)
+				if err != nil || snap.FileCount != 1 {
+					t.Fatalf("backup %q failed: %+v, %v", body, snap, err)
+				}
+				snaps = append(snaps, snap)
+			}
+			mgr = NewManager(data, nas, nil)
+			for i, body := range []string{"versi lama", "versi baru"} {
+				result, err := mgr.RestoreSnapshot(ctx, snaps[i].ID, "", false)
+				if err != nil || result.FilesRestored != 1 {
+					t.Fatalf("restore %q failed: %+v, %v", body, result, err)
+				}
+				root := filepath.Join(nas, filepath.FromSlash(strings.TrimPrefix(result.RestoredPath, "/")))
+				var got []byte
+				if err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+					if err == nil && entry.Name() == "note.txt" {
+						got, err = os.ReadFile(path)
+					}
+					return err
+				}); err != nil || string(got) != body {
+					t.Fatalf("selected version differs: %q, want %q, error %v", got, body, err)
+				}
+			}
+			if engine == "restic" {
+				other, err := mgr.UpsertJob(BackupJobRequest{
+					Name: "Unrelated", TargetPath: target, Engine: engine, Passphrase: "test-backup-password",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				otherSnap, err := mgr.RunJob(ctx, other.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := mgr.RunJob(ctx, job.ID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := mgr.RestoreSnapshot(ctx, otherSnap.ID, "", false); err != nil {
+					t.Fatalf("retention affected another job in the same repository: %v", err)
+				}
+				if _, err := mgr.RestoreSnapshot(ctx, snaps[0].ID, "", false); err == nil {
+					t.Fatal("oldest snapshot is still available after retention")
+				}
+			}
+		})
+	}
+}
+
+func TestArchiveRejectsDuplicateDestinationFile(t *testing.T) {
+	tmp := t.TempDir()
+	archive := filepath.Join(tmp, "duplicate.tar.gz")
+	out, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := gzip.NewWriter(out)
+	tw := tar.NewWriter(gw)
+	for i := 0; i < 2; i++ {
+		if err := tw.WriteHeader(&tar.Header{Name: "same.txt", Typeflag: tar.TypeReg, Mode: 0o644}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(tw.Close(), gw.Close(), out.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := extractTarGzSafely(archive, filepath.Join(tmp, "restore"), false); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("duplicate entry did not fail with file already exists: %v", err)
 	}
 }
 

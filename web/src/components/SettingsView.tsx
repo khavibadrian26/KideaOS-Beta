@@ -27,7 +27,7 @@ const API_ENDPOINTS = [
   { method: 'GET', path: '/api/system/metrics', desc: 'Host CPU, memory, disk, interfaces, and health snapshot' },
   { method: 'GET', path: '/api/system/stream', desc: 'Server-Sent Events (SSE) real-time telemetry stream (2s)' },
   { method: 'GET/POST/DEL', path: '/api/storage/files', desc: 'NAS file browser directory listing, read, write, mkdir, delete' },
-  { method: 'GET/POST/DEL', path: '/api/storage/shares', desc: 'SMB/NFS network share configurations & allowed user access' },
+  { method: 'GET/POST/DEL', path: '/api/storage/shares', desc: 'Konfigurasi folder SMB dan izin pengguna' },
   { method: 'POST', path: '/api/storage/shares/sync', desc: 'Sync enabled SMB shares to Samba via kidea-helper' },
   { method: 'POST', path: '/api/storage/smb-users', desc: 'Manage isolated Samba user passwords via kidea-helper' },
   { method: 'GET', path: '/api/storage/smart', desc: 'Inspect drive S.M.A.R.T health telemetry via kidea-helper' },
@@ -238,6 +238,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span className="text-[var(--text-secondary)]">Version</span>
               <span className="font-mono text-[var(--text-primary)]">v{metrics.version}</span>
             </div>
+            {metrics.buildCommit && (
+              <div className="py-2 flex flex-wrap justify-between gap-1">
+                <span className="text-[var(--text-secondary)]">Build server</span>
+                <span className="font-mono break-all">{metrics.buildCommit}{metrics.buildTime && ' · ' + metrics.buildTime}</span>
+              </div>
+            )}
             <div className="py-2 flex justify-between">
               <span className="text-[var(--text-secondary)]">Hostname</span>
               <span className="font-mono text-[var(--text-primary)]">{metrics.hostname}</span>

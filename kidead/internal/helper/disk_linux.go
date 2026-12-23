@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 func resolveAbsBinary(configured string, fallbacks ...string) (string, error) {
@@ -97,12 +99,57 @@ func (e *LinuxExecutor) DiskSMART(ctx context.Context, params helperproto.DiskSM
 	}, nil
 }
 
+// The helper runs in a private mount namespace under ProtectSystem=strict.
+// Ask the service manager to create the mount where the daemon can see it.
+func usbMountTool(configured, fallback string) (string, bool, error) {
+	if _, err := os.Stat("/run/systemd/system"); err == nil && configured == "" {
+		bin, err := resolveAbsBinary("", "/usr/bin/systemd-mount", "/bin/systemd-mount")
+		return bin, true, err
+	}
+	bin, err := resolveAbsBinary(configured, "/usr/bin/"+fallback, "/bin/"+fallback)
+	return bin, false, err
+}
+
+func prepareUSBBackupFolder(candidate ValidatedUSBMount) error {
+	var expected, actual unix.Stat_t
+	if err := unix.Stat(candidate.DevicePath, &expected); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(candidate.MountPoint)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := unix.Fstat(int(dir.Fd()), &actual); err != nil || actual.Dev != expected.Rdev {
+		return fmt.Errorf("volume belum terlihat pada titik pasang")
+	}
+	const folder = "kidea-backups"
+	if err := root.Mkdir(folder, 0o700); err != nil {
+		if os.IsExist(err) {
+			return nil
+		}
+		return err
+	}
+	// Only a newly created directory may change owner. Preserve existing USB data.
+	created, err := root.Open(folder)
+	if err != nil {
+		return err
+	}
+	defer created.Close()
+	return created.Chown(resolveKideaServiceIDs())
+}
+
 func (e *LinuxExecutor) USBMount(ctx context.Context, params helperproto.USBMountParams) (helperproto.USBMountResult, error) {
 	lsblkBin, err := resolveAbsBinary(e.LsblkPath, "/usr/bin/lsblk", "/bin/lsblk")
 	if err != nil {
 		return helperproto.USBMountResult{}, err
 	}
-	mountBin, err := resolveAbsBinary(e.MountPath, "/usr/bin/mount", "/bin/mount")
+	mountBin, managed, err := usbMountTool(e.MountPath, "mount")
 	if err != nil {
 		return helperproto.USBMountResult{}, err
 	}
@@ -146,7 +193,11 @@ func (e *LinuxExecutor) USBMount(ctx context.Context, params helperproto.USBMoun
 		opts = fmt.Sprintf("nosuid,nodev,noexec,uid=%d,gid=%d,umask=0007", uid, gid)
 	}
 
-	mountCmd := exec.CommandContext(ctx, mountBin, "-t", candidate.Filesystem, "-o", opts, candidate.DevicePath, candidate.MountPoint)
+	args := []string{"-t", candidate.Filesystem, "-o", opts, candidate.DevicePath, candidate.MountPoint}
+	if managed {
+		args = append([]string{"--no-ask-password", "--collect", "--automount=no", "--fsck=no"}, args...)
+	}
+	mountCmd := exec.CommandContext(ctx, mountBin, args...)
 	mountCmd.Env = cleanEnv()
 	if out, err := mountCmd.CombinedOutput(); err != nil {
 		_ = os.Remove(candidate.MountPoint)
@@ -157,12 +208,19 @@ func (e *LinuxExecutor) USBMount(ctx context.Context, params helperproto.USBMoun
 		return helperproto.USBMountResult{}, fmt.Errorf("gagal memasang %s: %w", candidate.DevicePath, err)
 	}
 
+	detail := fmt.Sprintf("Drive USB %s (%s) terpasang di %s.", candidate.Device, candidate.Filesystem, candidate.MountPoint)
+	switch candidate.Filesystem {
+	case "ext4", "xfs", "btrfs":
+		if err := prepareUSBBackupFolder(candidate); err != nil {
+			detail += " Folder cadangan belum siap untuk penulisan: " + err.Error()
+		}
+	}
 	return helperproto.USBMountResult{
 		Device:     candidate.Device,
 		MountPoint: candidate.MountPoint,
 		Filesystem: candidate.Filesystem,
 		Mounted:    true,
-		Detail:     fmt.Sprintf("Drive USB %s (%s) terpasang di %s.", candidate.Device, candidate.Filesystem, candidate.MountPoint),
+		Detail:     detail,
 	}, nil
 }
 
@@ -170,7 +228,7 @@ func (e *LinuxExecutor) USBUnmount(ctx context.Context, params helperproto.USBUn
 	if err := helperproto.ValidateUSBMountPoint(params.MountPoint); err != nil {
 		return helperproto.USBUnmountResult{}, err
 	}
-	umountBin, err := resolveAbsBinary(e.UmountPath, "/usr/bin/umount", "/bin/umount")
+	umountBin, managed, err := usbMountTool(e.UmountPath, "umount")
 	if err != nil {
 		return helperproto.USBUnmountResult{}, err
 	}
@@ -185,7 +243,11 @@ func (e *LinuxExecutor) USBUnmount(ctx context.Context, params helperproto.USBUn
 		return helperproto.USBUnmountResult{}, fmt.Errorf("titik pasang tidak valid: %s", params.MountPoint)
 	}
 
-	cmd := exec.CommandContext(ctx, umountBin, params.MountPoint)
+	args := []string{params.MountPoint}
+	if managed {
+		args = []string{"--no-ask-password", "--umount", params.MountPoint}
+	}
+	cmd := exec.CommandContext(ctx, umountBin, args...)
 	cmd.Env = cleanEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		msg := strings.TrimSpace(string(out))

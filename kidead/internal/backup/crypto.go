@@ -86,6 +86,12 @@ func EncryptFile(srcPath, dstPath, passphrase string) error {
 	}
 	defer in.Close()
 
+	return stageBackupFile(dstPath, func(out *os.File) error {
+		return encryptArchive(in, out, passphrase)
+	})
+}
+
+func encryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 	salt := make([]byte, pbkdf2SaltLen)
 	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
 		return err
@@ -105,14 +111,7 @@ func EncryptFile(srcPath, dstPath, passphrase string) error {
 		return err
 	}
 
-	out, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
 	bw := bufio.NewWriterSize(out, 128*1024)
-	defer func() {
-		_ = out.Close()
-	}()
 
 	// Write header: magic (9) | salt (16) | baseNonce (12) | chunkSize uint32 (4)
 	if _, err := bw.Write([]byte(encMagic)); err != nil {
@@ -167,23 +166,25 @@ func EncryptFile(srcPath, dstPath, passphrase string) error {
 		}
 	}
 
-	if err := bw.Flush(); err != nil {
-		return err
-	}
-	return out.Close()
+	return bw.Flush()
 }
 
 // DecryptFile decrypts an AES-256-GCM archive created by EncryptFile and verifies integrity and final framing.
 func DecryptFile(srcPath, dstPath, passphrase string) error {
-	if passphrase == "" {
-		return errors.New("kata sandi diperlukan untuk mendekripsi backup")
-	}
 	in, err := os.Open(srcPath)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	return stageBackupFile(dstPath, func(out *os.File) error {
+		return decryptArchive(in, out, passphrase)
+	})
+}
 
+func decryptArchive(in io.Reader, out io.Writer, passphrase string) error {
+	if passphrase == "" {
+		return errors.New("kata sandi diperlukan untuk mendekripsi backup")
+	}
 	br := bufio.NewReaderSize(in, 128*1024)
 	header := make([]byte, len(encMagic)+pbkdf2SaltLen+baseNonceLen+4)
 	if _, err := io.ReadFull(br, header); err != nil {
@@ -208,14 +209,6 @@ func DecryptFile(srcPath, dstPath, passphrase string) error {
 	if err != nil {
 		return err
 	}
-
-	out, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = out.Close()
-	}()
 
 	maxFrame := int(chunkSize) + aead.Overhead()
 	var chunkIdx uint64
@@ -264,5 +257,5 @@ func DecryptFile(srcPath, dstPath, passphrase string) error {
 		}
 	}
 
-	return out.Close()
+	return nil
 }

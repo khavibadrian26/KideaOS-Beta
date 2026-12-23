@@ -15,19 +15,24 @@ Panduan ini menjelaskan cara memasang **KIDEA OS** di server atau SBC Linux yang
 
 ---
 
-## 2. Instalasi Cepat Satu Baris (GitHub Releases)
+## 2. Instalasi dari GitHub Releases
 
-Jalankan perintah berikut sebagai user dengan akses `sudo` di terminal server Anda:
+Semua artefak rilis — skrip `install-kidea.sh`, tarball `kidea-os-linux-amd64.tar.gz`, tarball `kidea-os-linux-arm64.tar.gz`, ISO `KIDEA-OS-<versi>-<sha12>-amd64.iso`, `manifest.json`, dan checksum `.sha256` — tersedia di satu halaman: [GitHub Releases KideaOS-Beta](https://github.com/khavibadrian26/KideaOS-Beta/releases).
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash
-```
-
-Untuk mengunci ke versi rilis tertentu (misalnya `v0.3.0`):
+Untuk mengunci ke tag rilis tertentu (termasuk kandidat pra-rilis seperti `v0.4.0-beta.1`), unduh skrip dari tag tersebut lalu jalankan dengan `--version`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash -s -- --version v0.3.0
+curl -fsSL https://github.com/khavibadrian26/KideaOS-Beta/releases/download/<tag>/install-kidea.sh -o install-kidea.sh &&
+  sudo bash ./install-kidea.sh --version <tag>
 ```
+
+Untuk pemasangan baru dari ISO `amd64` (UEFI/BIOS), unduh `KIDEA-OS-<versi>-<sha12>-amd64.iso` beserta berkas `.sha256`-nya, lalu verifikasi sebelum menulis ke USB:
+
+```bash
+sha256sum -c KIDEA-OS-<versi>-<sha12>-amd64.iso.sha256
+```
+
+Setelah pemasangan selesai, cocokkan identitas build (`Version`, `BuildCommit`, dan `BuildTime`) di menu **Settings** dashboard dan `/etc/kidea-release` dengan isi `manifest.json` pada halaman rilis. Jika skrip atau arsip mengembalikan HTTP 404 (misalnya rilis publik belum diterbitkan), gunakan [paket lokal](#3-instalasi-dari-paket-lokal).
 
 Secara default, installer akan:
 1. Mendeteksi arsitektur CPU (`amd64` atau `arm64`) dan memverifikasi kompatibilitas ELF binary.
@@ -39,14 +44,16 @@ Secara default, installer akan:
 
 ---
 
-## 3. Mode Offline / Tarball Lokal (`--tarball`)
+## 3. Instalasi dari Paket Lokal
 
-Jika server tidak memiliki akses ke GitHub Releases atau Anda ingin memasang hasil build lokal:
+Siapkan skrip `scripts/install-kidea.sh`, arsip yang sesuai, dan file checksum `.sha256`. Paket KIDEA dibaca dari disk. Pemasangan Docker dan Samba tetap dapat memerlukan akses APT jika dependensinya belum tersedia.
 
 ```bash
-sha256sum -c kidea-os-linux-amd64.tar.gz.sha256   # atau linux-arm64
-sudo bash scripts/install-kidea.sh --tarball ./kidea-os-linux-amd64.tar.gz
+sha256sum -c kidea-os-linux-amd64.tar.gz.sha256 &&
+  sudo bash scripts/install-kidea.sh --tarball ./kidea-os-linux-amd64.tar.gz
 ```
+
+Pada target ARM64, gunakan nama arsip dan checksum yang memuat `arm64`.
 
 Atau langsung dari folder hasil build `dist-linux/`:
 

@@ -210,10 +210,10 @@ export const RemoteAccessPanel: React.FC<RemoteAccessPanelProps> = ({
           <div>
             <h2 className="kidea-widget-title flex items-center gap-2 text-[var(--text-primary)]">
               <Smartphone className="w-4 h-4 text-[var(--accent)]" strokeWidth={1.6} />
-              <span>Akses dari HP & Aplikasi PWA</span>
+              <span>Hubungkan HP atau perangkat lain</span>
             </h2>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Pindai kode QR dari kamera HP untuk membuka file, backup, atau pantau CCTV dari mana saja.
+              Sambungkan HP ke jaringan yang sama, lalu pindai QR. Periksa alamat dan sertifikat server sebelum masuk.
             </p>
           </div>
           <button
@@ -292,29 +292,22 @@ export const RemoteAccessPanel: React.FC<RemoteAccessPanelProps> = ({
                   className="kidea-btn-primary inline-flex items-center gap-1.5 px-3.5 min-h-[38px] text-xs font-medium"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{pwa.canPrompt ? 'Pasang Aplikasi di Perangkat Ini' : 'Cara Pasang di HP (PWA)'}</span>
+                  <span>{pwa.canPrompt ? 'Pasang Aplikasi di Perangkat Ini' : 'Cara memasang di perangkat ini'}</span>
                 </button>
               )}
             </div>
 
+            {!pwa.isInstalled && (pwa.workerError || !pwa.isSecureContext) && (
+              <p role="status" className="text-xs text-[var(--status-warning)]">
+                {pwa.workerError
+                  ? 'Browser gagal mendaftarkan aplikasi web. Periksa koneksi dan pastikan sertifikat HTTPS server dipercaya perangkat ini, lalu muat ulang.'
+                  : 'Pemasangan aplikasi web memerlukan koneksi HTTPS tepercaya. Jangan kirim kata sandi melalui HTTP di jaringan.'}
+              </p>
+            )}
             {showPwaGuide && !pwa.isInstalled && (
               <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-3 text-xs text-[var(--text-secondary)] space-y-1.5">
-                {pwa.isIos ? (
-                  <p>
-                    <strong className="text-[var(--text-primary)]">iPhone / iPad (Safari):</strong> buka URL di atas via Safari, ketuk tombol{' '}
-                    <strong>Bagikan (Share)</strong>, lalu pilih <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong>.
-                  </p>
-                ) : (
-                  <p>
-                    <strong className="text-[var(--text-primary)]">Android (Chrome / Edge):</strong> buka menu browser{' '}
-                    <strong>⋮</strong> lalu ketuk <strong>Pasang aplikasi / Tambahkan ke layar utama</strong>.
-                  </p>
-                )}
-                {!pwa.isSecureContext && (
-                  <p className="text-[11px] text-[var(--status-warning)]">
-                    Catatan: tombol instalasi otomatis hanya muncul di browser bila dibuka lewat HTTPS (misalnya via Cloudflare Tunnel atau domain Tailscale HTTPS).
-                  </p>
-                )}
+                <p>{pwa.guide}</p>
+                <p>Ikon memakai alamat yang terbuka di browser ini. Anda tetap perlu terhubung ke server.</p>
               </div>
             )}
 
@@ -343,7 +336,9 @@ export const RemoteAccessPanel: React.FC<RemoteAccessPanelProps> = ({
             )}
           </div>
 
-          {selectedUrl && (
+          {selectedUrl && (/^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:|\/|$)/i.test(selectedUrl) ? (
+            <p className="max-w-xs text-xs text-[var(--status-warning)]">Alamat ini hanya berlaku di perangkat ini. Pilih alamat jaringan server untuk menampilkan QR.</p>
+          ) : (
             <div className="flex flex-col items-center gap-1.5 mx-auto md:mx-0">
               <div className="bg-white p-2.5 rounded-xl border border-black/10 shadow-sm">
                 <img
@@ -356,7 +351,7 @@ export const RemoteAccessPanel: React.FC<RemoteAccessPanelProps> = ({
                 Pindai dengan kamera HP
               </span>
             </div>
-          )}
+          ))}
         </div>
       </section>
 

@@ -1,0 +1,657 @@
+{
+  "tanggal": "2026-12-18",
+  "produk": "KideaOS 0.3.0 Alpha",
+  "sumber": "2a5972c3affd + perubahan lokal",
+  "alat": "Playwright 1.66.0",
+  "catatan": "Konteks uji lokal terpisah. Verifikasi TLS standar diukur dahulu. Setelah itu hanya konteks peramban uji menerima sertifikat lokal untuk pengujian UI. Semua klien selain Windows dan Linux merupakan profil simulasi. Nama Safari merujuk profil Playwright WebKit di Windows.",
+  "berkas_byte": 65553,
+  "hasil": [
+    {
+      "lingkungan": "Chrome di Windows 11, server amd64 di WSL2",
+      "name": "Windows",
+      "engine": "chromium",
+      "size": {
+        "width": 1366,
+        "height": 768
+      },
+      "version": "159.0.8154.60",
+      "tls": "Error: page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://127.0.0.1:21230/",
+      "errors": [],
+      "form": {
+        "width": 1366,
+        "height": 768,
+        "extra": 0,
+        "scroll": 0
+      },
+      "button": {
+        "x": 516,
+        "y": 604,
+        "width": 334,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 1366,
+        "height": 768,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "no active worker",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 1366,
+        "height": 768,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "Android",
+      "qr": 256,
+      "network": {
+        "width": 1366,
+        "height": 768,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "Chromium di Ubuntu WSL2, server amd64",
+      "name": "Linux",
+      "engine": "chromium",
+      "size": {
+        "width": 1280,
+        "height": 720
+      },
+      "version": "160.0.8195.19",
+      "tls": "Error: page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://127.0.0.1:21231/",
+      "errors": [],
+      "form": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "button": {
+        "x": 473,
+        "y": 580,
+        "width": 334,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "no active worker",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "Android",
+      "qr": 256,
+      "network": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "Chromium di Ubuntu WSL2, daemon Linux arm64 dengan qemu-aarch64",
+      "name": "ARM",
+      "engine": "chromium",
+      "size": {
+        "width": 1280,
+        "height": 720
+      },
+      "version": "160.0.8195.19",
+      "tls": "Error: page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://127.0.0.1:21236/",
+      "errors": [],
+      "form": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "button": {
+        "x": 473,
+        "y": 580,
+        "width": 334,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "no active worker",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "Android",
+      "qr": 256,
+      "network": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "Chrome di Windows, profil Pixel 7",
+      "name": "ChromeProof",
+      "engine": "chromium",
+      "size": {
+        "width": 412,
+        "height": 839
+      },
+      "version": "159.0.8154.60",
+      "tls": "Error: page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://127.0.0.1:21743/",
+      "downloadNetwork": [
+        200
+      ],
+      "errors": [],
+      "form": {
+        "width": 412,
+        "height": 839,
+        "extra": 0,
+        "scroll": 0
+      },
+      "button": {
+        "x": 41,
+        "y": 655.5,
+        "width": 330,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 412,
+        "height": 839,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "no active worker",
+      "registration": "SecurityError: Failed to register a ServiceWorker for scope ('https://127.0.0.1:21743/') with script ('https://127.0.0.1:21743/sw.js'): An SSL certificate error occurred when fetching the script.",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 412,
+        "height": 839,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": true,
+      "fetchDownload": {
+        "status": 200,
+        "bytes": 65553,
+        "hash": "b0d3d4b57bd481fbc468e93eb3b38b3afbb10e6ee3e4881a12b171fe9dfdc941"
+      },
+      "fetchOK": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "Android",
+      "qr": 256,
+      "network": {
+        "width": 412,
+        "height": 839,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "WebKit di Windows, profil Desktop Safari",
+      "name": "SafariMac",
+      "engine": "webkit",
+      "size": {
+        "width": 1280,
+        "height": 720
+      },
+      "version": "27.2",
+      "tls": "Error: page.goto: SSL peer certificate or SSH remote key was not OK",
+      "downloadNetwork": [
+        200
+      ],
+      "errors": [],
+      "form": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "button": {
+        "x": 473,
+        "y": 581,
+        "width": 334,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "activated",
+      "registration": "activated",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": "TimeoutError: page.waitForEvent: Timeout 9000ms exceeded while waiting for event \"download\"",
+      "fetchDownload": {
+        "status": 200,
+        "bytes": 65553,
+        "hash": "323474fca3c10490750db847d8e24bd18672bf7d856e1de8ed2cee7199d8dde7"
+      },
+      "fetchOK": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "Android",
+      "qr": 256,
+      "network": {
+        "width": 1280,
+        "height": 720,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "WebKit di Windows, profil iPhone 13",
+      "name": "SafariPhone",
+      "engine": "webkit",
+      "size": {
+        "width": 390,
+        "height": 664
+      },
+      "version": "27.2",
+      "tls": "Error: page.goto: SSL peer certificate or SSH remote key was not OK",
+      "downloadNetwork": [
+        200
+      ],
+      "errors": [],
+      "form": {
+        "width": 390,
+        "height": 664,
+        "extra": 0,
+        "scroll": 36
+      },
+      "button": {
+        "x": 41,
+        "y": 587,
+        "width": 308,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 390,
+        "height": 664,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "activated",
+      "registration": "activated",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 390,
+        "height": 664,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": "TimeoutError: page.waitForEvent: Timeout 9000ms exceeded while waiting for event \"download\"",
+      "fetchDownload": {
+        "status": 200,
+        "bytes": 65553,
+        "hash": "a220e7c0aafdbbe5c299a50aa27ce893443fd289406cecadbd6fcc32805f5f43"
+      },
+      "fetchOK": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "iOS",
+      "qr": 256,
+      "network": {
+        "width": 390,
+        "height": 664,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "Chrome di Windows, sentuh 360 x 640 dan penanda UA HarmonyOS sintetis, tanpa mesin Huawei",
+      "name": "Narrow",
+      "engine": "chromium",
+      "size": {
+        "width": 360,
+        "height": 640
+      },
+      "version": "159.0.8154.60",
+      "tls": "Error: page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://127.0.0.1:21235/",
+      "errors": [],
+      "form": {
+        "width": 360,
+        "height": 640,
+        "extra": 0,
+        "scroll": 58
+      },
+      "button": {
+        "x": 41,
+        "y": 585,
+        "width": 278,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 360,
+        "height": 640,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "no active worker",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 360,
+        "height": 640,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "Android",
+      "qr": 256,
+      "network": {
+        "width": 360,
+        "height": 640,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "Kontrol Chrome di Windows dengan HTTP loopback",
+      "name": "Control",
+      "engine": "chromium",
+      "size": {
+        "width": 1366,
+        "height": 768
+      },
+      "version": "159.0.8154.60",
+      "errors": [],
+      "form": {
+        "width": 1366,
+        "height": 768,
+        "extra": 0,
+        "scroll": 0
+      },
+      "button": {
+        "x": 516,
+        "y": 604,
+        "width": 334,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 1366,
+        "height": 768,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "activated",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 1366,
+        "height": 768,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "Android",
+      "qr": 256,
+      "network": {
+        "width": 1366,
+        "height": 768,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "Kontrol WebKit profil iPhone dengan HTTP loopback",
+      "name": "SafariHTTP",
+      "engine": "webkit",
+      "size": {
+        "width": 390,
+        "height": 664
+      },
+      "version": "27.2",
+      "downloadNetwork": [
+        200
+      ],
+      "errors": [],
+      "form": {
+        "width": 390,
+        "height": 664,
+        "extra": 0,
+        "scroll": 36
+      },
+      "button": {
+        "x": 41,
+        "y": 587,
+        "width": 308,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 390,
+        "height": 664,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "activated",
+      "registration": "activated",
+      "logout": true,
+      "login": true,
+      "upload": 201,
+      "media": true,
+      "files": {
+        "width": 390,
+        "height": 664,
+        "extra": 0,
+        "scroll": 0
+      },
+      "download": true,
+      "fetchDownload": {
+        "status": 200,
+        "bytes": 65553,
+        "hash": "f7807674f996ebe03c57682d09436a326f66e79da9957401f41446205c03c4ca"
+      },
+      "fetchOK": true,
+      "shortcuts": {
+        "files": true,
+        "apps": true,
+        "backups": true,
+        "network": true
+      },
+      "guide": "Cara Pasang di HP (PWA)",
+      "hint": "iOS",
+      "qr": 256,
+      "network": {
+        "width": 390,
+        "height": 664,
+        "extra": 0,
+        "scroll": 0
+      },
+      "finished": true
+    },
+    {
+      "lingkungan": "Panduan penyiapan di Chrome, profil Pixel 7 dan konteks desktop baru, helper terisolasi",
+      "name": "Switch",
+      "engine": "chromium",
+      "size": {
+        "width": 412,
+        "height": 839
+      },
+      "version": "159.0.8154.60",
+      "tls": "Error: page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://127.0.0.1:22100/",
+      "errors": [],
+      "form": {
+        "width": 412,
+        "height": 839,
+        "extra": 0,
+        "scroll": 0
+      },
+      "button": {
+        "x": 41,
+        "y": 655.5,
+        "width": 330,
+        "height": 32
+      },
+      "activated": true,
+      "dashboard": {
+        "width": 412,
+        "height": 839,
+        "extra": 0,
+        "scroll": 0
+      },
+      "worker": "no active worker",
+      "logout": true,
+      "login": true,
+      "primaryCount": 5,
+      "protected": 1,
+      "use": true,
+      "ownerChecked": true,
+      "message": [
+        "Lanjutan",
+        "Buat dan baca file contoh di Dokumen-Keluarga.",
+        "Uji file contoh",
+        "Buka file dan folder",
+        "Belum disalin",
+        "Langkah 3 dari 5 â€” Berbagi folder",
+        "Beri nama folder pertama Anda dan pilih siapa saja yang boleh membukanya. Akses tamu dimatikan dan folder tidak dibuka ke internet.",
+        "Nama Folder",
+        "Hanya jaringan lokal",
+        "Siapa yang boleh membuka folder ini?",
+        "Perbarui Folder Bersama",
+        "Konfigurasi Dokumen-Keluarga tersimpan",
+        "Helper SMB belum terhubung",
+        "Lanjut ke Langkah 4 (Uji File)",
+        "Konfigurasi \"Dokumen-Keluarga\" disimpan. Periksa status jaringan di Berbagi."
+      ],
+      "next4": true,
+      "sample": [
+        "Lanjutan",
+        "Konfirmasikan akses ke Dokumen-Keluarga dari perangkat lain.",
+        "Buka file dan folder",
+        "Belum disalin",
+        "Langkah 4 dari 5 â€” Uji file contoh",
+        "Membuat file contoh dari panel web hanya membuktikan penyimpanan di perangkat ini. Akses dari perangkat lain diuji terpisah.",
+        "1. File Contoh di Perangkat Ini",
+        "File contoh dibuat",
+        "Buat File Contoh",
+        "Belum dikonfirmasi dari perangkat lain",
+        "Buka folder dari laptop/HP kedua memakai akun yang diizinkan, lalu konfirmasi secara manual.",
+        "Folder berbagi : Dokumen-Keluarga",
+        "File contoh ini dibuat di perangkat ini untuk uji awal.",
+        "Lanjut ke Langkah 5 (Backup & Uji Pulih)",
+        "File contoh dibuat. Uji membukanya dari komputer/HP lain di bawah."
+      ],
+      "next5": true,
+      "original": "3 dari 5 selesai",
+      "second": "3 dari 5 selesai",
+      "finished": true,
+      "folderVisibleInSecondBrowser": true
+    }
+  ]
+}

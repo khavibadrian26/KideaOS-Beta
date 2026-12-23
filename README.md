@@ -6,19 +6,24 @@
 
 **KIDEA** adalah platform manajemen server Linux dan NAS modern (*KIDEA OS*, *KIDEA Server*, dan *KIDEA Control*) yang dibangun dengan daemon Go ultra-ringan (`kidead`), helper berhak istimewa terisolasi (`kidea-helper`), serta antarmuka berbasis React & TypeScript — mendukung Linux `amd64` (`x86_64`) dan `arm64` (`aarch64`).
 
-## v0.3.0 Alpha
+## v0.4.0-beta.1 (Beta Internal)
 
 Gunakan Go 1.24+ dan Node.js dengan npm. Jalankan versi ini di jaringan uji privat. Installer mengaktifkan HTTPS di port 8088. Perintah development tanpa --https masih menggunakan HTTP. Lihat [panduan instalasi cepat Linux (`amd64` & `arm64`)](docs/install-linux.md) dan [panduan mini PC dan smartphone](iso/PANDUAN.md). Jangan gunakan untuk menyimpan satu-satunya salinan data.
 
-### Instalasi Cepat Linux (`amd64` & `arm64`)
+### Instalasi Cepat Linux (`amd64` & `arm64`) & ISO
 
-Untuk memasang KIDEA OS di atas Debian 12+, Ubuntu 22.04+, Raspberry Pi OS (64-bit), atau Armbian dengan Docker Engine, Compose v2, dan Samba (`smbd`) otomatis:
+Semua paket rilis resmi (tarball `linux/amd64`, `linux/arm64`, ISO `KIDEA-OS-<versi>-<sha12>-amd64.iso`, `manifest.json`, dan checksum `.sha256`) diterbitkan pada satu halaman: [GitHub Releases KideaOS-Beta](https://github.com/khavibadrian26/KideaOS-Beta/releases).
+
+Untuk memasang KIDEA OS di atas Debian 12+, Ubuntu 22.04+, Raspberry Pi OS (64-bit), atau Armbian, unduh skrip installer sesuai tag rilis (termasuk kandidat beta seperti `v0.4.0-beta.1`) lalu jalankan:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/khavibadrian26/KideaOS-Beta/main/scripts/install-kidea.sh | sudo bash
+curl -fsSL https://github.com/khavibadrian26/KideaOS-Beta/releases/download/<tag>/install-kidea.sh -o install-kidea.sh &&
+  sudo bash ./install-kidea.sh --version <tag>
 ```
 
-Untuk pemasangan offline dari arsip rilis (`kidea-os-linux-amd64.tar.gz` / `kidea-os-linux-arm64.tar.gz`), simulasi `--dry-run`, atau mode ketat `--strict`, baca [docs/install-linux.md](docs/install-linux.md).
+Untuk pemasangan baru dari ISO `amd64` (UEFI/BIOS), unduh `KIDEA-OS-<versi>-<sha12>-amd64.iso` beserta berkas `.sha256`-nya dari halaman rilis di atas, lalu verifikasi checksum (`sha256sum -c`) sebelum menulis ke USB.
+
+Setelah terpasang, cocokkan identitas build (`Version`, `BuildCommit`, `BuildTime`) pada menu **Settings** di dashboard dan berkas `/etc/kidea-release` dengan `manifest.json` pada rilis yang sama. Jika rilis publik belum tersedia atau mengembalikan HTTP 404, gunakan skrip dari checkout dan arsip `kidea-os-linux-amd64.tar.gz` atau `kidea-os-linux-arm64.tar.gz` lokal. Langkah verifikasi checksum, pemasangan offline, dan simulasi ada di [panduan instalasi Linux](docs/install-linux.md).
 
 ### Pengembangan setelah v0.3.0 Alpha
 
@@ -45,7 +50,7 @@ bash iso/build-iso.sh
 bash iso/test-boot.sh
 ```
 
-Pengujian QEMU merekam tampilan menu installer tanpa disk virtual. Gunakan --enter untuk memulai installer di RAM. Pengujian instalasi permanen, restart serta persistensi memerlukan VM dengan disk terpisah. Binary yang digunakan builder adalah `iso/kidead-v0.3.0-amd64`.
+Pengujian QEMU merekam tampilan menu installer tanpa disk virtual. Gunakan --enter untuk memulai installer di RAM. Pengujian instalasi permanen, restart serta persistensi memerlukan VM dengan disk terpisah. Builder `iso/make-installer.py` memverifikasi dan menyematkan paket `dist-linux/kidea-os-linux-amd64.tar.gz` sehingga ISO membawa identitas build yang sama dengan paket Linux.
 
 ## Komponen Utama
 - **KIDEA Control (`web/`):** Antarmuka manajemen infrastruktur bergaya Linear, Vercel, Proxmox VE, Cockpit, dan TrueNAS dengan tema Dark & Light, Command Palette (`Ctrl+K`), tabel data profesional (sorting, filtering, pagination, bulk actions, column visibility), serta grafik telemetri real-time via Server-Sent Events (SSE).

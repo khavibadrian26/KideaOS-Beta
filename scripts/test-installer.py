@@ -21,6 +21,10 @@ LF_REQUIRED_FILES = (
     "scripts/dev-check.sh",
     "scripts/package-release.py",
     "scripts/test-installer.py",
+    "scripts/test-preflight.sh",
+    "iso/install.sh",
+    "iso/install-target.sh",
+    "iso/build-iso.sh",
     "iso/install-debian.sh",
     "iso/kidead.service",
     "iso/kidea-helper.service",
@@ -221,6 +225,9 @@ def check_packager_and_bash_dry_run() -> None:
         if sys.platform != "win32" and shutil.which("bash"):
             run_cmd(["bash", "-n", str(installer)], expect_ok=True)
             run_cmd(["sh", "-n", str(ROOT / "iso/install-debian.sh")], expect_ok=True)
+            run_cmd(["sh", "-n", str(ROOT / "iso/install.sh")])
+            run_cmd(["bash", "-n", str(ROOT / "iso/install-target.sh")])
+            run_cmd(["bash", str(ROOT / "scripts/test-preflight.sh")])
 
             help_out = run_cmd(["bash", str(installer), "--help"], expect_ok=True)
             if "--dry-run" not in help_out.stdout or "--strict" not in help_out.stdout:

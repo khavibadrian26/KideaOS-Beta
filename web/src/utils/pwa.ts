@@ -10,6 +10,7 @@ interface BeforeInstallPromptEvent extends Event {
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let installedFlag = false;
 let initialized = false;
+let registrationFailed = false;
 const listeners = new Set<() => void>();
 
 function notifyListeners() {
@@ -28,7 +29,20 @@ export function isStandalonePwa(): boolean {
 export function isIosBrowser(): boolean {
   if (typeof window === 'undefined') return false;
   const ua = window.navigator.userAgent || '';
-  return /iphone|ipad|ipod/i.test(ua);
+  return /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+export function installGuide() {
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  if (/HarmonyOS|OpenHarmony|HuaweiBrowser/i.test(ua))
+    return 'Di Huawei Browser buka menu halaman dan pilih Tambahkan ke layar utama bila tersedia. Pintasan membuka server di browser.';
+  if (isIosBrowser())
+    return 'Di Safari pada iPhone atau iPad, ketuk Bagikan → Tambahkan ke Layar Utama. Aktifkan Buka sebagai App Web jika tersedia.';
+  if (/Android/i.test(ua))
+    return 'Di Chrome Android buka menu ⋮ dan pilih Instal aplikasi atau Tambahkan ke layar utama jika tersedia.';
+  if (/Macintosh|Mac OS X/i.test(ua) && /Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua))
+    return 'Di Safari pada macOS Sonoma 14 atau lebih baru, pilih File → Tambahkan ke Dock.';
+  return 'Di komputer, gunakan ikon instalasi di bilah alamat Chrome atau Edge bila tersedia. Anda juga dapat menyimpan halaman ini sebagai markah.';
 }
 
 export function initPwaPromptCapture(): void {
@@ -55,13 +69,15 @@ export function registerServiceWorker(): void {
 
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
-      // Service worker registration is progressive; ignore on unsupported origins.
+      registrationFailed = true;
+      notifyListeners();
     });
   });
 }
 
 export function usePwaInstall() {
   const [canPrompt, setCanPrompt] = useState<boolean>(() => Boolean(deferredPrompt));
+  const [workerError, setWorkerError] = useState(registrationFailed);
   const [isInstalled, setIsInstalled] = useState<boolean>(
     () => installedFlag || isStandalonePwa()
   );
@@ -70,9 +86,11 @@ export function usePwaInstall() {
     initPwaPromptCapture();
     const sync = () => {
       setCanPrompt(Boolean(deferredPrompt));
+      setWorkerError(registrationFailed);
       setIsInstalled(installedFlag || isStandalonePwa());
     };
     listeners.add(sync);
+    sync();
 
     const media = window.matchMedia('(display-mode: standalone)');
     const onMedia = () => sync();
@@ -100,7 +118,8 @@ export function usePwaInstall() {
   return {
     canPrompt,
     isInstalled,
-    isIos: isIosBrowser(),
+    guide: installGuide(),
+    workerError,
     isSecureContext: typeof window !== 'undefined' ? window.isSecureContext : false,
     triggerInstall,
   };

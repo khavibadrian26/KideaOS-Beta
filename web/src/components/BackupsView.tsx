@@ -17,10 +17,11 @@ import {
 } from 'lucide-react';
 import { api, formatBytes } from '../api';
 import type {
+  AppItem,
   BackupJobRequest,
   BackupSnapshot,
   BackupsStatusResponse,
-  BlockDeviceInfo,
+  BackupMedia,
   FileItem,
   SystemMetrics,
 } from '../types';
@@ -30,6 +31,7 @@ import { ConfirmDialog } from './ui/ConfirmDialog';
 import { DataTable, type ColumnDef } from './ui/DataTable';
 import { LearnButton } from './ui/LearnButton';
 import { ErrorState } from './ui/StateViews';
+import { ArchiveRecovery } from './ArchiveRecovery';
 
 interface BackupsViewProps {
   compact: boolean;
@@ -42,22 +44,6 @@ interface BackupsViewProps {
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
 
-function collectUsbMountPoints(devices?: BlockDeviceInfo[] | null): string[] {
-  const found: string[] = [];
-  const walk = (nodes?: BlockDeviceInfo[] | null) => {
-    if (!nodes) return;
-    for (const n of nodes) {
-      for (const mp of n.mountpoints ?? []) {
-        if (mp && mp.startsWith('/mnt/kidea-usb/') && !found.includes(mp)) {
-          found.push(mp);
-        }
-      }
-      walk(n.children);
-    }
-  };
-  walk(devices);
-  return found;
-}
 
 const SOURCE_FOLDER_OPTIONS = ['/Documents', '/Media', '/Client-Archives', '/Docker-Volumes'];
 const WEEKDAYS_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -80,16 +66,20 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<FileItem | null>(null);
 
   const [backupStatus, setBackupStatus] = useState<BackupsStatusResponse | null>(null);
-  const [usbTargets, setUsbTargets] = useState<string[]>([]);
+  const [usbTargets, setUsbTargets] = useState<BackupMedia[]>([]);
+  const [installedApps, setInstalledApps] = useState<AppItem[]>([]);
   const [showJobForm, setShowJobForm] = useState(false);
   const [savingJob, setSavingJob] = useState(false);
   const [runningJobId, setRunningJobId] = useState<string | null>(null);
   const [restoringSnapId, setRestoringSnapId] = useState<string | null>(null);
   const [deleteSnapTarget, setDeleteSnapTarget] = useState<BackupSnapshot | null>(null);
+  const [visibleSnapshotCount, setVisibleSnapshotCount] = useState(10);
   const [jobForm, setJobForm] = useState<BackupJobRequest>({
     name: 'Cadangan Dokumen Harian',
     sourceFolders: ['/Documents'],
     targetPath: '/Backups/Arsip-Harian',
+    includeSystemState: false,
+    includeApps: [],
     engine: 'native',
     schedule: 'daily',
     hour: 2,
@@ -99,22 +89,28 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
     passphrase: '',
     enabled: true,
   });
+  const selectedMedia = usbTargets.find(volume =>
+    volume.uuid && volume.uuid === jobForm.targetVolumeUUID &&
+    (jobForm.targetPath === volume.mountPoint || jobForm.targetPath.startsWith(volume.mountPoint + '/'))
+  );
 
   const loadBackups = async () => {
     setLoading(true);
     setErr(null);
     try {
-      const [list, engineStatus, storageOv] = await Promise.all([
+      const [list, engineStatus, media, appsResp] = await Promise.all([
         api.listFiles('/Backups'),
         api.getBackupsStatus().catch(() => null),
-        api.getStorageOverview().catch(() => null),
+        isPreview ? [] : api.getBackupMedia().catch(() => []),
+        isPreview ? null : api.getApps().catch(() => null),
       ]);
       setFiles(list.items);
       if (engineStatus) {
         setBackupStatus(engineStatus);
       }
-      if (storageOv) {
-        setUsbTargets(collectUsbMountPoints(storageOv.physicalDrives));
+      setUsbTargets(media);
+      if (appsResp?.apps) {
+        setInstalledApps(appsResp.apps.filter((app) => app.installed));
       }
       const hasPolicy = list.items.some((f) => f.name === 'backup-policy.yaml');
       if (hasPolicy) {
@@ -306,14 +302,6 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
     []
   );
 
-  if (err && files.length === 0) {
-    return (
-      <div className="p-5">
-        <ErrorState message={err} onRetry={loadBackups} />
-      </div>
-    );
-  }
-
   return (
     <div className="p-4 md:p-6 space-y-5 max-w-[1600px] mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -340,10 +328,13 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
             className="kidea-btn-secondary inline-flex items-center gap-2 px-3 py-1.5 text-xs"
           >
             <Plus className="w-4 h-4" strokeWidth={1.5} />
-            Ekspor Manifest
+            Ekspor konfigurasi
           </button>
         </div>
       </div>
+
+      {!isPreview && <ArchiveRecovery onRestored={() => void loadBackups()} />}
+      {err && <ErrorState message={err} onRetry={loadBackups} />}
 
       {/* Explicit RAID vs Backup Callout + 3 Distinct Statuses */}
       <div className="kidea-panel p-4 space-y-3 text-xs">
@@ -481,22 +472,45 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                 <input
                   required
                   value={jobForm.targetPath}
-                  onChange={(e) => setJobForm({ ...jobForm, targetPath: e.target.value })}
+                  onChange={(e) => {
+                    const targetPath = e.target.value;
+                    const volume = usbTargets.find(v => targetPath === v.mountPoint || targetPath.startsWith(v.mountPoint + '/'));
+                    setJobForm({
+                      ...jobForm, targetPath, targetVolumeUUID: volume?.uuid,
+                      requireExternalDisk: Boolean(volume?.uuid && (volume === selectedMedia ? jobForm.requireExternalDisk : true)),
+                    });
+                  }}
                   placeholder="/Backups/Arsip-Harian atau /mnt/kidea-usb/..."
                   className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
                 />
                 {usbTargets.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {usbTargets.map((mp) => (
+                    {usbTargets.map(volume => (
                       <button
-                        key={mp}
+                        key={volume.mountPoint}
                         type="button"
-                        onClick={() => setJobForm({ ...jobForm, targetPath: `${mp}/kidea-backups` })}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[11px]"
+                        disabled={volume.readOnly || !volume.uuid}
+                        onClick={() => setJobForm({
+                          ...jobForm, targetPath: `${volume.mountPoint}/kidea-backups`,
+                          targetVolumeUUID: volume.uuid, requireExternalDisk: true,
+                        })}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[11px] disabled:opacity-60"
                       >
-                        <Usb className="w-3 h-3" /> Pakai {mp}
+                        <Usb className="w-3 h-3" /> {volume.label || volume.mountPoint} · {formatBytes(volume.freeBytes)} kosong
+                        {volume.readOnly ? ' · Hanya baca' : volume.uuid ? ` · ${volume.uuid.slice(0, 8)}` : ' · UUID tidak tersedia'}
                       </button>
                     ))}
+                  </div>
+                )}
+                {selectedMedia && (
+                  <div className="mt-2 space-y-1 text-[11px]">
+                    <p>{selectedMedia.separateDisk ? 'Disk fisik berbeda dari sistem dan volume NAS.' : 'Disk fisik terpisah belum terverifikasi.'}</p>
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" checked={Boolean(jobForm.requireExternalDisk)}
+                        onChange={e => setJobForm({ ...jobForm, requireExternalDisk: e.target.checked })} />
+                      Wajibkan disk fisik terpisah dari sistem dan seluruh folder sumber
+                    </label>
+                    <p>Tugas berhenti jika volume terlepas atau UUID berubah.</p>
                   </div>
                 )}
               </div>
@@ -509,7 +523,7 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                 >
                   <option value="native">Bawaan KideaOS (.tar.gz + AES-256)</option>
                   {backupStatus?.tools?.resticAvailable && <option value="restic">Restic (Snapshot Terenkripsi)</option>}
-                  {backupStatus?.tools?.rcloneAvailable && <option value="rclone">Rclone (Sync / Cloud)</option>}
+                  {backupStatus?.tools?.rcloneAvailable && <option value="rclone">Rclone (Arsip Berversi)</option>}
                 </select>
               </div>
             </div>
@@ -531,7 +545,8 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                           const next = e.target.checked
                             ? [...jobForm.sourceFolders, folder]
                             : jobForm.sourceFolders.filter((f) => f !== folder);
-                          setJobForm({ ...jobForm, sourceFolders: next.length ? next : ['/Documents'] });
+                          const hasSystem = Boolean(jobForm.includeSystemState || (jobForm.includeApps && jobForm.includeApps.length > 0));
+                          setJobForm({ ...jobForm, sourceFolders: next.length || hasSystem ? next : ['/Documents'] });
                         }}
                       />
                       <span className="font-mono text-[11px]">{folder}</span>
@@ -539,6 +554,54 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                   );
                 })}
               </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+              <label className="flex items-start gap-2 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(jobForm.includeSystemState)}
+                  onChange={(e) => setJobForm({ ...jobForm, includeSystemState: e.target.checked })}
+                />
+                <span>
+                  <strong className="font-medium text-[var(--text-primary)]">Sertakan akun, share SMB, pengaturan, dan konfigurasi aplikasi</strong>
+                  <span className="block text-[11px] text-[var(--text-secondary)]">
+                    Membuat snapshot konsisten kidea.db (SQLite) agar server dapat dipulihkan ke mesin baru.
+                  </span>
+                </span>
+              </label>
+
+              {installedApps.length > 0 && (
+                <div className="pt-1 space-y-1.5">
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    Data aplikasi (AppData) — kontainer yang aktif akan dijeda singkat saat pengarsipan agar basis data konsisten:
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {installedApps.map((app) => {
+                      const selectedApps = jobForm.includeApps ?? [];
+                      const checked = selectedApps.includes(app.id);
+                      return (
+                        <label
+                          key={app.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 text-[11px] cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const nextApps = e.target.checked
+                                ? [...selectedApps, app.id]
+                                : selectedApps.filter((id) => id !== app.id);
+                              setJobForm({ ...jobForm, includeApps: nextApps });
+                            }}
+                          />
+                          <span>{app.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -581,17 +644,23 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                   </select>
                 </div>
               )}
-              <div>
-                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Simpan Versi Terakhir</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={90}
-                  value={jobForm.keepLast}
-                  onChange={(e) => setJobForm({ ...jobForm, keepLast: Number(e.target.value) || 7 })}
-                  className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
-                />
-              </div>
+              {jobForm.engine === 'rclone' ? (
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Kelola penghapusan versi Rclone di lokasi tujuan penyimpanan.
+                </p>
+              ) : (
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Simpan Versi Terakhir</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={jobForm.keepLast}
+                    onChange={(e) => setJobForm({ ...jobForm, keepLast: Number(e.target.value) || 7 })}
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -655,6 +724,21 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                         <Lock className="w-3 h-3" /> Terenkripsi
                       </span>
                     )}
+                    {job.includeSystemState && (
+                      <span className="px-2 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[11px]">
+                        State Sistem
+                      </span>
+                    )}
+                    {job.includeApps && job.includeApps.length > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-secondary)] text-[11px]">
+                        {job.includeApps.length} aplikasi
+                      </span>
+                    )}
+                    {job.targetVolumeUUID && (
+                      <span className="text-[11px] text-[var(--text-secondary)]">
+                        Volume {job.targetVolumeUUID.slice(0, 8)}{job.requireExternalDisk && ' · Wajib disk terpisah'}
+                      </span>
+                    )}
                     {job.lastStatus === 'error' && (
                       <span className="px-2 py-0.5 rounded bg-[var(--status-danger-bg)] text-[var(--status-danger)] text-[11px]">
                         Gagal
@@ -662,7 +746,7 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                     )}
                   </div>
                   <div className="kidea-caption font-mono truncate">
-                    {job.sourceFolders.join(', ')} → {job.targetPath} · retensi {job.keepLast}
+                    {job.sourceFolders.join(', ')} → {job.targetPath} · {job.engine === 'rclone' ? 'retensi di tujuan' : `retensi ${job.keepLast}`}
                     {job.lastError ? ` · Error: ${job.lastError}` : ''}
                   </div>
                 </div>
@@ -699,11 +783,11 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
         )}
 
         {/* Verified Snapshots */}
-        {backupStatus && backupStatus.snapshots.length > 0 && (
+        {backupStatus?.snapshots && backupStatus.snapshots.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
             <div className="font-medium text-[var(--text-primary)]">Snapshot & Verifikasi Pemulihan</div>
             <div className="space-y-2">
-              {backupStatus.snapshots.slice(0, 10).map((snap) => (
+              {backupStatus.snapshots.slice(0, visibleSnapshotCount).map((snap) => (
                 <div
                   key={snap.id}
                   className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3 flex flex-wrap items-center justify-between gap-3"
@@ -715,24 +799,28 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                       <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                         {formatBytes(snap.sizeBytes)} · {snap.fileCount} berkas
                       </span>
-                      {snap.deviceVerifiable ? (
+                      {snap.separatePhysicalDisk ? (
+                        <span className="px-2 py-0.5 rounded bg-[var(--status-success-bg)] text-[var(--status-success)] text-[11px]">
+                          Disk fisik terpisah saat pencadangan
+                        </span>
+                      ) : snap.deviceVerifiable ? (
                         snap.separateDevice ? (
-                          <span className="px-2 py-0.5 rounded bg-[var(--status-success-bg)] text-[var(--status-success)] text-[11px]">
-                            Perangkat Terpisah (Terverifikasi)
+                          <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-muted)] text-[11px]" title="Partisi berbeda dapat berada pada disk fisik yang sama">
+                            Filesystem Berbeda
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded bg-[var(--status-warning-bg)] text-[var(--status-warning)] text-[11px]">
-                            Satu Disk dengan NAS
+                            Filesystem Sama dengan Sumber
                           </span>
                         )
                       ) : (
                         <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-muted)] text-[11px]">
-                          Lokasi fisik belum diverifikasi
+                          Filesystem belum diverifikasi
                         </span>
                       )}
                       {snap.verifiedRestoreAt && (
                         <span className="px-2 py-0.5 rounded bg-[var(--status-success-bg)] text-[var(--status-success)] text-[11px]">
-                          Pemulihan Teruji
+                          {snap.verifiedRestoreScope === 'sample' ? 'Sampel Pulih' : snap.verifiedRestoreScope === 'full' ? 'Pemulihan Penuh Teruji' : 'Pemulihan Teruji'}
                         </span>
                       )}
                     </div>
@@ -740,11 +828,16 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                       {snap.targetPath} {snap.sha256 ? `· SHA256 ${snap.sha256.slice(0, 12)}…` : ''}
                       {snap.verifiedRestorePath ? ` · Pulih ke ${snap.verifiedRestorePath}` : ''}
                     </div>
+                    {(snap.error || snap.restoreBlockedReason) && (
+                      <p className="text-[11px] text-[var(--status-warning)]">
+                        {snap.error || snap.restoreBlockedReason}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      disabled={restoringSnapId === snap.id || snap.status !== 'completed' || isPreview}
+                      disabled={restoringSnapId === snap.id || snap.status !== 'completed' || Boolean(snap.restoreBlockedReason) || isPreview}
                       onClick={() => handleRestoreSnapshot(snap)}
                       className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-50"
                     >
@@ -762,6 +855,11 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
                   </div>
                 </div>
               ))}
+              {backupStatus.snapshots.length > visibleSnapshotCount && (
+                <button type="button" onClick={() => setVisibleSnapshotCount((count) => count + 10)} className="kidea-btn-secondary px-3 py-1.5 text-xs">
+                  Tampilkan snapshot lainnya
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -807,7 +905,7 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
             compact={compact}
             searchPlaceholder="Filter arsip backup..."
             emptyTitle="Belum ada file backup"
-            emptyDescription="Jalankan Uji Pulih atau Ekspor Manifest untuk menyimpan berkas ke /nas/Backups."
+            emptyDescription="Jalankan Uji Pulih atau Ekspor konfigurasi untuk menyimpan berkas ke /Backups."
           />
         </div>
       </div>
@@ -833,7 +931,9 @@ export const BackupsView: React.FC<BackupsViewProps> = ({
       <ConfirmDialog
         open={Boolean(deleteSnapTarget)}
         title={`Hapus snapshot "${deleteSnapTarget?.jobName ?? ''}"?`}
-        description="Arsip snapshot ini akan dihapus permanen dari penyimpanan tujuan."
+        description={deleteSnapTarget?.engine === 'native'
+          ? 'Arsip snapshot ini akan dihapus dari penyimpanan tujuan.'
+          : 'Catatan snapshot akan dihapus dari KIDEA. Kelola arsip di penyimpanan tujuan.'}
         confirmLabel="Hapus Snapshot"
         cancelLabel="Batal"
         onCancel={() => setDeleteSnapTarget(null)}

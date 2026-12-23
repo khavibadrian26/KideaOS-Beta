@@ -9,12 +9,12 @@ import (
 	"strings"
 )
 
-// SameFilesystemDevice checks volume letters on non-Linux hosts; returns verifiable=false when physical boundaries cannot be proven.
-func SameFilesystemDevice(nasRoot, targetPath string) (separate bool, verifiable bool) {
-	volA := strings.ToUpper(filepath.VolumeName(filepath.Clean(nasRoot)))
+// SameFilesystemDevice compares volume names when the platform provides them.
+func SameFilesystemDevice(sourcePath, targetPath string) (separate bool, verifiable bool) {
+	volA := strings.ToUpper(filepath.VolumeName(filepath.Clean(sourcePath)))
 	volB := strings.ToUpper(filepath.VolumeName(filepath.Clean(targetPath)))
-	if volA != "" && volB != "" && volA != volB {
-		return true, true
+	if volA != "" && volB != "" {
+		return volA != volB, true
 	}
 	return false, false
 }

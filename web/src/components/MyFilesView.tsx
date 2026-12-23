@@ -357,7 +357,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
       {!progress.configured && currentPath === '/' && items.length > 0 && (
         <aside className="kidea-panel p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <p className="text-[var(--text-secondary)]">
-            Transfer web sudah tersedia. Akses SMB/NFS memerlukan layanan tambahan.
+            Transfer web sudah tersedia. Aktifkan Samba untuk berbagi folder melalui SMB.
           </p>
           <button type="button" onClick={() => onNavigate('setup')} className="kidea-btn-secondary px-3 min-h-11 md:min-h-8">
             Panduan folder bersama
