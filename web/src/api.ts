@@ -41,6 +41,7 @@ import type {
   USBMountResult,
   USBUnmountResult,
   UserAccount,
+  UserRole,
 } from './types';
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -151,10 +152,10 @@ function uploadFile(path: string, file: File, signal: AbortSignal, onProgress: (
         const error =
           xhr.status === 401
             ? 'Sesi berakhir. Masuk kembali.'
-            : xhr.status === 403
+              : xhr.status === 403
               ? (receipt?.error && receipt.error !== 'administrator required'
                   ? receipt.error
-                  : 'Unggahan memerlukan akun administrator.')
+                  : 'Anda tidak memiliki izin mengunggah pada folder ini.')
               : receipt?.error || 'Server belum mengonfirmasi unggahan. Periksa folder tujuan.';
         reject(new Error(error));
       }
@@ -182,7 +183,7 @@ export const api = {
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   listUsers: () => request<UserAccount[]>('/api/auth/users'),
-  createUser: (payload: { username: string; displayName: string; role: 'admin' | 'viewer'; password: string }) =>
+  createUser: (payload: { username: string; displayName: string; role: UserRole; password: string }) =>
     request<UserAccount>('/api/auth/users', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -228,7 +229,7 @@ export const api = {
 
   getStorageOverview: () => request<StorageOverview>('/api/storage/overview'),
   listFiles: (path: string) =>
-    request<{ path: string; items: FileItem[]; volume?: StorageVolume | null }>(
+    request<{ path: string; items: FileItem[]; volume?: StorageVolume | null; readOnly?: boolean }>(
       `/api/storage/files?path=${encodeURIComponent(path)}`
     ),
   createFolder: (path: string) =>

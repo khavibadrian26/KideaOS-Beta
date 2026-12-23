@@ -669,11 +669,13 @@ export interface ChatResponse {
   timestamp: string;
 }
 
+export type UserRole = 'admin' | 'member' | 'viewer';
+
 export interface UserAccount {
   id: string;
   username: string;
   displayName: string;
-  role: 'admin' | 'viewer';
+  role: UserRole;
   createdAt: string;
   hasPassword: boolean;
 }

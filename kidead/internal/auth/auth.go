@@ -34,7 +34,7 @@ type User struct {
 	ID           string `json:"id"`
 	Username     string `json:"username"`
 	DisplayName  string `json:"displayName"`
-	Role         string `json:"role"` // admin, viewer
+	Role         string `json:"role"` // admin, member, viewer
 	CreatedAt    string `json:"createdAt"`
 	Salt         string `json:"salt,omitempty"`
 	PasswordHash string `json:"passwordHash,omitempty"`
@@ -541,7 +541,7 @@ func (m *Manager) CreateUser(username, displayName, role, password string) (Publ
 	if displayName == "" {
 		displayName = uname
 	}
-	if role != "admin" && role != "viewer" {
+	if role != "admin" && role != "member" && role != "viewer" {
 		role = "viewer"
 	}
 

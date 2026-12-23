@@ -16,6 +16,7 @@ import type {
   StorageOverview,
   SystemMetrics,
   ThemeMode,
+  UserRole,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -218,6 +219,8 @@ export function App() {
   const hasMetrics = metrics !== null;
   const sessionReady = !!auth && (!auth.authEnabled || auth.authenticated);
   const isAdmin = sessionReady && (!auth?.authEnabled || auth.currentUser?.role === 'admin');
+  const userRole: UserRole = isAdmin ? 'admin' : auth?.currentUser?.role === 'member' ? 'member' : 'viewer';
+  const isMember = userRole === 'member';
   const isViewerOnly = !isAdmin;
   const canUseAdvanced = isAdmin;
   const uiMode = isAdmin ? preferredMode : 'simple';
@@ -270,7 +273,7 @@ export function App() {
         network: 'network',
       };
       const mapped = map[raw.toLowerCase()];
-      return mapped && canVisit(mapped, isAdmin) ? mapped : null;
+      return mapped && canVisit(mapped, userRole) ? mapped : null;
     };
     const restore = () => {
       const shortcut = openShortcut();
@@ -283,7 +286,7 @@ export function App() {
         history.replaceState(null, '', window.location.pathname + '#' + mode + '/' + shortcut);
         return;
       }
-      const route = readLocation(location.hash, loadUiMode(), isAdmin);
+      const route = readLocation(location.hash, loadUiMode(), userRole);
       setPreferredMode(route.mode);
       setMobileOpen(false);
       setPaletteOpen(false);
@@ -302,7 +305,7 @@ export function App() {
       window.removeEventListener('popstate', restore);
       window.removeEventListener('hashchange', restore);
     };
-  }, [isAdmin, sessionReady]);
+  }, [isAdmin, userRole, sessionReady]);
 
   useEffect(() => {
     document.getElementById('main-content')?.scrollTo(0, 0);
@@ -374,15 +377,25 @@ export function App() {
         return;
       }
 
-      if (authStatus.currentUser?.role === 'viewer') {
+      if (authStatus.currentUser?.role !== 'admin') {
+        const isMemberUser = authStatus.currentUser?.role === 'member';
         setApps([]);
         setLogs([]);
         setDiagnosis(null);
         setNodes([]);
-        setOverview(null);
         setSetupState(DEFAULT_SETUP_STATE);
         setActiveWindow(null);
-        setMetrics(await api.getMetrics());
+        if (isMemberUser) {
+          const [m, storage] = await Promise.all([
+            api.getMetrics(),
+            api.getStorageOverview().catch(() => null),
+          ]);
+          setMetrics(m);
+          setOverview(storage);
+        } else {
+          setOverview(null);
+          setMetrics(await api.getMetrics());
+        }
         setOnline(true);
         setInitError(null);
         return;
@@ -649,7 +662,7 @@ export function App() {
     (rawId: WindowId, trigger?: HTMLElement | null) => {
       const id = normalizeWinId(rawId);
       if (!sessionReady) return;
-      if (id !== 'appearance' && !canVisit(id as NavPage, isAdmin)) return;
+      if (id !== 'appearance' && !canVisit(id as NavPage, userRole)) return;
       if (trigger) {
         windowTriggerMap.current[id] = trigger;
         const rect = trigger.getBoundingClientRect();
@@ -661,7 +674,7 @@ export function App() {
       setMobileOpen(false);
       writeLocation(uiMode, id === 'appearance' ? 'dashboard' : (id as NavPage));
     },
-    [sessionReady, isAdmin, uiMode]
+    [sessionReady, userRole, uiMode]
   );
 
   const handleCloseWindow = useCallback(() => {
@@ -671,14 +684,14 @@ export function App() {
 
   const handleNavigate = useCallback(
     (page: NavPage) => {
-      if (!sessionReady || !canVisit(page, isAdmin)) return;
+      if (!sessionReady || !canVisit(page, userRole)) return;
       if (page === 'dashboard') {
         handleFocusDesktop();
         return;
       }
       handleOpenWindow(page);
     },
-    [sessionReady, isAdmin, handleFocusDesktop, handleOpenWindow]
+    [sessionReady, userRole, handleFocusDesktop, handleOpenWindow]
   );
 
   const handleOpenPersonalization = useCallback(
@@ -837,14 +850,15 @@ export function App() {
           title: 'File Saya — Penyimpanan NAS',
           icon: FolderOpen,
           size: 'wide',
-          content: isViewerOnly ? (
-            <p className="p-5 text-sm">Akses berkas memerlukan akun administrator.</p>
+          content: !isAdmin && !isMember ? (
+            <p className="p-5 text-sm">Akses berkas memerlukan akun anggota atau administrator.</p>
           ) : (
             wrap(
               <MyFilesView
                 progress={progress}
                 simpleMode={uiMode === 'simple'}
-                readOnly={isViewerOnly}
+                readOnly={!isAdmin && !isMember}
+                isMember={isMember}
                 setupState={setupState}
                 onNavigate={handleNavigate}
                 onToast={pushToast}
@@ -952,7 +966,7 @@ export function App() {
           title: 'Bantuan',
           icon: HelpCircle,
           size: 'compact',
-          content: wrap(<HelpView isAdmin={isAdmin} metrics={metrics} onNavigate={handleNavigate} />),
+          content: wrap(<HelpView isAdmin={isAdmin} userRole={userRole} metrics={metrics} onNavigate={handleNavigate} />),
         };
       case 'activity':
         return {
@@ -1153,6 +1167,9 @@ export function App() {
       activeWindow,
       metrics,
       uiMode,
+      isAdmin,
+      isMember,
+      userRole,
       isViewerOnly,
       progress,
       setupState,
@@ -1331,6 +1348,7 @@ export function App() {
           activePage={activePage}
           uiMode={uiMode}
           isAdmin={isAdmin}
+          userRole={userRole}
           activeWindow={activeWindow}
           onFocusDesktop={handleFocusDesktop}
           onNavigate={handleNavigate}

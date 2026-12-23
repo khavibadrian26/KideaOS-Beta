@@ -106,12 +106,12 @@ func NewManager(dataDir string) *Manager {
 				ID:          "share-media",
 				Name:        "Media",
 				Path:        "/Media",
-				Protocol:    "SMB + NFS",
+				Protocol:    "SMB",
 				Access:      "Read/Write",
 				Enabled:     true,
 				MountWin:    `\\kidea.local\Media`,
 				MountMac:    "smb://kidea.local/Media",
-				MountLinux:  "sudo mount -t nfs kidea.local:/nas/Media /mnt/media",
+				MountLinux:  "sudo mount -t cifs //kidea.local/Media /mnt/media -o username=<user>",
 				Description: "Media library & streaming assets",
 			},
 			{
@@ -123,19 +123,19 @@ func NewManager(dataDir string) *Manager {
 				Enabled:     true,
 				MountWin:    `\\kidea.local\Backups`,
 				MountMac:    "smb://kidea.local/Backups",
-				MountLinux:  "sudo mount -t cifs //kidea.local/Backups /mnt/backups",
+				MountLinux:  "sudo mount -t cifs //kidea.local/Backups /mnt/backups -o username=<user>",
 				Description: "Automated snapshots & archive storage",
 			},
 			{
 				ID:          "share-clients",
 				Name:        "Client-Archives",
 				Path:        "/Client-Archives",
-				Protocol:    "NFS",
+				Protocol:    "SMB",
 				Access:      "Read-Only",
 				Enabled:     true,
 				MountWin:    `\\kidea.local\Client-Archives`,
 				MountMac:    "smb://kidea.local/Client-Archives",
-				MountLinux:  "sudo mount -t nfs kidea.local:/nas/Client-Archives /mnt/clients",
+				MountLinux:  "sudo mount -t cifs //kidea.local/Client-Archives /mnt/clients -o username=<user>",
 				Description: "Project archives & team documentation",
 			},
 		},
@@ -259,6 +259,7 @@ func (m *Manager) CreateFolder(relPath string) error {
 const MaxTextBytes = 128 << 10
 
 var ErrNotText = errors.New("Editor hanya mendukung teks UTF-8 hingga 128 KiB. Gunakan tombol Unduh untuk mengambil berkas asli.")
+var ErrForbidden = errors.New("akses ke folder ini tidak diizinkan untuk akun Anda")
 
 func (m *Manager) WriteFile(relPath, content string) error {
 	if len(content) > MaxTextBytes || strings.ContainsRune(content, 0) || !utf8.ValidString(content) {
@@ -382,7 +383,7 @@ func (m *Manager) AddShareWithUsers(name, path, protocol, access, desc string, a
 	}
 	_ = m.CreateFolder(path)
 	if protocol == "" {
-		protocol = "SMB + NFS"
+		protocol = "SMB"
 	}
 	if access == "" {
 		access = "Read/Write"
@@ -397,7 +398,7 @@ func (m *Manager) AddShareWithUsers(name, path, protocol, access, desc string, a
 		AllowedUsers: normalizeShareUsers(allowedUsers),
 		MountWin:     fmt.Sprintf(`\\kidea.local\%s`, cleanName),
 		MountMac:     fmt.Sprintf("smb://kidea.local/%s", cleanName),
-		MountLinux:   fmt.Sprintf("sudo mount -t nfs kidea.local:/nas%s /mnt/%s", path, strings.ToLower(cleanName)),
+		MountLinux:   fmt.Sprintf("sudo mount -t cifs //kidea.local/%s /mnt/%s -o username=<user>", cleanName, strings.ToLower(cleanName)),
 		Description:  desc,
 	}
 	m.shares = append(m.shares, s)
@@ -438,6 +439,151 @@ func (m *Manager) GetPools() []StoragePool {
 	out := make([]StoragePool, len(m.pools))
 	copy(out, m.pools)
 	return out
+}
+
+func shareContainsUser(sh ShareConfig, username string) bool {
+	target := strings.TrimSpace(username)
+	if target == "" {
+		return false
+	}
+	for _, u := range sh.AllowedUsers {
+		if strings.EqualFold(strings.TrimSpace(u), target) {
+			return true
+		}
+	}
+	return false
+}
+
+func isShareReadOnly(sh ShareConfig) bool {
+	return strings.EqualFold(strings.TrimSpace(sh.Access), "Read-Only")
+}
+
+// AccessibleSharesForUser returns enabled shares explicitly assigned to username.
+func (m *Manager) AccessibleSharesForUser(username string) []ShareConfig {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]ShareConfig, 0)
+	for _, sh := range m.shares {
+		if sh.Enabled && shareContainsUser(sh, username) {
+			out = append(out, sh)
+		}
+	}
+	return out
+}
+
+// CheckUserPathAccess validates relPath and checks whether username may read or write within an assigned enabled share.
+func (m *Manager) CheckUserPathAccess(username, relPath string, needWrite bool) (string, bool, error) {
+	_, norm, err := m.safePath(relPath)
+	if err != nil {
+		return "", false, err
+	}
+	if norm == "/" || norm == "" {
+		if needWrite {
+			return "/", false, nil
+		}
+		return "/", true, nil
+	}
+	shares := m.AccessibleSharesForUser(username)
+	allowedRead := false
+	for _, sh := range shares {
+		shPath := path.Clean("/" + sh.Path)
+		if shPath == "/" || shPath == "." {
+			continue
+		}
+		if norm == shPath || strings.HasPrefix(norm, shPath+"/") {
+			if !needWrite {
+				return norm, true, nil
+			}
+			allowedRead = true
+			if !isShareReadOnly(sh) {
+				return norm, true, nil
+			}
+		}
+	}
+	if allowedRead && needWrite {
+		return norm, false, nil
+	}
+	return norm, false, nil
+}
+
+// CanUserDeletePath allows deleting entries strictly inside an assigned Read/Write share, never the share root itself.
+func (m *Manager) CanUserDeletePath(username, relPath string) (string, bool, error) {
+	_, norm, err := m.safePath(relPath)
+	if err != nil {
+		return "", false, err
+	}
+	if norm == "/" || norm == "" {
+		return "/", false, nil
+	}
+	for _, sh := range m.AccessibleSharesForUser(username) {
+		if isShareReadOnly(sh) {
+			continue
+		}
+		shPath := path.Clean("/" + sh.Path)
+		if shPath == "/" || shPath == "." {
+			continue
+		}
+		if strings.HasPrefix(norm, shPath+"/") {
+			return norm, true, nil
+		}
+	}
+	return norm, false, nil
+}
+
+// ListDirForUser lists only assigned share folders at '/' and enforces share permissions inside subdirectories.
+func (m *Manager) ListDirForUser(username, relPath string) (string, []FileItem, bool, error) {
+	full, norm, err := m.safePath(relPath)
+	if err != nil {
+		return "", nil, true, err
+	}
+	if norm == "/" || norm == "" {
+		shares := m.AccessibleSharesForUser(username)
+		seen := make(map[string]bool)
+		items := make([]FileItem, 0, len(shares))
+		for _, sh := range shares {
+			shPath := path.Clean("/" + sh.Path)
+			if shPath == "/" || shPath == "." || seen[shPath] {
+				continue
+			}
+			shFull, _, spErr := m.safePath(shPath)
+			if spErr != nil {
+				continue
+			}
+			info, stErr := os.Stat(shFull)
+			if stErr != nil || !info.IsDir() {
+				continue
+			}
+			seen[shPath] = true
+			items = append(items, FileItem{
+				Name:        path.Base(shPath),
+				Path:        shPath,
+				IsDir:       true,
+				SizeBytes:   0,
+				ModifiedAt:  info.ModTime().Format("2006-01-02 15:04"),
+				Extension:   "",
+				Permissions: info.Mode().String(),
+			})
+		}
+		sort.Slice(items, func(i, j int) bool {
+			return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+		})
+		return "/", items, true, nil
+	}
+
+	_ = full
+	_, canRead, err := m.CheckUserPathAccess(username, norm, false)
+	if err != nil {
+		return norm, nil, true, err
+	}
+	if !canRead {
+		return norm, nil, true, ErrForbidden
+	}
+	_, canWrite, err := m.CheckUserPathAccess(username, norm, true)
+	if err != nil {
+		return norm, nil, true, err
+	}
+	normOut, items, err := m.ListDir(norm)
+	return normOut, items, !canWrite, err
 }
 
 func (m *Manager) RootDir() string {

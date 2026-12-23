@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { ArrowRight, BookOpen, CheckCircle2, HelpCircle, Info, ShieldAlert } from 'lucide-react';
-import type { NavPage, SystemMetrics } from '../types';
+import type { NavPage, SystemMetrics, UserRole } from '../types';
 import { OFFLINE_TROUBLESHOOTING_GUIDES } from '../utils/friendlyErrors';
 import { isPreviewRuntime } from '../utils/runtimeMode';
 import { LearnButton } from './ui/LearnButton';
@@ -11,12 +11,14 @@ import { canVisit } from '../utils/horizonNavigation';
 
 interface HelpViewProps {
   isAdmin: boolean;
+  userRole?: UserRole;
   metrics: SystemMetrics;
   onNavigate: (page: NavPage) => void;
 }
 
-export const HelpView: React.FC<HelpViewProps> = ({ metrics, onNavigate, isAdmin }) => {
+export const HelpView: React.FC<HelpViewProps> = ({ metrics, onNavigate, isAdmin, userRole }) => {
   const isPreview = isPreviewRuntime(metrics);
+  const access: UserRole = isAdmin ? 'admin' : userRole === 'member' ? 'member' : 'viewer';
 
   return (
     <div className="max-w-[1160px] mx-auto px-3 sm:px-5 lg:px-6 pt-4 pb-12 space-y-5">
@@ -64,7 +66,7 @@ export const HelpView: React.FC<HelpViewProps> = ({ metrics, onNavigate, isAdmin
                   ))}
                 </ol>
               </div>
-              {canVisit(g.targetPage, isAdmin) && <div className="pt-2 border-t border-[var(--border-subtle)] flex justify-end">
+              {canVisit(g.targetPage, access) && <div className="pt-2 border-t border-[var(--border-subtle)] flex justify-end">
                 <button
                   type="button"
                   onClick={() => onNavigate(g.targetPage)}

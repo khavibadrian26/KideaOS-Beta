@@ -18,7 +18,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { NavPage } from '../../types';
+import type { NavPage, UserRole } from '../../types';
 import type { UiMode } from '../../utils/setupStore';
 import type { WindowId } from './WindowManager';
 import './FloatingDock.css';
@@ -27,6 +27,7 @@ interface FloatingDockProps {
   activePage: NavPage;
   uiMode: UiMode;
   isAdmin: boolean;
+  userRole?: UserRole;
   activeWindow: WindowId | null;
   onFocusDesktop: () => void;
   onNavigate: (page: NavPage) => void;
@@ -54,6 +55,13 @@ const advanced: Shortcut[] = [
   ['monitoring', 'Monitoring', Activity],
   ['activity', 'Aktivitas', History],
   ['my-files', 'File Saya', FolderClosed],
+];
+
+const member: Shortcut[] = [
+  ['dashboard', 'Beranda', Home],
+  ['my-files', 'File Saya', FolderClosed],
+  ['monitoring', 'Monitoring', Activity],
+  ['help', 'Bantuan', HelpCircle],
 ];
 
 const viewer: Shortcut[] = [
@@ -108,6 +116,7 @@ function FloatingDockImpl({
   activePage,
   uiMode,
   isAdmin,
+  userRole,
   activeWindow,
   onFocusDesktop,
   onOpenWindow,
@@ -126,7 +135,8 @@ function FloatingDockImpl({
   const pointerHoveredRef = useRef(false);
   const touchStartYRef = useRef<number | null>(null);
 
-  const items = (!isAdmin ? viewer : uiMode === 'advanced' ? advanced : simple).slice(
+  const effectiveRole: UserRole = isAdmin ? 'admin' : userRole === 'member' ? 'member' : 'viewer';
+  const items = (effectiveRole === 'member' ? member : !isAdmin ? viewer : uiMode === 'advanced' ? advanced : simple).slice(
     0,
     compact ? 4 : 6
   );

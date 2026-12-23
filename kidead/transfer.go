@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"io"
+	"kidead/internal/auth"
 	"kidead/internal/storage"
 	"mime"
 	"net/http"
@@ -12,11 +13,33 @@ import (
 	"syscall"
 )
 
-func transferHandler(nas *storage.Manager, logEvent func(string, string, string)) http.HandlerFunc {
+func transferHandler(authMgr *auth.Manager, nas *storage.Manager, logEvent func(string, string, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		path := r.URL.Query().Get("path")
+		if authMgr != nil {
+			if user := authMgr.CurrentUserFromRequest(r); user != nil && user.Role != "admin" {
+				if user.Role != "member" {
+					writeErr(w, http.StatusForbidden, "akses transfer berkas tidak diizinkan")
+					return
+				}
+				needWrite := r.Method == http.MethodPut
+				_, allowed, err := nas.CheckUserPathAccess(user.Username, path, needWrite)
+				if err != nil {
+					transferError(w, err)
+					return
+				}
+				if !allowed {
+					if needWrite {
+						writeErr(w, http.StatusForbidden, "Anda tidak memiliki izin mengunggah ke folder ini.")
+					} else {
+						writeErr(w, http.StatusForbidden, "Anda tidak memiliki izin mengakses berkas di folder ini.")
+					}
+					return
+				}
+			}
+		}
 		switch r.Method {
 		case http.MethodPut:
 			mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))

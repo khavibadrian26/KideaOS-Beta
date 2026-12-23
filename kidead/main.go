@@ -192,18 +192,7 @@ func main() {
 	mux.HandleFunc("GET /catalog-icons/", apps.ServeIcon)
 
 	requireAuth := func(h http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			user := authMgr.CurrentUserFromRequest(r)
-			if user == nil {
-				writeErr(w, http.StatusUnauthorized, "authentication required")
-				return
-			}
-			if user.Role != "admin" && (r.Method != "GET" || !viewerRead(r.URL.Path)) {
-				writeErr(w, 403, "administrator required")
-				return
-			}
-			h(w, r)
-		}
+		return requireRoleAuth(authMgr, h)
 	}
 
 	mux.HandleFunc("POST /api/auth/activate", func(w http.ResponseWriter, r *http.Request) {
@@ -491,80 +480,24 @@ func main() {
 
 	// --- Storage & NAS API ---
 	mux.HandleFunc("/api/storage/overview", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		shares := nasMgr.GetShares()
+		if user := authMgr.CurrentUserFromRequest(r); user != nil && user.Role == "member" {
+			shares = nasMgr.AccessibleSharesForUser(user.Username)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"nasVolume":      nasMgr.VolumeFor("/"),
 			"disks":          collector.GetMetrics().Disks,
 			"pools":          nasMgr.GetPools(),
 			"physicalDrives": system.PhysicalDrives(r.Context()),
-			"shares":         nasMgr.GetShares(),
+			"shares":         shares,
 			"rootDir":        nasMgr.RootDir(),
 			"smbStatus":      querySMBStatus(r.Context(), helperClient),
 		})
 	}))
 
-	mux.HandleFunc("/api/storage/transfer", requireAuth(transferHandler(nasMgr, collector.AddLog)))
+	mux.HandleFunc("/api/storage/transfer", requireAuth(transferHandler(authMgr, nasMgr, collector.AddLog)))
 
-	mux.HandleFunc("/api/storage/files", requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			p := r.URL.Query().Get("path")
-			norm, items, err := nasMgr.ListDir(p)
-			if err != nil {
-				writeErr(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"path": norm, "items": items, "volume": nasMgr.VolumeFor(norm)})
-
-		case http.MethodPost:
-			var req struct {
-				Action  string `json:"action"` // mkdir, write, read
-				Path    string `json:"path"`
-				Content string `json:"content"`
-			}
-			// Izinkan escape JSON untuk 128 KiB teks. Transfer biner memakai PUT.
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-				writeErr(w, http.StatusBadRequest, "Permintaan editor tidak valid atau terlalu besar.")
-				return
-			}
-			switch req.Action {
-			case "mkdir":
-				if err := nasMgr.CreateFolder(req.Path); err != nil {
-					writeErr(w, http.StatusBadRequest, err.Error())
-					return
-				}
-				collector.AddLog("INFO", "storage-nas", "Created NAS folder "+req.Path)
-				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-			case "write":
-				if err := nasMgr.WriteFile(req.Path, req.Content); err != nil {
-					writeErr(w, http.StatusBadRequest, err.Error())
-					return
-				}
-				collector.AddLog("INFO", "storage-nas", "Saved NAS file "+req.Path)
-				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-			case "read":
-				content, err := nasMgr.ReadFile(req.Path)
-				if err != nil {
-					writeErr(w, http.StatusBadRequest, err.Error())
-					return
-				}
-				writeJSON(w, http.StatusOK, map[string]string{"content": content})
-			default:
-				writeErr(w, http.StatusBadRequest, "unknown action")
-			}
-
-		case http.MethodDelete:
-			p := r.URL.Query().Get("path")
-			if err := nasMgr.DeletePath(p); err != nil {
-				writeErr(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			collector.AddLog("WARN", "storage-nas", "Deleted NAS path "+p)
-			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-
-		default:
-			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		}
-	}))
+	mux.HandleFunc("/api/storage/files", requireAuth(newStorageFilesHandler(authMgr, nasMgr, collector.AddLog)))
 
 	mux.HandleFunc("/api/storage/shares", requireAuth(newSharesHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
 	mux.HandleFunc("/api/storage/shares/sync", requireAuth(newSharesSyncHandler(authMgr, nasMgr, helperClient, collector.AddLog)))

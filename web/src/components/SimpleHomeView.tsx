@@ -37,11 +37,16 @@ function SimpleHomeViewImpl({
     backup.copied.ok ? 'Uji pemulihan salinan ke folder terpisah.' : 'Simpan salinan file contoh untuk menguji pemulihan.',
     preview ? 'Panduan demo selesai. Akses jaringan perlu diuji pada NAS asli.' : 'Panduan selesai. Buka file Anda atau periksa cadangan terbaru.',
   ][completed];
-  const mainTarget = admin ? (completed === 5 ? 'my-files' : 'setup') : 'monitoring';
+  const isMember = currentUser?.role === 'member';
+  const mainTarget = admin ? (completed === 5 ? 'my-files' : 'setup') : isMember ? 'my-files' : 'monitoring';
   const shortcuts: [NavPage, typeof Users, string, string][] = admin ? [
     ['my-files', FolderClosed, 'File Saya', 'Buka file dan folder'],
     ['sharing', Users, 'Berbagi', configured ? (preview ? 'Konfigurasi demo' : allowed.length + ' akun diizinkan') : overview ? 'Belum diatur' : 'Belum diketahui'],
     ['backups', CloudUpload, 'Cadangan', setupState.restoreTested ? backup.restored.label : backup.copied.label],
+  ] : isMember ? [
+    ['my-files', FolderClosed, 'File Saya', 'Folder bersama Anda'],
+    ['monitoring', Activity, 'Monitoring', 'CPU dan memori'],
+    ['help', HelpCircle, 'Bantuan', 'Panduan penggunaan'],
   ] : [
     ['monitoring', Activity, 'Monitoring', 'CPU dan memori'],
     ['network', Network, 'Jaringan', 'Koneksi perangkat'],
@@ -58,11 +63,12 @@ function SimpleHomeViewImpl({
           </div>
           <h1 id="home-title">Selamat datang{firstName && ', ' + firstName}</h1>
           <p>{!online ? 'Koneksi ke perangkat terputus. Kapasitas yang ditampilkan adalah data terakhir.'
+            : isMember ? 'Akses dan unggah berkas pada folder bersama yang dibagikan kepada Anda.'
             : !admin ? 'Pantau kondisi perangkat dengan akses hanya baca.' : next}</p>
           <div className="horizon-actions">
             <button type="button" className="horizon-primary"
               onClick={() => online ? onNavigate(mainTarget) : onRetryConnection()}>
-              {!online ? 'Coba lagi' : admin ? action : 'Lihat monitoring'} <ArrowRight size={18} />
+              {!online ? 'Coba lagi' : admin ? action : isMember ? 'Buka File Saya' : 'Lihat monitoring'} <ArrowRight size={18} />
             </button>
             {admin && <button type="button" className="horizon-steps" onClick={() => onNavigate('setup')}
               aria-label={`Panduan Setup, ${completed} dari 5 selesai${preview ? ' dalam demo' : ''}`}>
