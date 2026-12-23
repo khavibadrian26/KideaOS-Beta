@@ -186,18 +186,29 @@ func (m *Manager) ListRecoveryArchives(folder string) ([]RecoveryArchive, error)
 		return nil, err
 	}
 	defer root.Close()
-	entries, err := fs.ReadDir(root.FS(), ".")
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(-1)
 	if err != nil {
 		return nil, err
 	}
 	archives := []RecoveryArchive{}
 	for _, e := range entries {
-		if !e.Type().IsRegular() || !nativeArchiveName(e.Name()) {
+		if !nativeArchiveName(e.Name()) {
 			continue
 		}
-		info, err := e.Info()
+		info, err := root.Lstat(e.Name())
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			continue
 		}
 		item := RecoveryArchive{
 			Name: e.Name(), SizeBytes: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339),
