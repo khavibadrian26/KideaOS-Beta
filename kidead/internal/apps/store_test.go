@@ -109,6 +109,40 @@ func TestCoreTenAppsPolicyAndSeparatedLabels(t *testing.T) {
 	}
 }
 
+func TestServeIconZipETagAndTraversalRejection(t *testing.T) {
+	catalog := defaultCatalog("amd64", t.TempDir())
+	if len(catalog) == 0 || catalog[0].IconURL == "" {
+		t.Fatal("expected catalog app with icon URL")
+	}
+	iconURL := catalog[0].IconURL
+
+	rec := httptest.NewRecorder()
+	ServeIcon(rec, httptest.NewRequest(http.MethodGet, iconURL, nil))
+	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+		t.Fatalf("expected 200 icon response, got %d (%d bytes)", rec.Code, rec.Body.Len())
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("expected ETag and sandbox CSP header, got etag=%q csp=%q", etag, rec.Header().Get("Content-Security-Policy"))
+	}
+
+	req304 := httptest.NewRequest(http.MethodGet, iconURL, nil)
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	ServeIcon(rec304, req304)
+	if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 {
+		t.Fatalf("expected 304 without body on matching ETag, got %d (%d bytes)", rec304.Code, rec304.Body.Len())
+	}
+
+	for _, bad := range []string{"/catalog-icons/../catalog.json", "/catalog-icons/catalog.json", "/catalog-icons/verification_index.json"} {
+		recBad := httptest.NewRecorder()
+		ServeIcon(recBad, httptest.NewRequest(http.MethodGet, bad, nil))
+		if recBad.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for %s, got %d", bad, recBad.Code)
+		}
+	}
+}
+
 func TestPostgresPasswordPersistence(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "postgres")
 	write := func(dir string) string {

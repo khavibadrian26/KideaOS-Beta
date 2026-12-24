@@ -20,7 +20,7 @@ export const KideaLogo: React.FC<KideaLogoProps> = ({
   if (variant === 'mark') {
     return (
       <img
-        src="/brand/kidea-mark.png"
+        src="/brand/kidea-mark.webp"
         alt={alt}
         aria-hidden={isDecorative ? true : undefined}
         draggable={false}
@@ -33,7 +33,7 @@ export const KideaLogo: React.FC<KideaLogoProps> = ({
   return (
     <span className="inline-flex items-center shrink-0 select-none">
       <img
-        src={`/brand/kidea-${variant}-dark.png`}
+        src={`/brand/kidea-${variant}-dark.webp`}
         alt={alt}
         aria-hidden={isDecorative ? true : undefined}
         draggable={false}
@@ -41,7 +41,7 @@ export const KideaLogo: React.FC<KideaLogoProps> = ({
         className={`kidea-brand-dark object-contain pointer-events-none ${className}`}
       />
       <img
-        src={`/brand/kidea-${variant}-light.png`}
+        src={`/brand/kidea-${variant}-light.webp`}
         alt={alt}
         aria-hidden={isDecorative ? true : undefined}
         draggable={false}

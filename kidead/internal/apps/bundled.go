@@ -3,15 +3,46 @@
 package apps
 
 import (
-	"embed"
+	"archive/zip"
+	"bytes"
+	_ "embed"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"strings"
 )
 
-//go:embed bundled/*
-var catalogFiles embed.FS
+//go:embed bundled_assets.zip
+var bundledAssetsZip []byte
+
+var bundledZipFiles = indexBundledZip()
+
+func indexBundledZip() map[string]*zip.File {
+	zr, err := zip.NewReader(bytes.NewReader(bundledAssetsZip), int64(len(bundledAssetsZip)))
+	if err != nil {
+		panic(fmt.Errorf("gagal membuka bundled_assets.zip: %w", err))
+	}
+	idx := make(map[string]*zip.File, len(zr.File))
+	for _, f := range zr.File {
+		idx[f.Name] = f
+	}
+	return idx
+}
+
+func readBundledFile(name string) ([]byte, error) {
+	zf, ok := bundledZipFiles[name]
+	if !ok {
+		return nil, io.EOF
+	}
+	rc, err := zf.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return io.ReadAll(rc)
+}
 
 type localCatalog struct {
 	Apps  []AppItem         `json:"apps"`
@@ -39,7 +70,7 @@ type verificationIndexData struct {
 }
 
 func readLocalCatalog() localCatalog {
-	raw, err := catalogFiles.ReadFile("bundled/catalog.json")
+	raw, err := readBundledFile("catalog.json")
 	if err != nil {
 		panic(err)
 	}
@@ -51,7 +82,7 @@ func readLocalCatalog() localCatalog {
 }
 
 func readVerificationIndex() verificationIndexData {
-	raw, err := catalogFiles.ReadFile("bundled/verification_index.json")
+	raw, err := readBundledFile("verification_index.json")
 	if err != nil {
 		return verificationIndexData{Apps: map[string]appVerificationRecord{}}
 	}
@@ -119,6 +150,20 @@ func applyVerificationMetadata(app *AppItem) {
 	}
 }
 
+func iconETagMatches(ifNoneMatch, etag string) bool {
+	if ifNoneMatch == "" {
+		return false
+	}
+	for _, part := range strings.Split(ifNoneMatch, ",") {
+		cand := strings.TrimSpace(part)
+		cand = strings.TrimPrefix(cand, "W/")
+		if cand == "*" || cand == etag {
+			return true
+		}
+	}
+	return false
+}
+
 // Serve only image files. Never let a publisher's SVG execute in the admin origin.
 func ServeIcon(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/catalog-icons/")
@@ -127,16 +172,28 @@ func ServeIcon(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, err := catalogFiles.ReadFile("bundled/" + name)
-	if err != nil {
+	zf, ok := bundledZipFiles[name]
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
+	etag := fmt.Sprintf("\"%08x-%d\"", zf.CRC32, zf.UncompressedSize64)
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
-	_, _ = w.Write(data)
+	w.Header().Set("ETag", etag)
+	if iconETagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	rc, err := zf.Open()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer rc.Close()
+	_, _ = io.Copy(w, rc)
 }
 
 func needsSecret(id string) bool {

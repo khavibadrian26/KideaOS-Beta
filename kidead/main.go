@@ -117,6 +117,8 @@ func main() {
 		defaultHelperSocket = envSock
 	}
 	helperSocket := flag.String("helper-socket", defaultHelperSocket, "Unix socket path for kidea-helper")
+	firstbootFile := flag.String("firstboot-file", os.Getenv("KIDEA_FIRSTBOOT_FILE"), "Optional path to kidea-firstboot.json on KIDEA-BOOT")
+	applyFirstbootOnly := flag.Bool("apply-firstboot", false, "Validate and apply kidea-firstboot.json, scrub credentials, and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -130,6 +132,24 @@ func main() {
 	}
 	if *showConsole {
 		console(*dataDir, *port, *consoleHTTP)
+		return
+	}
+	if *applyFirstbootOnly {
+		_ = os.MkdirAll(*dataDir, 0o755)
+		fbPath := DiscoverFirstbootFile(*firstbootFile, *dataDir)
+		if fbPath == "" {
+			fmt.Println("Tidak ada kidea-firstboot.json yang perlu diterapkan.")
+			return
+		}
+		fbSettings := settings.NewManager(*dataDir)
+		fbCtx, fbCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer fbCancel()
+		receipt, err := ApplyFirstbootFile(fbCtx, fbPath, *dataDir, newSystemFirstbootApplier(fbSettings))
+		if err != nil {
+			log.Fatalf("firstboot gagal: %v", err)
+		}
+		fmt.Printf("firstboot diterapkan: hostname=%q serverName=%q timezone=%q sshKeys=%d wifi=%v credentialsRemoved=%v\n",
+			receipt.Hostname, receipt.ServerName, receipt.Timezone, receipt.SSHKeyCount, receipt.WiFiConfigured, receipt.CredentialsRemoved)
 		return
 	}
 	migrateLegacyDataDir(*dataDir)
@@ -155,6 +175,17 @@ func main() {
 		fmt.Println("Activation code file:", filepath.Join(*dataDir, "activation-code"))
 	}
 	settingsMgr := settings.NewManager(*dataDir)
+	if fbPath := DiscoverFirstbootFile(*firstbootFile, *dataDir); fbPath != "" {
+		fbCtx, fbCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		receipt, fbErr := ApplyFirstbootFile(fbCtx, fbPath, *dataDir, newSystemFirstbootApplier(settingsMgr))
+		fbCancel()
+		if fbErr != nil {
+			collector.AddLog("WARN", "firstboot", "Konfigurasi kidea-firstboot.json ditolak/gagal: "+fbErr.Error())
+		} else {
+			collector.AddLog("INFO", "firstboot", fmt.Sprintf("Konfigurasi firstboot diterapkan (hostname=%q, serverName=%q, timezone=%q, sshKeys=%d, wifi=%v, removed=%v)",
+				receipt.Hostname, receipt.ServerName, receipt.Timezone, receipt.SSHKeyCount, receipt.WiFiConfigured, receipt.CredentialsRemoved))
+		}
+	}
 	remoteMgr := remote.NewManager(*dataDir, *port, *https, helperClient, collector.AddLog)
 	notifyMgr := notify.NewManager(*dataDir, collector.AddLog)
 	backupMgr := backup.NewManager(*dataDir, nasMgr.RootDir(), collector.AddLog)

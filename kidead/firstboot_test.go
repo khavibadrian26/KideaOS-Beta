@@ -4,9 +4,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -18,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -225,5 +229,245 @@ func TestHTTPSOnboarding(t *testing.T) {
 		call("/api/backups/recovery/media", nil, 403)
 		call("/api/backups/recovery/scan?folder=/Backups", nil, 403)
 		call("/api/backups/recovery/restore", map[string]string{}, 403)
+	}
+}
+
+type mockFirstbootApplier struct {
+	calls      []string
+	hostname   string
+	timezone   string
+	sshKeys    []string
+	wifi       *FirstbootWiFi
+	serverName string
+	failOn     string
+	failErr    error
+}
+
+func (m *mockFirstbootApplier) SetHostname(_ context.Context, h string) error {
+	m.calls = append(m.calls, "hostname")
+	if m.failOn == "hostname" {
+		return m.failErr
+	}
+	m.hostname = h
+	return nil
+}
+
+func (m *mockFirstbootApplier) SetTimezone(_ context.Context, tz string) error {
+	m.calls = append(m.calls, "timezone")
+	if m.failOn == "timezone" {
+		return m.failErr
+	}
+	m.timezone = tz
+	return nil
+}
+
+func (m *mockFirstbootApplier) InstallSSHKeys(_ context.Context, keys []string) error {
+	m.calls = append(m.calls, "ssh")
+	if m.failOn == "ssh" {
+		return m.failErr
+	}
+	m.sshKeys = append([]string(nil), keys...)
+	return nil
+}
+
+func (m *mockFirstbootApplier) ConfigureWiFi(_ context.Context, wifi FirstbootWiFi) error {
+	m.calls = append(m.calls, "wifi")
+	if m.failOn == "wifi" {
+		return m.failErr
+	}
+	cp := wifi
+	m.wifi = &cp
+	return nil
+}
+
+func (m *mockFirstbootApplier) SetServerName(name string) error {
+	m.calls = append(m.calls, "serverName")
+	if m.failOn == "serverName" {
+		return m.failErr
+	}
+	m.serverName = name
+	return nil
+}
+
+func sampleValidSSHKey() string {
+	keyBytes := bytes.Repeat([]byte{0x42}, 51)
+	return "ssh-ed25519 " + base64.StdEncoding.EncodeToString(keyBytes) + " owner@kidea"
+}
+
+func TestFirstbootValidationRejectsInvalidInputs(t *testing.T) {
+	validKey := sampleValidSSHKey()
+	tooManyKeys := make([]string, MaxFirstbootSSHKeys+1)
+	for i := range tooManyKeys {
+		tooManyKeys[i] = validKey
+	}
+	tooManyKeysJSON, _ := json.Marshal(map[string]any{"sshAuthorizedKeys": tooManyKeys})
+	oversized := bytes.Repeat([]byte(" "), MaxFirstbootFileBytes+1)
+	oversized[0] = '{'
+	oversized[len(oversized)-1] = '}'
+
+	cases := []struct {
+		name string
+		raw  []byte
+	}{
+		{"empty file", []byte{}},
+		{"empty object", []byte(`{}`)},
+		{"unknown field", []byte(`{"hostname":"nas-01","evil":true}`)},
+		{"trailing garbage", []byte(`{"hostname":"nas-01"} {"x":1}`)},
+		{"oversized", oversized},
+		{"bad schemaVersion", []byte(`{"schemaVersion":9,"hostname":"nas-01"}`)},
+		{"hostname leading dash", []byte(`{"hostname":"-bad"}`)},
+		{"hostname trailing dash", []byte(`{"hostname":"bad-"}`)},
+		{"hostname dot", []byte(`{"hostname":"a.b"}`)},
+		{"hostname localhost", []byte(`{"hostname":"LocalHost"}`)},
+		{"hostname shell chars", []byte(`{"hostname":"nas;rm"}`)},
+		{"hostname too long", []byte(`{"hostname":"` + strings.Repeat("a", 64) + `"}`)},
+		{"serverName whitespace", []byte(`{"serverName":" NAS Rumah "}`)},
+		{"serverName control char", []byte(`{"serverName":"NAS\nRumah"}`)},
+		{"timezone traversal", []byte(`{"timezone":"../etc/passwd"}`)},
+		{"timezone leading slash", []byte(`{"timezone":"/UTC"}`)},
+		{"timezone shell chars", []byte(`{"timezone":"Asia/Jakarta;id"}`)},
+		{"ssh disallowed type", []byte(`{"sshAuthorizedKeys":["ssh-dss ` + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 40)) + `"]}`)},
+		{"ssh command option prefix", []byte(`{"sshAuthorizedKeys":["command=\"id\" ` + validKey + `"]}`)},
+		{"ssh newline injection", []byte(`{"sshAuthorizedKeys":["` + validKey + `\n` + validKey + `"]}`)},
+		{"ssh bad base64", []byte(`{"sshAuthorizedKeys":["ssh-ed25519 !!!notbase64!!!"]}`)},
+		{"ssh short blob", []byte(`{"sshAuthorizedKeys":["ssh-ed25519 ` + base64.StdEncoding.EncodeToString([]byte("short")) + `"]}`)},
+		{"ssh too many keys", tooManyKeysJSON},
+		{"wifi empty ssid", []byte(`{"wifi":{"ssid":""}}`)},
+		{"wifi ssid 33 bytes", []byte(`{"wifi":{"ssid":"` + strings.Repeat("W", 33) + `"}}`)},
+		{"wifi ssid newline", []byte(`{"wifi":{"ssid":"Home\nWifi"}}`)},
+		{"wifi password 7 chars", []byte(`{"wifi":{"ssid":"Home","password":"short12"}}`)},
+		{"wifi password 64 chars", []byte(`{"wifi":{"ssid":"Home","password":"` + strings.Repeat("p", 64) + `"}}`)},
+		{"wifi password control char", []byte(`{"wifi":{"ssid":"Home","password":"ValidPass\t12"}}`)},
+		{"wifi invalid country", []byte(`{"wifi":{"ssid":"Home","country":"id"}}`)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			fbPath := filepath.Join(dataDir, FirstbootFileName)
+			if err := os.WriteFile(fbPath, tc.raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			applier := &mockFirstbootApplier{}
+			if _, err := ApplyFirstbootFile(context.Background(), fbPath, dataDir, applier); err == nil {
+				t.Fatalf("expected error for invalid case %s", tc.name)
+			}
+			if len(applier.calls) != 0 {
+				t.Fatalf("expected zero applier calls on invalid input, got %v", applier.calls)
+			}
+		})
+	}
+
+	t.Run("symlink rejected", func(t *testing.T) {
+		dataDir := t.TempDir()
+		realFile := filepath.Join(dataDir, "real.json")
+		if err := os.WriteFile(realFile, []byte(`{"hostname":"nas-01"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(dataDir, FirstbootFileName)
+		if err := os.Symlink(realFile, link); err != nil {
+			t.Skip("symlink requires elevated permission on this host:", err)
+		}
+		applier := &mockFirstbootApplier{}
+		if _, err := ApplyFirstbootFile(context.Background(), link, dataDir, applier); err == nil {
+			t.Fatal("expected symlink to be rejected")
+		}
+		if len(applier.calls) != 0 {
+			t.Fatalf("expected zero applier calls on symlink, got %v", applier.calls)
+		}
+	})
+}
+
+func TestFirstbootApplyValidAndScrubsCredentials(t *testing.T) {
+	dataDir := t.TempDir()
+	fbPath := filepath.Join(dataDir, FirstbootFileName)
+	const secretPass = "SuperSecretWifiPass99!"
+	validKey := sampleValidSSHKey()
+	payload := map[string]any{
+		"schemaVersion":     1,
+		"hostname":          "kidea-rumah-01",
+		"serverName":        "NAS Keluarga",
+		"timezone":          "Asia/Jakarta",
+		"sshAuthorizedKeys": []string{validKey},
+		"wifi": map[string]any{
+			"ssid":     "WiFiRumah",
+			"password": secretPass,
+			"country":  "ID",
+			"hidden":   false,
+		},
+	}
+	raw, _ := json.Marshal(payload)
+	if err := os.WriteFile(fbPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	applier := &mockFirstbootApplier{}
+	receipt, err := ApplyFirstbootFile(context.Background(), fbPath, dataDir, applier)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if applier.hostname != "kidea-rumah-01" || applier.serverName != "NAS Keluarga" || applier.timezone != "Asia/Jakarta" {
+		t.Fatalf("unexpected applied values: %+v", applier)
+	}
+	if len(applier.sshKeys) != 1 || applier.sshKeys[0] != validKey {
+		t.Fatalf("unexpected ssh keys: %v", applier.sshKeys)
+	}
+	if applier.wifi == nil || applier.wifi.SSID != "WiFiRumah" || applier.wifi.Password != secretPass || applier.wifi.Country != "ID" {
+		t.Fatalf("unexpected wifi config: %+v", applier.wifi)
+	}
+	if !receipt.CredentialsRemoved || !receipt.WiFiConfigured || receipt.SSHKeyCount != 1 {
+		t.Fatalf("unexpected receipt: %+v", receipt)
+	}
+	if _, err := os.Stat(fbPath); !os.IsNotExist(err) {
+		t.Fatalf("expected kidea-firstboot.json to be deleted, stat err=%v", err)
+	}
+	receiptBytes, err := os.ReadFile(filepath.Join(dataDir, FirstbootAppliedReceipt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(receiptBytes, []byte(secretPass)) || bytes.Contains(receiptBytes, []byte(validKey)) {
+		t.Fatal("receipt leaked sensitive credential material")
+	}
+	if found := DiscoverFirstbootFile("", dataDir); found != "" {
+		t.Fatalf("expected idempotent discovery after apply, got %q", found)
+	}
+}
+
+func TestFirstbootPartialFailurePreservesFileAndRedactsSecret(t *testing.T) {
+	dataDir := t.TempDir()
+	fbPath := filepath.Join(dataDir, FirstbootFileName)
+	const secretPass = "UltraSecretLeakCheck12!"
+	raw, _ := json.Marshal(map[string]any{
+		"hostname": "kidea-nas-02",
+		"timezone": "Asia/Jakarta",
+		"wifi": map[string]any{
+			"ssid":     "OfficeWiFi",
+			"password": secretPass,
+		},
+	})
+	if err := os.WriteFile(fbPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	applier := &mockFirstbootApplier{failOn: "timezone", failErr: errors.New("tz unavailable")}
+	if _, err := ApplyFirstbootFile(context.Background(), fbPath, dataDir, applier); err == nil {
+		t.Fatal("expected timezone error")
+	}
+	for _, c := range applier.calls {
+		if c == "wifi" {
+			t.Fatal("wifi must not be configured after earlier step fails")
+		}
+	}
+	if _, err := os.Stat(fbPath); err != nil {
+		t.Fatalf("expected firstboot file to be preserved on failure, got %v", err)
+	}
+
+	applier2 := &mockFirstbootApplier{failOn: "wifi", failErr: errors.New("nmcli failed for " + secretPass)}
+	_, err := ApplyFirstbootFile(context.Background(), fbPath, dataDir, applier2)
+	if err == nil {
+		t.Fatal("expected wifi error")
+	}
+	if strings.Contains(err.Error(), secretPass) {
+		t.Fatalf("error leaked wifi password: %v", err)
 	}
 }
