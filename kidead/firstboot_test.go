@@ -471,3 +471,18 @@ func TestFirstbootPartialFailurePreservesFileAndRedactsSecret(t *testing.T) {
 		t.Fatalf("error leaked wifi password: %v", err)
 	}
 }
+
+func TestRPiFirstbootExampleJSONValid(t *testing.T) {
+	examplePath := filepath.Join("..", "images", "arm64", "rpi", "kidea-firstboot.example.json")
+	raw, err := os.ReadFile(examplePath)
+	if err != nil {
+		t.Fatalf("failed to read %s: %v", examplePath, err)
+	}
+	cfg, err := ParseAndValidateFirstbootJSON(raw)
+	if err != nil {
+		t.Fatalf("kidea-firstboot.example.json failed strict validation: %v", err)
+	}
+	if cfg.Hostname == "" || cfg.Timezone == "" || len(cfg.SSHAuthorizedKeys) == 0 || cfg.WiFi == nil {
+		t.Fatalf("expected complete example config, got %+v", cfg)
+	}
+}

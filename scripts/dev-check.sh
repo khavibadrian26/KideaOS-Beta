@@ -22,8 +22,8 @@ done
 echo "==> 3/8 go test -count=1 ./..."
 (cd "$ROOT/kidead" && go test -count=1 ./...)
 
-echo "==> 4/8 SPDX header & bundled asset checks"
-(cd "$ROOT" && "$PYTHON_BIN" scripts/add-spdx.py --check && "$PYTHON_BIN" scripts/pack-bundled-apps.py --check && "$PYTHON_BIN" scripts/generate-core-matrix.py --check && "$PYTHON_BIN" iso/test-hybrid-iso.py)
+echo "==> 4/8 SPDX header, bundled assets & multi-platform checks"
+(cd "$ROOT" && "$PYTHON_BIN" scripts/add-spdx.py --check && "$PYTHON_BIN" scripts/pack-bundled-apps.py --check && "$PYTHON_BIN" scripts/generate-core-matrix.py --check && "$PYTHON_BIN" iso/test-hybrid-iso.py && "$PYTHON_BIN" images/arm64/rpi/test-rpi-builder.py && "$PYTHON_BIN" scripts/test-image-manifest.py)
 
 echo "==> 5/8 tsc --noEmit"
 (cd "$ROOT/web" && node node_modules/typescript/bin/tsc --noEmit)

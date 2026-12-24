@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "hostname": "kidea-rpi",
+  "serverName": "KideaOS Pi",
+  "timezone": "Asia/Jakarta",
+  "sshAuthorizedKeys": [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEtJREVBX0VYQU1QTEVfS0VZX0JZVEVTXzAxMjM0NTY3ODk= ganti-dengan-kunci-publik-anda"
+  ],
+  "wifi": {
+    "ssid": "NamaWiFiRumah",
+    "password": "GantiDenganSandiWiFi8Karakter",
+    "country": "ID",
+    "hidden": false
+  }
+}
