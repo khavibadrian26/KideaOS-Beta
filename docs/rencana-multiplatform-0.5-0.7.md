@@ -4,7 +4,7 @@
 - **Cabang:** `tahap-2-nas-smb`
 - **Commit dasar:** `2a5972c3affd` (beserta perubahan lokal saat perencanaan)
 - **Referensi utama:** [Rencana 0.4 Beta Internal](rencana-0.4-beta-internal.md) · [Audit Kompetitif 2026-12-21](audit-kompetitif-2026-12-21.md) · [Arsitektur](../ARCHITECTURE.md) · [Roadmap R&D](../ROADMAP-RND.md)
-- **Prasyarat mulai:** Jangan mulai mengubah kode produksi untuk tiket `MP-*` sebelum seluruh tiket P0 pada 0.4 (`0.4-01` s.d. `0.4-07`) berstatus `[x]` di [rencana-0.4-beta-internal.md](rencana-0.4-beta-internal.md). *Pengecualian:* riset atau spike yang tidak mengubah kode produksi (mis. `MP-06`).
+- **Prasyarat mulai:** Pengembangan perangkat lunak untuk tiket `MP-*` dapat dilanjutkan langsung sesuai urutan backlog setelah implementasi & verifikasi otomatis prasyarat 0.4 beres. *Catatan (Keputusan User 2026-12-25):* seluruh pengujian fisik digabung ke **Fase Uji Fisik Terpadu** di akhir pengembangan setelah seluruh sistem selesai dibangun.
 
 ---
 
@@ -32,6 +32,7 @@ Protokol sama dengan dokumen 0.4:
      ```
    - **Image/VM:** tambahkan uji boot QEMU (`iso/test-boot.sh`) dan uji pada perangkat fisik yang sesuai tier.
 5. **Batasan penting:** **Jangan mengarang spesifikasi atau alur instalasi KideaNAS.** Detail alur fleksibel KideaNAS harus diminta langsung dari tim perusahaan dan dicatat di bagian **Pertanyaan Terbuka**.
+6. **Kebijakan Uji Fisik di Akhir (Keputusan User 2026-12-25):** Kerjakan seluruh implementasi perangkat lunak, *pipeline* build, uji unit/integrasi, dan simulasi QEMU/VM pada `MP-01` s.d. `MP-13` sampai tuntas tanpa berhenti menunggu pengujian perangkat fisik di tengah jalan. Seluruh pengujian perangkat keras nyata digabung ke **Fase Uji Fisik Terpadu** di akhir pengembangan; setiap kendala yang ditemukan saat uji fisik direvisi sekaligus. Tiket yang sudah selesai secara perangkat lunak namun menunggu uji fisik tetap berstatus `[/]` secara jujur hingga pengujian fisik lulus.
 
 ---
 

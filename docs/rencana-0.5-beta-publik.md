@@ -16,6 +16,7 @@
    - **SPDX check:** `python scripts/add-spdx.py --check`
    - **Frontend** (dari `web/`): `npx tsc --noEmit` dan `npm run build`
 4. **Catatan paralel uji fisik 0.4:** Uji perangkat nyata `0.4-01`, `0.4-02`, dan `0.4-09` dicatat terpisah di [uji-fisik-0.4-beta-internal.md](uji-fisik-0.4-beta-internal.md).
+5. **Kebijakan Uji Fisik di Akhir (Keputusan User 2026-12-25):** Seluruh pengembangan perangkat lunak, *pipeline* build, uji unit/integrasi, dan verifikasi QEMU/VM diselesaikan sampai tuntas terlebih dahulu **tanpa berhenti menunggu pengujian perangkat fisik di tengah jalan**. Seluruh gerbang uji fisik (`0.4-01`/`0.4-02`/`0.4-09`, `0.5-04`, `0.5-06`/`MP-02`, `0.5-07`/`MP-03`/`MP-05`, `0.5-08`) digabung ke **Fase Uji Fisik Terpadu** di akhir pengembangan, lalu temuan yang muncul direvisi sekaligus. Tiket yang kode & uji otomatisnya sudah selesai namun masih menunggu uji fisik tetap ditandai `[/]` secara jujur sampai pengujian fisik lulus.
 
 ---
 
