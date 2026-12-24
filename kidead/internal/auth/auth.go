@@ -81,6 +81,20 @@ type Manager struct {
 	nowFn     func() time.Time
 }
 
+func configureSQLite(db *sql.DB) {
+	if db == nil {
+		return
+	}
+	for _, stmt := range []string{
+		"PRAGMA busy_timeout = 5000",
+		"PRAGMA journal_mode = WAL",
+		"PRAGMA synchronous = NORMAL",
+		"PRAGMA temp_store = MEMORY",
+	} {
+		_, _ = db.Exec(stmt)
+	}
+}
+
 func Open(dir string) (*Manager, error) {
 	cleanDir := filepath.Clean(dir)
 	path := filepath.Join(cleanDir, "kidea.db")
@@ -89,6 +103,7 @@ func Open(dir string) (*Manager, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	configureSQLite(db)
 	m := &Manager{
 		dir:       cleanDir,
 		db:        db,
@@ -752,6 +767,7 @@ func (m *Manager) RestoreDB(srcPath string) error {
 		return rollback(fmt.Errorf("gagal membuka ulang kidea.db hasil pemulihan: %w", err))
 	}
 	newDB.SetMaxOpenConns(1)
+	configureSQLite(newDB)
 	if _, err := newDB.Exec("CREATE TABLE IF NOT EXISTS auth_v1 (id INTEGER PRIMARY KEY CHECK(id=1), state TEXT NOT NULL)"); err != nil {
 		_ = newDB.Close()
 		return rollback(fmt.Errorf("gagal memverifikasi tabel auth_v1: %w", err))

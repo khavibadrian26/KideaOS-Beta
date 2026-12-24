@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-const CACHE_NAME = 'kideaos-shell-v1';
+const CACHE_NAME = 'kideaos-shell-v2';
 const SHELL_ASSETS = [
   '/',
   '/manifest.json',
@@ -41,11 +41,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache live API, SSE telemetry/job streams, reverse-proxied apps, or dynamic catalog icons.
+  // Never cache live API, SSE telemetry/job streams, or reverse-proxied apps.
   if (
     url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/app-proxy/') ||
-    url.pathname.startsWith('/catalog-icons/')
+    url.pathname.startsWith('/app-proxy/')
   ) {
     return;
   }
@@ -77,8 +76,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Hashed Vite assets can be served cache-first safely.
-  if (url.pathname.startsWith('/assets/')) {
+  // Hashed Vite assets and bundled catalog icons can be served cache-first safely.
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/catalog-icons/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;

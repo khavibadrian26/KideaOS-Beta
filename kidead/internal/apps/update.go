@@ -4,6 +4,7 @@ package apps
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
@@ -150,8 +151,14 @@ func archiveDirectoryTarGz(srcDir, dstPath string) error {
 	if err != nil {
 		return err
 	}
-	gw := gzip.NewWriter(out)
+	bw := bufio.NewWriterSize(out, 256<<10)
+	gw, err := gzip.NewWriterLevel(bw, gzip.BestSpeed)
+	if err != nil {
+		_ = out.Close()
+		return err
+	}
 	tw := tar.NewWriter(gw)
+	copyBuf := make([]byte, 256<<10)
 
 	walkErr := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -195,13 +202,14 @@ func archiveDirectoryTarGz(srcDir, dstPath string) error {
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.Copy(tw, f)
+		_, copyErr := io.CopyBuffer(tw, f, copyBuf)
 		_ = f.Close()
 		return copyErr
 	})
 
 	closeTar := tw.Close()
 	closeGzip := gw.Close()
+	flushBuf := bw.Flush()
 	closeOut := out.Close()
 	if walkErr != nil {
 		return walkErr
@@ -211,6 +219,9 @@ func archiveDirectoryTarGz(srcDir, dstPath string) error {
 	}
 	if closeGzip != nil {
 		return closeGzip
+	}
+	if flushBuf != nil {
+		return flushBuf
 	}
 	return closeOut
 }

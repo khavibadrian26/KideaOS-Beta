@@ -8,7 +8,7 @@ interface AppBrandIconProps {
   size?: 'sm' | 'md' | 'lg' | 'squircle' | 'xl';
 }
 
-export const AppBrandIcon: React.FC<AppBrandIconProps> = ({ appId, iconUrl, size = 'md' }) => {
+const AppBrandIconImpl: React.FC<AppBrandIconProps> = ({ appId, iconUrl, size = 'md' }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -193,3 +193,5 @@ export const AppBrandIcon: React.FC<AppBrandIconProps> = ({ appId, iconUrl, size
       );
   }
 };
+
+export const AppBrandIcon = React.memo(AppBrandIconImpl);

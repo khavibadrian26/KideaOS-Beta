@@ -4,6 +4,7 @@ package backup
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
 	"encoding/hex"
@@ -17,8 +18,18 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
+
+const backupIOBufSize = 256 << 10
+
+var backupCopyBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, backupIOBufSize)
+		return &buf
+	},
+}
 
 const maxArchiveFileSize = 8 * 1024 * 1024 * 1024 // 8 GiB per file
 
@@ -69,8 +80,15 @@ func writeTarGzArchive(out io.Writer, srcDirs []namedDir, excludePrefix string) 
 	if len(srcDirs) == 0 {
 		return 0, errors.New("tidak ada folder sumber yang dipilih untuk backup")
 	}
-	gw := gzip.NewWriter(out)
+	bw := bufio.NewWriterSize(out, backupIOBufSize)
+	gw, err := gzip.NewWriterLevel(bw, gzip.BestSpeed)
+	if err != nil {
+		return 0, err
+	}
 	tw := tar.NewWriter(gw)
+	bufPtr := backupCopyBufPool.Get().(*[]byte)
+	defer backupCopyBufPool.Put(bufPtr)
+	copyBuf := *bufPtr
 	fileCount := 0
 
 	absExclude := ""
@@ -154,7 +172,7 @@ func writeTarGzArchive(out io.Writer, srcDirs []namedDir, excludePrefix string) 
 			if err != nil {
 				return err
 			}
-			_, copyErr := io.Copy(tw, io.LimitReader(f, info.Size()))
+			_, copyErr := io.CopyBuffer(tw, io.LimitReader(f, info.Size()), copyBuf)
 			_ = f.Close()
 			if copyErr != nil {
 				return copyErr
@@ -174,6 +192,9 @@ func writeTarGzArchive(out io.Writer, srcDirs []namedDir, excludePrefix string) 
 		return 0, err
 	}
 	if err := gw.Close(); err != nil {
+		return 0, err
+	}
+	if err := bw.Flush(); err != nil {
 		return 0, err
 	}
 	if fileCount == 0 {
@@ -206,11 +227,16 @@ func extractTarGz(input io.Reader, restoreDir string, sampleOnly bool) (filesRes
 		return 0, "", err
 	}
 
-	gr, err := gzip.NewReader(input)
+	br := bufio.NewReaderSize(input, backupIOBufSize)
+	gr, err := gzip.NewReader(br)
 	if err != nil {
 		return 0, "", fmt.Errorf("arsip gzip backup rusak: %w", err)
 	}
 	defer gr.Close()
+
+	bufPtr := backupCopyBufPool.Get().(*[]byte)
+	defer backupCopyBufPool.Put(bufPtr)
+	copyBuf := *bufPtr
 
 	tr := tar.NewReader(gr)
 	for {
@@ -253,7 +279,10 @@ func extractTarGz(input io.Reader, restoreDir string, sampleOnly bool) (filesRes
 			if err != nil {
 				return 0, "", err
 			}
-			_, copyErr := io.CopyN(outF, tr, hdr.Size)
+			copied, copyErr := io.CopyBuffer(outF, io.LimitReader(tr, hdr.Size), copyBuf)
+			if copyErr == nil && copied != hdr.Size {
+				copyErr = io.ErrUnexpectedEOF
+			}
 			closeErr := outF.Close()
 			if copyErr != nil {
 				return 0, "", copyErr

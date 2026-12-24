@@ -97,3 +97,46 @@ func TestGzipMiddlewareCompressesJSONAndBypassesStreamsAndBinary(t *testing.T) {
 		t.Fatalf("must not compress without Accept-Encoding: gzip")
 	}
 }
+
+func TestWriteJSONWithETagReturns304OnMatch(t *testing.T) {
+	payload := map[string]any{
+		"apps": []map[string]string{
+			{"id": "memos", "name": "Memos", "desc": strings.Repeat("note-", 60)},
+		},
+	}
+	h := gzipMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSONWithETag(w, r, payload)
+	}))
+
+	// First request returns 200 with ETag and gzip encoding.
+	req1 := httptest.NewRequest(http.MethodGet, "/api/apps", nil)
+	req1.Header.Set("Accept-Encoding", "gzip")
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec1.Code)
+	}
+	etag := rec1.Header().Get("ETag")
+	if etag == "" || !strings.HasPrefix(etag, `"kidea-`) {
+		t.Fatalf("unexpected ETag: %q", etag)
+	}
+	if rec1.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected gzip encoding on 200, got %q", rec1.Header().Get("Content-Encoding"))
+	}
+
+	// Second request with matching If-None-Match returns 304 without body or gzip header.
+	req2 := httptest.NewRequest(http.MethodGet, "/api/apps", nil)
+	req2.Header.Set("Accept-Encoding", "gzip")
+	req2.Header.Set("If-None-Match", "W/"+etag)
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified, got %d", rec2.Code)
+	}
+	if rec2.Body.Len() != 0 {
+		t.Fatalf("expected empty body on 304, got %d bytes", rec2.Body.Len())
+	}
+	if rec2.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("must not set Content-Encoding on 304, got %q", rec2.Header().Get("Content-Encoding"))
+	}
+}

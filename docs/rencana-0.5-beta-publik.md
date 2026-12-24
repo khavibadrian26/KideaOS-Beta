@@ -66,6 +66,18 @@
 ```
 
 ### Riwayat Progres
+- **2026-12-25 · Optimalisasi Tahap 2 (status `[x]`):** Akselerasi backup/restore/enkripsi, SQLite WAL, ETag `/api/apps`, cache ikon PWA, dan memoisasi `AppBrandIcon`:
+  - **Ringkasan perubahan:**
+    - `kidead/internal/backup/{engine.go,crypto.go,perf_bench_test.go}`: tambah `backupCopyBufPool` `sync.Pool` 256 KiB + `bufio` 256 KiB + `gzip.BestSpeed` pada `writeTarGzArchive`/`extractTarGz`; pra-alokasi buffer `ctBuf`/`ptBuf`/`sealedBuf` dan helper nonce/AAD stack-allocated di `crypto.go` (100% kompatibel format `KIDEAENC2`).
+    - `kidead/internal/apps/update.go`: `bufio` 256 KiB + `gzip.BestSpeed` + `io.CopyBuffer` pada `archiveDirectoryTarGz`.
+    - `kidead/internal/auth/auth.go`: `configureSQLite` (`PRAGMA busy_timeout=5000`, `journal_mode=WAL`, `synchronous=NORMAL`, `temp_store=MEMORY`) pada `Open` dan `RestoreDB`.
+    - `kidead/{main.go,gzip_test.go}`: `writeJSONWithETag` + `etagMatches` pada `GET /api/apps` (balas `304 Not Modified` tanpa body saat ETag cocok) dan `TestWriteJSONWithETagReturns304OnMatch`.
+    - `web/public/sw.js` & `web/src/components/ui/AppBrandIcon.tsx`: naikkan cache ke `kideaos-shell-v2` (membersihkan font lama), tambah cache-first untuk `/catalog-icons/`, dan bungkus `AppBrandIcon` dengan `React.memo`.
+  - **Hasil benchmark sebelum vs sesudah (Ryzen 5 7430U, payload 4 MiB, `-benchtime=2x`):**
+    - `BenchmarkNativeBackupAndRestore`: **`196.80 MB/s` (`21.31 ms/op`) → `334.08 MB/s` (`12.55 ms/op`)** (+70% throughput, -41% waktu).
+    - `BenchmarkEncryptAndDecryptArchive`: **`22.29 MB/op` (`565 allocs/op`) → `9.33 MB/op` (`48 allocs/op`)** (-58% alokasi, -91.5% jumlah allocs; pada 4 MiB wall time `42.84 → 41.53 ms/op` masih didominasi 2× PBKDF2 100.000 iterasi).
+  - **Hasil verifikasi:** `go test -timeout 60s -count=1 ./...` & `go vet ./...` (`kidead/`), cross-vet `linux/amd64` & `linux/arm64`, `npx tsc --noEmit`, `npm run build` (`web/`, `built in 3.63s`), `add-spdx.py --check` (`201` berkas), dan `generate-core-matrix.py --check` — seluruhnya lulus (`exit 0`).
+  - **Langkah berikutnya:** `0.5-06` (`MP-02`, `MP-04`) — ISO `x86_64` hybrid USB + `kidea-firstboot.json`.
 - **2026-12-25 · Optimalisasi KideaOS (status `[x]`):** Optimalisasi performa, bandwidth, I/O, memori, dan bundle frontend:
   - **Ringkasan perubahan:**
     - `kidead/{gzip.go,gzip_test.go,main.go}`: middleware HTTP gzip ber-pool (`gzip.BestSpeed`, `Vary: Accept-Encoding`) dengan bypass ketat untuk `/api/storage/transfer`, SSE `/stream`, `/app-proxy/`, header `Range`, berkas biner/terkompresi, dan `204`/`304`.
