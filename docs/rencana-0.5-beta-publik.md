@@ -66,6 +66,22 @@
 ```
 
 ### Riwayat Progres
+- **2026-12-25 · Optimalisasi KideaOS (status `[x]`):** Optimalisasi performa, bandwidth, I/O, memori, dan bundle frontend:
+  - **Ringkasan perubahan:**
+    - `kidead/{gzip.go,gzip_test.go,main.go}`: middleware HTTP gzip ber-pool (`gzip.BestSpeed`, `Vary: Accept-Encoding`) dengan bypass ketat untuk `/api/storage/transfer`, SSE `/stream`, `/app-proxy/`, header `Range`, berkas biner/terkompresi, dan `204`/`304`.
+    - `kidead/internal/storage/transfer.go`: `uploadBufPool` `sync.Pool` 512 KiB dengan `io.CopyBuffer` untuk memangkas syscall `write` dan lock `spaceMu` pada unggahan 1–8 GiB.
+    - `kidead/internal/system/{inventory.go,telemetry_linux.go}` & `kidead/disk.go`: cache `lsblk` TTL 5 detik + invalidasi setelah mount/unmount USB, `bytes.IndexByte` baris pertama `/proc/stat`, `mountFieldUnescaper` tingkat paket, dan cache path zona termal CPU.
+    - `kidead/internal/auth/auth.go`: pembersihan entri sesi kedaluwarsa saat `Login`.
+    - `kidead/internal/apps/{store.go,catalog_manager.go}` & `kidead/main.go`: tambah `CountRunning()` tanpa kloning 183 item katalog, perbaiki double-clone di `ai diagnose`, serta pra-hitung `ArchCompatible`/`AppDataPath` di `CatalogManager`.
+    - `web/src/main.tsx` & `web/vite.config.ts`: muat hanya subset Roboto `latin` & `latin-ext`, set `build.target: 'es2020'`, dan pisahkan chunk `vendor-react`.
+    - `iso/{kidead.service,kidea-helper.service}`: tuning `GOMEMLIMIT`/`GOGC` (`256MiB`/`75` untuk `kidead`, `192MiB`/`50` untuk `kidea-helper`) di bawah `MemoryMax` (Unix LF terjaga).
+  - **Hasil ukur & verifikasi:**
+    - Frontend `web/dist/assets`: **`1,494,673 B` (`108` berkas) → `1,016,383 B` (`73` berkas)** (-32% ukuran, -35 berkas).
+    - Font Roboto: **`656,152 B` (`48` berkas) → `216,736 B` (`12` berkas)** (-67%).
+    - CSS utama (`index.css`): **`125.31 kB` (gzip `35.14 kB`) → `90.73 kB` (gzip `17.88 kB`)** (-49% gzip).
+    - Entry JS (`index.js`): **`277.15 kB` → `131.55 kB`** + `vendor-react` (`142.92 kB`, cache terpisah).
+    - Seluruh `go test -timeout 60s -count=1 ./...`, `go vet ./...`, cross-vet `linux/amd64` & `linux/arm64`, `npx tsc --noEmit`, `npm run build`, `SYSTEMD_LF_OK`, `add-spdx.py --check` (`200` berkas), `generate-core-matrix.py --check`, dan QEMU `node iso/test-helper-linux.mjs` (`KIDEA_HELPER_LINUX_PASS`) lulus (`exit 0`).
+  - **Langkah berikutnya:** `0.5-06` (`MP-02`, `MP-04`) — ISO `x86_64` hybrid USB + `kidea-firstboot.json`.
 - **2026-12-24 · `0.5-05` / `MP-01` (status `[x]`):** *Capability flags* mode host (`bare-metal`, `vm-desktop`, `linux-package`) selesai di backend Go dan frontend React/TypeScript:
   - **Ringkasan perubahan:**
     - `kidead/internal/system/{types.go,capabilities.go,collector.go,capabilities_test.go}` & `kidead/main.go`: tambah `HostMode`, `HostCapabilities`, fungsi murni `DetectHostCapabilities`, `ProbeHostCapabilities`, sinkronisasi `DockerApps` pada `SetDockerAvailable`, ekspos `capabilities` di `SystemMetrics` dan `/api/storage/overview`, serta uji seluruh skenario (`bare-metal`, `linux-package`, `hyperv`, `vz`, `qemu`, `wsl2`, `non-linux`, `KIDEA_HOST_MODE` override).

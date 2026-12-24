@@ -6,8 +6,49 @@ import (
 	"context"
 	"encoding/json"
 	"os/exec"
+	"sync"
 	"time"
 )
+
+const physicalDrivesCacheTTL = 5 * time.Second
+
+var (
+	drivesCacheMu sync.Mutex
+	drivesCache   []Drive
+	drivesCacheAt time.Time
+)
+
+func cloneBlockDevice(d BlockDevice) BlockDevice {
+	d.Mounts = append([]string(nil), d.Mounts...)
+	if len(d.Children) > 0 {
+		ch := make([]BlockDevice, len(d.Children))
+		for i := range d.Children {
+			ch[i] = cloneBlockDevice(d.Children[i])
+		}
+		d.Children = ch
+	}
+	return d
+}
+
+func cloneDrives(src []Drive) []Drive {
+	if src == nil {
+		return nil
+	}
+	out := make([]Drive, len(src))
+	for i := range src {
+		out[i] = src[i]
+		out[i].BlockDevice = cloneBlockDevice(src[i].BlockDevice)
+	}
+	return out
+}
+
+// InvalidatePhysicalDrivesCache clears the cached lsblk drive inventory (e.g., after USB mount/unmount).
+func InvalidatePhysicalDrivesCache() {
+	drivesCacheMu.Lock()
+	drivesCache = nil
+	drivesCacheAt = time.Time{}
+	drivesCacheMu.Unlock()
+}
 
 type Drive struct {
 	BlockDevice
@@ -46,13 +87,28 @@ func (d *BlockDevice) cleanMounts() {
 }
 
 func PhysicalDrives(parent context.Context) []Drive {
+	drivesCacheMu.Lock()
+	if drivesCache != nil && time.Since(drivesCacheAt) < physicalDrivesCacheTTL {
+		cp := cloneDrives(drivesCache)
+		drivesCacheMu.Unlock()
+		return cp
+	}
+	drivesCacheMu.Unlock()
+
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	raw, err := exec.CommandContext(ctx, "lsblk", "--json", "--bytes", "--tree", "--output", "NAME,MODEL,TYPE,TRAN,RM,HOTPLUG,LABEL,UUID,SIZE,ROTA,MAJ:MIN,FSTYPE,MOUNTPOINTS").Output()
 	if err != nil {
 		return nil
 	}
-	return parseDrives(raw)
+	parsed := parseDrives(raw)
+	if parsed != nil {
+		drivesCacheMu.Lock()
+		drivesCache = cloneDrives(parsed)
+		drivesCacheAt = time.Now()
+		drivesCacheMu.Unlock()
+	}
+	return parsed
 }
 func parseDrives(raw []byte) []Drive {
 	var result struct{ Blockdevices []Drive }

@@ -103,7 +103,10 @@ func newCatalogManagerWithConfig(cfg catalogConfig) *CatalogManager {
 
 	bundledCopy := cloneApps(cfg.Bundled)
 	for i := range bundledCopy {
-		EnrichAppMetadata(&bundledCopy[i], cfg.HostArch, cfg.AppDataDir)
+		if bundledCopy[i].AppDataPath == "" {
+			EnrichAppMetadata(&bundledCopy[i], cfg.HostArch, cfg.AppDataDir)
+		}
+		bundledCopy[i].ArchCompatible = IsArchCompatible(bundledCopy[i].Architectures, cfg.HostArch)
 	}
 
 	cachePath := filepath.Join(cfg.DataDir, "apps", "catalog_cache", OfficialStoreID+".json")
@@ -163,14 +166,7 @@ func newCatalogManagerWithConfig(cfg catalogConfig) *CatalogManager {
 func (cm *CatalogManager) Apps() []AppItem {
 	cm.mu.RLock()
 	defer cm.mu.RUnlock()
-	out := cloneApps(cm.apps)
-	for i := range out {
-		out[i].ArchCompatible = IsArchCompatible(out[i].Architectures, cm.hostArch)
-		if cm.appDataDir != "" && out[i].ID != "" {
-			out[i].AppDataPath = filepath.Join(cm.appDataDir, out[i].ID)
-		}
-	}
-	return out
+	return cloneApps(cm.apps)
 }
 
 func (cm *CatalogManager) Status() StoreStatus {

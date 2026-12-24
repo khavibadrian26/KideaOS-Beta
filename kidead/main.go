@@ -452,7 +452,7 @@ func main() {
 			}
 			out = strings.Join(lines, "\n")
 		case "fleet":
-			running := countRunning(appStore.List())
+			running := appStore.CountRunning()
 			var lines []string
 			for _, n := range fleetMgr.ListNodes(m, running) {
 				cpuStr, memStr := "N/A", "N/A"
@@ -466,7 +466,8 @@ func main() {
 			}
 			out = strings.Join(lines, "\n")
 		case "ai diagnose", "ai":
-			rep := aiDoctor.Diagnose(m, appStore.List(), fleetMgr.ListNodes(m, countRunning(appStore.List())), collector.GetLogs())
+			appsList := appStore.List()
+			rep := aiDoctor.Diagnose(m, appsList, fleetMgr.ListNodes(m, countRunning(appsList)), collector.GetLogs())
 			out = fmt.Sprintf("[KIDEA Diagnostics] %s\n", rep.Summary)
 			for _, f := range rep.Findings {
 				out += fmt.Sprintf("  - [%s] %s -> %s\n", strings.ToUpper(f.Severity), f.Title, f.RecommendedFix)
@@ -915,7 +916,7 @@ func main() {
 				hubURL = "https://" + r.Host
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
-				"nodes":         fleetMgr.ListNodes(m, countRunning(appStore.List())),
+				"nodes":         fleetMgr.ListNodes(m, appStore.CountRunning()),
 				"enrollCommand": fleetMgr.EnrollCommand(hubURL),
 			})
 		case http.MethodPost:
@@ -1057,7 +1058,7 @@ func main() {
 		_, _ = w.Write([]byte("<h1>KIDEA Server Daemon Running</h1><p>API active at <code>/api/system/metrics</code>. Build frontend in <code>web/</code> to serve KIDEA Control.</p>"))
 	})
 
-	handler := corsMiddleware(mux)
+	handler := corsMiddleware(gzipMiddleware(mux))
 	addr := fmt.Sprintf("%s:%d", *bind, *port)
 
 	fmt.Println("============================================================")

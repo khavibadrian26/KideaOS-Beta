@@ -21,6 +21,8 @@ ExecStart=/usr/local/bin/kidead --https --port 8088 --data-dir /var/lib/kidea --
 Restart=on-failure
 RestartSec=3
 MemoryMax=384M
+Environment=GOMEMLIMIT=256MiB
+Environment=GOGC=75
 
 [Install]
 WantedBy=multi-user.target

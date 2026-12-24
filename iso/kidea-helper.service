@@ -13,6 +13,8 @@ ExecStart=/usr/local/bin/kidea-helper --socket /run/kidea/helper.sock --group ki
 Restart=on-failure
 RestartSec=3
 MemoryMax=256M
+Environment=GOMEMLIMIT=192MiB
+Environment=GOGC=50
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/etc -/var/lib/samba -/var/cache/samba -/var/lib/kidea/nas-storage -/mnt/kidea-usb -/run/docker.sock

@@ -683,6 +683,30 @@ func (s *Store) getDockerStates() map[string]string {
 	return cp
 }
 
+func (s *Store) CountRunning() int {
+	s.mu.RLock()
+	installedIDs := make([]string, 0, len(s.state))
+	for id, app := range s.state {
+		if app.Installed {
+			installedIDs = append(installedIDs, id)
+		}
+	}
+	dockerActive := s.dockerActive
+	s.mu.RUnlock()
+
+	if len(installedIDs) == 0 || !dockerActive {
+		return 0
+	}
+	states := s.getDockerStates()
+	n := 0
+	for _, id := range installedIDs {
+		if states[id] == "running" {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *Store) List() []AppItem {
 	s.mu.RLock()
 	out := s.mergedAppsLocked()

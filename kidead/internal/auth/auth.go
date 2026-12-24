@@ -463,10 +463,16 @@ func (m *Manager) Login(username, password string) (string, PublicUser, error) {
 		return "", PublicUser{}, err
 	}
 	token := randomHex(32)
+	now := m.now()
 	m.mu.Lock()
+	for k, s := range m.sessions {
+		if now.After(s.ExpiresAt) {
+			delete(m.sessions, k)
+		}
+	}
 	m.sessions[token] = sessionEntry{
 		Username:  pub.Username,
-		ExpiresAt: m.now().Add(24 * time.Hour),
+		ExpiresAt: now.Add(24 * time.Hour),
 	}
 	m.mu.Unlock()
 	return token, pub, nil
