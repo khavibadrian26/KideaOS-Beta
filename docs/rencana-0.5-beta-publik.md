@@ -42,7 +42,7 @@
 | [x] | **0.5-05** | P1 | **Capability flags mode host (`MP-01`)** — deteksi `bare-metal`, `vm-desktop`, `linux-package` & sembunyikan fitur tak tersedia di UI | `kidead/internal/system/`, `web/src/` | Unit test deteksi mode lulus; mode VM tidak menampilkan SMART/RAID. |
 | [/] | **0.5-06** | P1 | **ISO `x86_64` hybrid USB + `kidea-firstboot.json` (`MP-02`, `MP-04`)** | `iso/`, `kidead/firstboot.go` | Boot UEFI/BIOS lulus dari USB hasil flash; input `kidea-firstboot.json` tidak valid ditolak dan kredensial dihapus setelah dipakai. |
 | [/] | **0.5-07** | P1 | **Image Raspberry Pi 4/5 + `images.json` + repo kustom Raspberry Pi Imager (`MP-03`, `MP-05`)** | `images/arm64/rpi/`, `scripts/`, `.github/workflows/release.yml` | Pi 4 & Pi 5 boot dari SSD USB; Raspberry Pi Imager resmi menampilkan & memverifikasi SHA-256 KideaOS. |
-| [ ] | **0.5-08** | P1 | **Uji kegunaan ponsel awam (5 pengguna)** — hubungkan HP & unggah berkas dalam ≤ 5 menit | `docs/` | Minimal 4 dari 5 pengguna baru berhasil tanpa bantuan dan temuan UX utama ditutup. |
+| [/] | **0.5-08** | P1 | **Uji kegunaan ponsel awam (5 pengguna)** — hubungkan HP & unggah berkas dalam ≤ 5 menit ([protokol](uji-kegunaan-hp-0.5.md) · [panduan uji fisik terpadu](uji-fisik-terpadu.md)) | `docs/` | Minimal 4 dari 5 pengguna baru berhasil tanpa bantuan dan temuan UX utama ditutup. |
 
 ---
 
@@ -67,6 +67,9 @@
 ```
 
 ### Riwayat Progres
+- **2026-12-29 · `0.5-08` (status `[/]` — protokol & Master Panduan Uji Fisik Terpadu siap; pelaksanaan masuk Fase Uji Fisik Terpadu):**
+  - **Ringkasan perubahan:** Tambah [docs/uji-fisik-terpadu.md](uji-fisik-terpadu.md) (konsolidasi seluruh gerbang uji perangkat nyata 0.4–0.7: unduhan anonim, ISO x86 UEFI/BIOS, RPi 4/5 SSD USB, RK3588, ISO ARM64 UEFI, Kidea Imager 3 OS, Kidea Desktop Hyper-V/WSL2/macOS, isolasi Docker, peran `member`, backup/restore 10 GiB ≤ 60 menit, 10 aplikasi inti, dan log temuan revisi) serta [docs/uji-kegunaan-hp-0.5.md](uji-kegunaan-hp-0.5.md) (protokol fasilitator & lembar pencatatan 5 pengguna ponsel awam).
+  - **Posisi saat ini:** Seluruh backlog perangkat lunak **0.5, 0.6, dan 0.7** (`0.5-01` s.d. `0.5-08`, `MP-01` s.d. `MP-13`) telah selesai disiapkan dan terverifikasi otomatis; siap menerbitkan rilis kandidat **`v0.5.0-beta.1`** untuk memulai **Fase Uji Fisik Terpadu**.
 - **2026-12-29 · `MP-13` (status `[/]` — bagian perangkat lunak & matriks selesai; uji fisik masuk Fase Uji Fisik Terpadu):**
   - **Ringkasan perubahan:** Filter katalog aplikasi per arsitektur host (`amd64`/`arm64`) di `kidead/internal/apps/`, `web/src/components/ApplicationsView.tsx`, dan server preview (`kidea-preview-server.mjs`, `preview-appstore.mjs`, `tests/preview-transfer.mjs`), plus kerangka matriks kompatibilitas 7 target Tier 1 di [docs/perangkat/README.md](perangkat/README.md).
   - **Hasil verifikasi:** Seluruh pemeriksaan Go (`go test`/`go vet` + cross-vet `amd64`/`arm64`), TypeScript/Vite (`3,59s`), `preview-transfer.mjs`, SPDX, `pack-bundled-apps.py`, `generate-core-matrix.py`, ISO, RPi builder, dan manifest image lulus (`exit 0`).
