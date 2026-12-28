@@ -366,10 +366,7 @@ func (s *Store) Preflight(ctx context.Context, req PreflightRequest) (*Preflight
 		return nil, err
 	}
 	if target != nil {
-		if len(target.Architectures) > 0 {
-			parsed.Architectures = target.Architectures
-			parsed.ArchCompatible = IsArchCompatible(parsed.Architectures, s.hostArch)
-		}
+		parsed.ArchCompatible = parsed.ArchCompatible && target.ArchCompatible
 	}
 
 	var dockerPorts map[string]string
@@ -417,8 +414,8 @@ func (s *Store) StartInstallJob(req InstallRequest) (string, int, error) {
 	}
 	s.mu.Unlock()
 
-	if !app.ArchCompatible && len(app.Architectures) > 0 {
-		return "", 0, fmt.Errorf("arsitektur %s tidak didukung oleh %s", s.hostArch, app.ID)
+	if err := app.requireHostArch(s.hostArch); err != nil {
+		return "", 0, err
 	}
 	if rawYAML == "" {
 		return "", 0, fmt.Errorf("missing docker-compose.yml for app %s", app.ID)
@@ -433,6 +430,9 @@ func (s *Store) StartInstallJob(req InstallRequest) (string, int, error) {
 	}
 	parsed, err := ParseManifestYAML(preYAML, app.ID, s.hostArch, s.appDataDir, nil)
 	if err != nil {
+		return "", 0, err
+	}
+	if err := parsed.requireHostArch(s.hostArch); err != nil {
 		return "", 0, err
 	}
 

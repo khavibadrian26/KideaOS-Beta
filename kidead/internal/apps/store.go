@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -529,6 +530,9 @@ func (s *Store) mergedAppsLocked() []AppItem {
 		seen[cat.ID] = true
 		if st, ok := s.state[cat.ID]; ok {
 			merged := cat
+			if st.Custom {
+				merged = st
+			}
 			merged.Installed = st.Installed
 			merged.Status = st.Status
 			merged.RecentLogs = append([]string(nil), st.RecentLogs...)
@@ -593,15 +597,17 @@ func (s *Store) mergedAppsLocked() []AppItem {
 
 func (s *Store) findOrPromoteAppLocked(id string) (*AppItem, bool) {
 	if st, ok := s.state[id]; ok {
+		// A catalog sync can change supported architectures after state was saved.
+		if !st.Custom {
+			if cat := s.catalog.lookup(id); cat != nil {
+				st.Architectures = cat.Architectures
+				st.ArchCompatible = cat.ArchCompatible
+			}
+		}
 		return &st, true
 	}
-	for _, cat := range s.catalog.Apps() {
-		if cat.ID == id {
-			cp := cat
-			return &cp, true
-		}
-	}
-	return nil, false
+	cat := s.catalog.lookup(id)
+	return cat, cat != nil
 }
 
 func (s *Store) invalidateDockerStates() {
@@ -712,6 +718,9 @@ func (s *Store) List() []AppItem {
 	out := s.mergedAppsLocked()
 	s.mu.RUnlock()
 
+	out = slices.DeleteFunc(out, func(app AppItem) bool {
+		return !app.ArchCompatible && !app.Installed
+	})
 	var states map[string]string
 	for i, app := range out {
 		if !app.Installed {
@@ -848,6 +857,11 @@ func (s *Store) ActionWithOptions(id, action string, deleteData bool) (*AppItem,
 	app, ok := s.findOrPromoteAppLocked(id)
 	if !ok {
 		return nil, fmt.Errorf("app not found: %s", id)
+	}
+	if action == "install" || action == "update" || (!app.Installed && (action == "start" || action == "restart")) {
+		if err := app.requireHostArch(s.hostArch); err != nil {
+			return nil, err
+		}
 	}
 	now := time.Now().Format("15:04:05")
 

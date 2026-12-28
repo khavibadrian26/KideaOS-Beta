@@ -55,16 +55,6 @@ func (s *Store) readRollbackManifest(appID string) *rollbackManifest {
 	return &rm
 }
 
-func (s *Store) findCatalogAppLocked(id string) *AppItem {
-	for _, cat := range s.catalog.Apps() {
-		if cat.ID == id {
-			cp := cat
-			return &cp
-		}
-	}
-	return nil
-}
-
 // ApplyCandidateImagesToCompose updates service image references from catalogYAML or explicitTargetImage
 // while preserving user-customized ports, volumes, environment, and restart policies.
 func ApplyCandidateImagesToCompose(installedYAML, catalogYAML, explicitTargetImage string) ([]byte, string, bool, error) {
@@ -536,7 +526,7 @@ func (s *Store) StartUpdateJobWithOptions(req UpdateRequest) (string, error) {
 	id := strings.TrimSpace(req.ID)
 	s.mu.RLock()
 	app, ok := s.findOrPromoteAppLocked(id)
-	catApp := s.findCatalogAppLocked(id)
+	catApp := s.catalog.lookup(id)
 	s.mu.RUnlock()
 	if !ok {
 		return "", fmt.Errorf("app not found: %s", id)
@@ -547,7 +537,12 @@ func (s *Store) StartUpdateJobWithOptions(req UpdateRequest) (string, error) {
 
 	catalogYAML := ""
 	if catApp != nil && !app.Custom {
+		if err := catApp.requireHostArch(s.hostArch); err != nil {
+			return "", err
+		}
 		catalogYAML = catApp.ComposeYAML
+	} else if err := app.requireHostArch(s.hostArch); err != nil {
+		return "", err
 	}
 	candidateYAML, candidateImage, _, err := ApplyCandidateImagesToCompose(app.ComposeYAML, catalogYAML, req.TargetImage)
 	if err != nil {

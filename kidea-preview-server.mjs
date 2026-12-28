@@ -598,6 +598,10 @@ async function transferNas(req, res, rel) {
 }
 
 const HOST_ARCH = getHostArch();
+function unsupportedArchitecture(id) {
+  return { error: `Arsitektur ${HOST_ARCH} tidak didukung oleh ${id}.` };
+}
+
 const APP_DATA_DIR = resolveAppDataDir(DATA_DIR);
 fs.mkdirSync(APP_DATA_DIR, { recursive: true });
 
@@ -778,7 +782,9 @@ function rebuildAppsList() {
   for (const cat of catApps) {
     seen.add(cat.id);
     const st = savedStateById.get(cat.id);
-    if (st && (st.installed || st.composeModified || st.custom)) {
+    if (st?.custom) {
+      merged.push(enrichAppItem(st, HOST_ARCH, APP_DATA_DIR));
+    } else if (st && (st.installed || st.composeModified)) {
       merged.push(
         enrichAppItem(
           {
@@ -1695,7 +1701,7 @@ const server = http.createServer(async (req, res) => {
         hostArch: HOST_ARCH,
         appDataDir: APP_DATA_DIR,
         store: previewCatalog.getStatus(),
-        apps: appsList.map((a) => enrichAppItem(a, HOST_ARCH, APP_DATA_DIR)),
+        apps: appsList.filter((app) => app.archCompatible || app.installed),
       });
     }
 
@@ -1730,6 +1736,9 @@ const server = http.createServer(async (req, res) => {
       if (idx < 0) return sendJSON(req, res, 404, { error: 'App not found' });
       const app = appsList[idx];
       const now = new Date().toTimeString().slice(0, 8);
+      if (!app.archCompatible && (action === 'install' || action === 'update' || (!app.installed && ['start', 'restart'].includes(action)))) {
+        return sendJSON(req, res, 400, unsupportedArchitecture(id));
+      }
       if (action === 'install') { app.installed = true; app.status = 'running'; app.recentLogs.push(`[${now}] Installed & started on :${app.port}`); }
       else if (action === 'update') { app.status = 'running'; app.recentLogs.push(`[${now}] Updated image & recreated container`); }
       else if (action === 'start') { app.status = 'running'; app.recentLogs.push(`[${now}] Started service`); }
@@ -1771,6 +1780,7 @@ const server = http.createServer(async (req, res) => {
       saveApps();
       addLog('INFO', 'app-store', `Updated docker-compose.yml for ${app.name}`);
       if (redeploy && appsList[idx].installed) {
+        if (!appsList[idx].archCompatible) return sendJSON(req, res, 400, unsupportedArchitecture(id));
         const snap = previewJobs.startJob(app.id, 'install');
         previewJobs.publish(snap.jobId, { phase: 'done', percent: 100, resolvedPort: appsList[idx].port, message: 'Konfigurasi Compose diterapkan.', status: 'done', app: appsList[idx] });
         return sendJSON(req, res, 200, { app: appsList[idx], jobId: snap.jobId });
@@ -1824,7 +1834,7 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(req, res, 200, {
         appId: parsed.id,
         hostArch: HOST_ARCH,
-        archCompatible: found ? found.archCompatible : parsed.archCompatible,
+        archCompatible: parsed.archCompatible && found?.archCompatible !== false,
         dockerAvailable,
         appDataPath: path.join(APP_DATA_DIR, parsed.id),
         ports: parsed.portMappings,
@@ -1842,6 +1852,9 @@ const server = http.createServer(async (req, res) => {
       const target = appsList[idx];
       const rawYaml = String(body?.composeYaml || target.composeYaml || '');
       const parsedPre = parseComposeManifest(rawYaml, target.id, HOST_ARCH, APP_DATA_DIR, null);
+      if (!target.archCompatible || !parsedPre.archCompatible) {
+        return sendJSON(req, res, 400, unsupportedArchitecture(target.id));
+      }
       const conflicts = await checkPortConflicts(parsedPre.portMappings, appsList, target.id);
       const portRemap = {};
       if (conflicts.length > 0) {
@@ -1921,6 +1934,7 @@ const server = http.createServer(async (req, res) => {
       const idx = appsList.findIndex((a) => a.id === body?.id);
       if (idx < 0 || !appsList[idx].installed) return sendJSON(req, res, 400, { error: 'installed app not found' });
       const target = appsList[idx];
+      if (!target.archCompatible) return sendJSON(req, res, 400, unsupportedArchitecture(target.id));
       const snap = previewJobs.startJob(target.id, 'update');
       previewJobs.publish(snap.jobId, { phase: 'pull', percent: 35, resolvedPort: target.port, message: `Memeriksa pembaruan ${target.name}...` });
       setTimeout(() => {
@@ -1971,6 +1985,7 @@ const server = http.createServer(async (req, res) => {
         return sendJSON(req, res, err.status || 400, { error: err instanceof Error ? err.message : String(err) });
       }
       const item = validated.item;
+      if (!item.archCompatible) return sendJSON(req, res, 400, unsupportedArchitecture(item.id));
       const conflicts = await checkPortConflicts(item.portMappings, appsList, item.id);
       const portRemap = {};
       if (conflicts.length > 0) {

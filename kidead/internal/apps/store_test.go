@@ -233,6 +233,56 @@ func TestNoDocker(t *testing.T) {
 	}
 }
 
+func TestStoreCatalogByHostArch(t *testing.T) {
+	for _, host := range []string{"amd64", "arm64"} {
+		t.Run(host, func(t *testing.T) {
+			root := t.TempDir()
+			const compose = "services:\n  web:\n    image: example/web:1\n"
+			catalog := []AppItem{
+				{ID: "amd64", Architectures: []string{"x86_64"}, ComposeYAML: compose},
+				{ID: "arm64", Architectures: []string{"aarch64"}, ComposeYAML: compose},
+				{ID: "both", Architectures: []string{"amd64", "arm64"}, ComposeYAML: compose},
+			}
+			s := &Store{hostArch: host, dataDir: root, appDataDir: root, state: map[string]AppItem{},
+				catalog: newCatalogManagerWithConfig(catalogConfig{DataDir: root, AppDataDir: root, HostArch: host, Bundled: catalog})}
+			other := "arm64"
+			if host == other {
+				other = "amd64"
+			}
+			// Stale saved metadata must not offer an incompatible catalog entry for install.
+			s.state[other] = AppItem{ID: other, ComposeYAML: compose, ComposeModified: true, Architectures: []string{host}, ArchCompatible: true}
+			rows := s.List()
+			if len(rows) != 2 || rows[0].ID != host || rows[1].ID != "both" || s.CatalogStatus().AppCount != 2 {
+				t.Fatalf("unexpected catalog on %s: %+v", host, rows)
+			}
+			pf, err := s.Preflight(context.Background(), PreflightRequest{ID: other})
+			if err != nil || pf.ArchCompatible || pf.HostArch != host {
+				t.Fatalf("wrong preflight on %s: %+v (%v)", host, pf, err)
+			}
+			s.dockerActive = true
+			if _, _, err := s.StartInstallJob(InstallRequest{ID: other}); err == nil || !strings.Contains(err.Error(), host) {
+				t.Fatalf("install job should reject incompatible app: %v", err)
+			}
+			if _, err := s.Action(other, "install"); err == nil || !strings.Contains(err.Error(), host) {
+				t.Fatalf("legacy install should reject incompatible app: %v", err)
+			}
+			app := s.state[other]
+			app.Installed = true
+			s.state[other] = app
+			if _, err := s.StartUpdateJob(other); err == nil || !strings.Contains(err.Error(), host) {
+				t.Fatalf("update should reject incompatible catalog candidate: %v", err)
+			}
+			s.dockerActive = false
+			for _, app := range s.List() {
+				if app.ID == other && app.Installed && !app.ArchCompatible {
+					return
+				}
+			}
+			t.Fatalf("installed incompatible app missing from management view on %s", host)
+		})
+	}
+}
+
 func TestStore_SingleOfficialStoreAndComposePersistence(t *testing.T) {
 	t.Setenv("KIDEA_STORE_REPO_URL", "")
 	tmp := t.TempDir()

@@ -737,6 +737,7 @@ export function createPreviewCatalogManager({ dataDir, appDataDir, hostArch, bun
   }
 
   function getStatus() {
+    const compatible = state.apps.filter((app) => app.archCompatible);
     return {
       id: OFFICIAL_STORE_ID,
       name: OFFICIAL_STORE_NAME,
@@ -744,8 +745,8 @@ export function createPreviewCatalogManager({ dataDir, appDataDir, hostArch, bun
       ...(repoUrl ? { repoUrl } : {}),
       ...(branch ? { branch } : {}),
       mode: state.mode,
-      appCount: state.apps.length,
-      categories: state.categories,
+      appCount: compatible.length,
+      categories: collectCategories(state.categories, compatible),
       hostArch,
       appDataDir,
       ...(state.etag ? { etag: state.etag } : {}),

@@ -3,6 +3,7 @@
 package apps
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -284,6 +285,13 @@ func IsArchCompatible(supported []string, hostArch string) bool {
 		}
 	}
 	return false
+}
+
+func (app AppItem) requireHostArch(hostArch string) error {
+	if !IsArchCompatible(app.Architectures, hostArch) {
+		return fmt.Errorf("arsitektur %s tidak didukung oleh %s", hostArch, app.ID)
+	}
+	return nil
 }
 
 func ResolveAppDataDir(dataDir string) string {

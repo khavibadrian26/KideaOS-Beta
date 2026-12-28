@@ -169,12 +169,38 @@ func (cm *CatalogManager) Apps() []AppItem {
 	return cloneApps(cm.apps)
 }
 
+func (cm *CatalogManager) lookup(id string) *AppItem {
+	cm.mu.RLock()
+	defer cm.mu.RUnlock()
+	for i := range cm.apps {
+		if cm.apps[i].ID == id {
+			app := cloneApp(cm.apps[i])
+			return &app
+		}
+	}
+	return nil
+}
+
 func (cm *CatalogManager) Status() StoreStatus {
 	cm.mu.RLock()
 	defer cm.mu.RUnlock()
 	lastSynced := ""
 	if !cm.lastSyncedAt.IsZero() {
 		lastSynced = cm.lastSyncedAt.UTC().Format(time.RFC3339)
+	}
+	count := 0
+	present := make(map[string]bool)
+	for i := range cm.apps {
+		if cm.apps[i].ArchCompatible {
+			count++
+			present[cm.apps[i].Category] = true
+		}
+	}
+	categories := make([]string, 0, len(present))
+	for _, category := range cm.categories {
+		if present[category] {
+			categories = append(categories, category)
+		}
 	}
 	return StoreStatus{
 		ID:           OfficialStoreID,
@@ -183,8 +209,8 @@ func (cm *CatalogManager) Status() StoreStatus {
 		RepoURL:      cm.repoURL,
 		Branch:       cm.branch,
 		Mode:         cm.mode,
-		AppCount:     len(cm.apps),
-		Categories:   append([]string(nil), cm.categories...),
+		AppCount:     count,
+		Categories:   categories,
 		HostArch:     cm.hostArch,
 		AppDataDir:   cm.appDataDir,
 		ETag:         cm.etag,
@@ -627,13 +653,17 @@ func cloneApps(src []AppItem) []AppItem {
 	}
 	out := make([]AppItem, len(src))
 	for i, a := range src {
-		a.RecentLogs = append([]string(nil), a.RecentLogs...)
-		a.Screenshots = append([]string(nil), a.Screenshots...)
-		a.Architectures = append([]string(nil), a.Architectures...)
-		a.PortMappings = append([]PortSpec(nil), a.PortMappings...)
-		a.VolumeMappings = append([]VolumeSpec(nil), a.VolumeMappings...)
-		a.EnvVars = append([]EnvVarSpec(nil), a.EnvVars...)
-		out[i] = a
+		out[i] = cloneApp(a)
 	}
 	return out
+}
+
+func cloneApp(a AppItem) AppItem {
+	a.RecentLogs = append([]string(nil), a.RecentLogs...)
+	a.Screenshots = append([]string(nil), a.Screenshots...)
+	a.Architectures = append([]string(nil), a.Architectures...)
+	a.PortMappings = append([]PortSpec(nil), a.PortMappings...)
+	a.VolumeMappings = append([]VolumeSpec(nil), a.VolumeMappings...)
+	a.EnvVars = append([]EnvVarSpec(nil), a.EnvVars...)
+	return a
 }

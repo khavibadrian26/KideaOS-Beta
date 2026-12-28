@@ -67,6 +67,10 @@
 ```
 
 ### Riwayat Progres
+- **2026-12-29 · `MP-13` (status `[/]` — bagian perangkat lunak & matriks selesai; uji fisik masuk Fase Uji Fisik Terpadu):**
+  - **Ringkasan perubahan:** Filter katalog aplikasi per arsitektur host (`amd64`/`arm64`) di `kidead/internal/apps/`, `web/src/components/ApplicationsView.tsx`, dan server preview (`kidea-preview-server.mjs`, `preview-appstore.mjs`, `tests/preview-transfer.mjs`), plus kerangka matriks kompatibilitas 7 target Tier 1 di [docs/perangkat/README.md](perangkat/README.md).
+  - **Hasil verifikasi:** Seluruh pemeriksaan Go (`go test`/`go vet` + cross-vet `amd64`/`arm64`), TypeScript/Vite (`3,59s`), `preview-transfer.mjs`, SPDX, `pack-bundled-apps.py`, `generate-core-matrix.py`, ISO, RPi builder, dan manifest image lulus (`exit 0`).
+  - **Langkah berikutnya:** Gelombang 0.6 dimulai dari `MP-06` (ADR Tauri vs fork `rpi-imager` untuk Kidea Imager).
 - **2026-12-25 · `0.5-07` (`MP-03` & `MP-05`, status `[/]` — perangkat lunak & CI selesai; uji fisik masuk Fase Uji Fisik Terpadu):**
   - **`MP-03` (`images/arm64/rpi/`):** Tambah `base-image.env` (pinned `2026-12-24-raspios-trixie-arm64-lite.img.xz` + SHA-256), `kidea-expand-rootfs.{sh,service}`, `kidea-firstboot.service` (`--apply-firstboot` + `chown kidea-svc`), `kidea-firstboot.example.json` (tervalidasi lewat `TestRPiFirstbootExampleJSONValid` di `kidead/firstboot_test.go`), `build-rpi-image.sh` (cross-build native Linux tanpa QEMU chroot via `useradd --root` + label `KIDEA-BOOT` + `.meta.json` `extract_sha256`/`download_sha256`), `README.md` (rekomendasi SSD USB & verifikasi lisensi **Apache-2.0** `rpi-imager`), dan `test-rpi-builder.py`.
   - **`MP-05` (`scripts/`, `.github/workflows/release.yml`):** Tambah `scripts/generate-image-manifest.py` & `scripts/test-image-manifest.py` untuk menghasilkan serta memvalidasi `images.json` dan `rpi-imager-os-list.json` (format V4 `os-list-schema.json`), diintegrasikan ke `.github/workflows/release.yml` (`build_rpi_image` + tag `v*` otomatis + unggah & cek `curl -fsIL` anonim) dan `scripts/dev-check.sh`.
