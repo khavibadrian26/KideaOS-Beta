@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "kidea-imager-writer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Minimal privileged raw disk writer helper for Kidea Imager with host-disk blocking and read-back SHA-256 verification"
+
+[dependencies]
+kidea-imager-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

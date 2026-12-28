@@ -28,6 +28,23 @@ id_ed25519*
 # Dependencies & build outputs
 web/node_modules/
 web/dist/
+imager/target/
+imager/src-tauri/target/
+imager/ui/node_modules/
+imager/ui/dist/
+desktop/target/
+desktop/src-tauri/target/
+desktop/ui/node_modules/
+desktop/ui/dist/
+images/**/*.img
+images/**/*.img.xz
+images/**/*.img.xz.sha256
+images/**/*.img.xz.meta.json
+images/**/*.vhdx
+images/**/*.vhdx.xz
+images/**/*.vhdx.xz.sha256
+images/**/*.vhdx.xz.meta.json
+images/**/*.raw
 dist-linux/kidead
 dist-linux/kidead.candidate
 dist-linux/kidea-helper
