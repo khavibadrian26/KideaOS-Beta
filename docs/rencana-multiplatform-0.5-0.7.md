@@ -137,10 +137,10 @@ Aplikasi host berbasis Tauri (berbagi komponen UI dengan `web/`) yang mengunduh 
 | [x] | **MP-06** | 0.6 | Spike: Tauri vs fork `rpi-imager` (lisensi, helper elevasi, ukuran) → [ADR tertulis](adr-mp06-kidea-imager.md) | `docs/` | Dokumen keputusan arsitektur disetujui dan tersimpan. |
 | [/] | **MP-07** | 0.6 | Kidea Imager fase 2 (Win/macOS/Linux) + penandatanganan kode | `imager/` | Tulis & verifikasi lulus di ketiga OS; disk sistem host tidak pernah ditawarkan. |
 | [/] | **MP-08** | 0.6 | Image VM (VHDX `amd64`/`arm64`, image VZ `arm64`) di pipeline rilis | `images/vm/` | Boot berhasil di Hyper-V dan Apple Virtualization.framework; dashboard terbuka. |
-| [ ] | **MP-09** | 0.6 | Kidea Desktop Windows (Hyper-V + External Virtual Switch) | `desktop/` | Windows 11 Pro bersih → VM jalan → SMB dari klien lain via IP VM → stop/start/update tanpa kehilangan data. |
-| [ ] | **MP-10** | 0.6 | Kidea Desktop macOS Apple Silicon (VZ/Lima) | `desktop/` | macOS 14+ M-series, dashboard terbuka dari HP di LAN, data bertahan setelah restart Mac. |
+| [/] | **MP-09** | 0.6 | Kidea Desktop Windows (Hyper-V + External Virtual Switch) | `desktop/` | Windows 11 Pro bersih → VM jalan → SMB dari klien lain via IP VM → stop/start/update tanpa kehilangan data. |
+| [/] | **MP-10** | 0.6 | Kidea Desktop macOS Apple Silicon (VZ/Lima) | `desktop/` | macOS 14+ M-series, dashboard terbuka dari HP di LAN, data bertahan setelah restart Mac. |
 | [/] | **MP-11** | 0.7 | Image RK3588 + ISO `arm64` UEFI generik | `images/arm64/`, `iso/` | Lulus boot & alur dasar pada 1 papan RK3588 fisik dan 1 VM `arm64` UEFI. |
-| [ ] | **MP-12** | 0.7 | Mode ringan WSL2 (Windows Home) + Kidea Desktop Mac Intel | `desktop/`, `images/vm/` | Berjalan tanpa SMB port 445; seluruh batasan tampil jelas di UI. |
+| [/] | **MP-12** | 0.7 | Mode ringan WSL2 (Windows Home) + Kidea Desktop Mac Intel | `desktop/`, `images/vm/` | Berjalan tanpa SMB port 445; seluruh batasan tampil jelas di UI. |
 | [/] | **MP-13** | 0.5–0.7 | [Matriks kompatibilitas perangkat](perangkat/README.md) dan filter katalog per arsitektur *(berkelanjutan)* | `docs/perangkat/`, `kidead/internal/apps/` | Setiap perangkat Tier 1 memiliki baris hasil uji terbaru dan katalog menyembunyikan aplikasi yang tidak tersedia di arsitektur host. |
 
 ---
@@ -195,6 +195,12 @@ Item berikut ditunda dan menjadi kandidat setelah 0.7 berdasarkan permintaan pil
 ```
 
 ### Riwayat Progres
+- **2026-12-29 · `MP-09`, `MP-10`, `MP-12` (status `[/]` — seluruh inti perangkat lunak Kidea Desktop & CI selesai; uji OS nyata Windows Pro Hyper-V, Windows Home WSL2, macOS Apple Silicon & Mac Intel masuk Fase Uji Fisik Terpadu):**
+  - **Ringkasan perubahan:** Bangun workspace `desktop/` berbasis **Tauri v2 (Rust + TypeScript/React)**:
+    - `desktop/core` (`kidea-desktop-core`): `platform.rs` (pemilihan backend deterministik & kapabilitas jujur untuk Windows Hyper-V, Windows Home WSL2 mode ringan tanpa SMB 445, macOS Apple Silicon VZ/Lima, serta Mac Intel Lima/QEMU), `hyperv.rs` (generator skrip PowerShell Hyper-V Gen-2 External Virtual Switch & backup VHDX anti-injeksi), `wsl2.rs` (`wsl --import` + `systemd=true` + `networkingMode=mirrored` tanpa SMB 445), `lima.rs` (generator `kidea-desktop.yaml` `vmType: vz` / `qemu` + `socket_vmnet` opsional), dan `state.rs` (penyimpanan state atomik).
+    - `desktop/cli` (`kidea-desktop-ctl`), `desktop/src-tauri/` (shell Tauri v2), `desktop/ui/` (React + TypeScript + Vite menampilkan peringatan jujur *"server pribadi di PC/Mac"* & batasan SMB port 445 per backend), `desktop/README.md`, serta workflow CI 3 OS [`.github/workflows/desktop.yml`](../.github/workflows/desktop.yml).
+  - **Hasil verifikasi:** `cargo test --workspace` (`desktop/core` seluruh unit test lulus tanpa warning), `desktop/ui` `tsc --noEmit` & `vite build`, `add-spdx.py --check`, dan validasi YAML v3 atas `desktop.yml` — seluruhnya lulus (`exit 0`).
+  - **Langkah berikutnya:** Seluruh tiket perangkat lunak `MP-01` s.d. `MP-13` (0.5–0.7) telah dibangun & terverifikasi otomatis; tinggal menyiapkan protokol **`0.5-08`** (uji kegunaan 5 pengguna HP) lalu masuk **Fase Uji Fisik Terpadu**.
 - **2026-12-29 · `MP-07` (status `[/]` — inti Rust `imager/core`, `imager/writer-helper`, shell Tauri v2, UI TypeScript/React & CI 3 OS selesai; uji tulis USB fisik di 3 OS & penandatanganan kode masuk Fase Uji Fisik Terpadu):**
   - **Ringkasan perubahan:** Pasang Rust `1.101.0` (`stable-x86_64-pc-windows-gnu`), bangun workspace `imager/`:
     - `imager/core` (`kidea-imager-core`): `manifest.rs` (validasi `images.json` HTTPS + SHA-256), `device_policy.rs` (**5 pagar pengaman keras** memblokir disk sistem/boot/swap/internal Windows `\\.\PhysicalDrive0`/`C:\`, macOS `/dev/disk0`/`/System/Volumes/Data`, Linux `/dev/nvme0n1`/`/` + anti-TOCTOU identitas), `firstboot.rs` (selaras penuh dengan `kidead/firstboot.go` & teruji langsung terhadap `images/arm64/rpi/kidea-firstboot.example.json`), serta `verify.rs` (tulis raw & dekompresi `.xz` pure-Rust `lzma-rs` + **verifikasi baca ulang SHA-256**).

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "kidea-desktop-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Core VM appliance orchestration logic for Kidea Desktop (Hyper-V, WSL2 lite, macOS VZ/Lima)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
