@@ -18,6 +18,10 @@ on:
         description: 'Build a ready-to-boot Raspberry Pi 4/5 ARM64 image (.img.xz) and rpi-imager-os-list.json'
         type: boolean
         default: false
+      build_vm_images:
+        description: 'Build VM appliance images (Hyper-V VHDX amd64/arm64 + Apple VZ arm64)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -133,6 +137,40 @@ jobs:
             images/arm64/rpi/KIDEA-OS-*-rpi-arm64.img.xz.sha256
             images/arm64/rpi/KIDEA-OS-*-rpi-arm64.img.xz.meta.json
 
+      - name: Build VM appliance images (Hyper-V VHDX amd64/arm64 + Apple VZ arm64)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_vm_images)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y parted e2fsprogs xz-utils gdisk qemu-utils
+          for target in hyperv-amd64 hyperv-arm64 vz-arm64; do
+            sudo bash images/vm/build-vm-image.sh --target "$target"
+          done
+          cd images/vm
+          for sha in KIDEA-OS-*-vm-*.sha256; do
+            sha256sum -c "$sha"
+          done
+          shopt -s nullglob
+          hv_amd=(KIDEA-OS-*-vm-hyperv-amd64.vhdx.xz)
+          hv_arm=(KIDEA-OS-*-vm-hyperv-arm64.vhdx.xz)
+          vz_arm=(KIDEA-OS-*-vm-vz-arm64.img.xz)
+          if [[ "${#hv_amd[@]}" -ne 1 || "${#hv_arm[@]}" -ne 1 || "${#vz_arm[@]}" -ne 1 ]]; then
+            echo "Expected 1 image per VM target (hyperv-amd64, hyperv-arm64, vz-arm64)" >&2
+            exit 1
+          fi
+          printf 'VM_HV_AMD64_FILE=images/vm/%s\n' "${hv_amd[0]}" >> "$GITHUB_ENV"
+          printf 'VM_HV_ARM64_FILE=images/vm/%s\n' "${hv_arm[0]}" >> "$GITHUB_ENV"
+          printf 'VM_VZ_ARM64_FILE=images/vm/%s\n' "${vz_arm[0]}" >> "$GITHUB_ENV"
+
+      - name: Upload VM appliance images
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_vm_images)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-os-vm-images
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            images/vm/KIDEA-OS-*-vm-*
+
       - name: Generate images.json and Raspberry Pi Imager custom repository
         run: |
           VER="$(tr -d '[:space:]' < VERSION)"
@@ -158,6 +196,15 @@ jobs:
           fi
           if [[ -n "${RPI_IMG_FILE:-}" && -f "${RPI_IMG_FILE}" ]]; then
             ARGS+=(--rpi-image "${RPI_IMG_FILE}" --rpi-meta "${RPI_META_FILE}" --output-rpi-repo dist-linux/rpi-imager-os-list.json)
+          fi
+          if [[ -n "${VM_HV_AMD64_FILE:-}" && -f "${VM_HV_AMD64_FILE}" ]]; then
+            ARGS+=(--vm-hyperv-amd64 "${VM_HV_AMD64_FILE}")
+          fi
+          if [[ -n "${VM_HV_ARM64_FILE:-}" && -f "${VM_HV_ARM64_FILE}" ]]; then
+            ARGS+=(--vm-hyperv-arm64 "${VM_HV_ARM64_FILE}")
+          fi
+          if [[ -n "${VM_VZ_ARM64_FILE:-}" && -f "${VM_VZ_ARM64_FILE}" ]]; then
+            ARGS+=(--vm-vz-arm64 "${VM_VZ_ARM64_FILE}")
           fi
           python3 scripts/generate-image-manifest.py "${ARGS[@]}"
 
@@ -247,6 +294,12 @@ jobs:
             "$ISO_SHA_FILE"
             "$RPI_IMG_FILE"
             "$RPI_SHA_FILE"
+            "$VM_HV_AMD64_FILE"
+            "${VM_HV_AMD64_FILE}.sha256"
+            "$VM_HV_ARM64_FILE"
+            "${VM_HV_ARM64_FILE}.sha256"
+            "$VM_VZ_ARM64_FILE"
+            "${VM_VZ_ARM64_FILE}.sha256"
           )
 
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
@@ -277,7 +330,13 @@ jobs:
             "$(basename "$ISO_FILE")" \
             "$(basename "$ISO_SHA_FILE")" \
             "$(basename "$RPI_IMG_FILE")" \
-            "$(basename "$RPI_SHA_FILE")"; do
+            "$(basename "$RPI_SHA_FILE")" \
+            "$(basename "$VM_HV_AMD64_FILE")" \
+            "$(basename "${VM_HV_AMD64_FILE}.sha256")" \
+            "$(basename "$VM_HV_ARM64_FILE")" \
+            "$(basename "${VM_HV_ARM64_FILE}.sha256")" \
+            "$(basename "$VM_VZ_ARM64_FILE")" \
+            "$(basename "${VM_VZ_ARM64_FILE}.sha256")"; do
             echo "Checking anonymous download: $base/$asset"
             curl -fsIL --retry 3 --retry-delay 2 "$base/$asset" >/dev/null
           done

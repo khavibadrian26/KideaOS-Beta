@@ -111,6 +111,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--rpi-meta", type=pathlib.Path, help="Path to .meta.json produced by build-rpi-image.sh")
     p.add_argument("--tarball-amd64", type=pathlib.Path, help="Path to kidea-os-linux-amd64.tar.gz")
     p.add_argument("--tarball-arm64", type=pathlib.Path, help="Path to kidea-os-linux-arm64.tar.gz")
+    p.add_argument("--vm-hyperv-amd64", type=pathlib.Path, help="Path to Hyper-V amd64 .vhdx.xz VM image")
+    p.add_argument("--vm-hyperv-arm64", type=pathlib.Path, help="Path to Hyper-V arm64 .vhdx.xz VM image")
+    p.add_argument("--vm-vz-arm64", type=pathlib.Path, help="Path to Apple Virtualization.framework arm64 .img.xz VM image")
     p.add_argument("--output-images", required=True, type=pathlib.Path, help="Output path for images.json")
     p.add_argument("--output-rpi-repo", type=pathlib.Path, help="Output path for rpi-imager-os-list.json")
     p.add_argument("--validate", action="store_true", help="Strictly validate generated JSON outputs")
@@ -220,6 +223,71 @@ def main() -> int:
             "commit": args.commit,
             "recommendedMedia": "Debian 12/13 atau Ubuntu Server yang sudah terpasang",
             "notes": "Dipasang lewat scripts/install-kidea.sh tanpa mengubah partisi disk.",
+        })
+
+    vm_specs = (
+        (
+            args.vm_hyperv_amd64,
+            "vm-hyperv-amd64",
+            f"KideaOS {args.version} VM Hyper-V (Windows amd64)",
+            "vm-hyperv",
+            "amd64",
+            "vhdx.xz",
+            "Windows 10/11 Pro/Enterprise/Edu Hyper-V (External Virtual Switch)",
+            "Mode VM (vm-desktop): server pribadi di PC; layanan berhenti saat PC tidur/mati; tanpa SMART/RAID fisik.",
+        ),
+        (
+            args.vm_hyperv_arm64,
+            "vm-hyperv-arm64",
+            f"KideaOS {args.version} VM Hyper-V (Windows arm64)",
+            "vm-hyperv",
+            "arm64",
+            "vhdx.xz",
+            "Windows 11 ARM64 Pro Hyper-V (External Virtual Switch)",
+            "Mode VM (vm-desktop): server pribadi di PC; layanan berhenti saat PC tidur/mati; tanpa SMART/RAID fisik.",
+        ),
+        (
+            args.vm_vz_arm64,
+            "vm-vz-arm64",
+            f"KideaOS {args.version} VM macOS Apple Silicon (VZ arm64)",
+            "vm-apple-vz",
+            "arm64",
+            "img.xz",
+            "macOS 13+ Apple Silicon (Virtualization.framework / Lima)",
+            "Mode VM (vm-desktop): server pribadi di Mac; layanan berhenti saat Mac tidur/mati; tanpa SMART/RAID fisik.",
+        ),
+    )
+    for vm_path, vm_id, vm_name, board, arch, fmt, media, notes in vm_specs:
+        if vm_path is None:
+            continue
+        if not vm_path.is_file():
+            raise SystemExit(f"VM image ({vm_id}) not found: {vm_path}")
+        meta_path = pathlib.Path(f"{vm_path}.meta.json")
+        if not meta_path.is_file():
+            raise SystemExit(f"VM image metadata not found: {meta_path}")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        dl_size, dl_sha = sha256_file(vm_path)
+        if meta.get("downloadSha256") and meta["downloadSha256"] != dl_sha:
+            raise SystemExit(f"VM {vm_id} downloadSha256 mismatch: meta={meta['downloadSha256']} actual={dl_sha}")
+        if meta.get("downloadSize") and int(meta["downloadSize"]) != dl_size:
+            raise SystemExit(f"VM {vm_id} downloadSize mismatch: meta={meta['downloadSize']} actual={dl_size}")
+        images.append({
+            "id": vm_id,
+            "name": vm_name,
+            "board": board,
+            "arch": arch,
+            "kind": "vm-image",
+            "format": fmt,
+            "tier": "tier-1",
+            "url": join_url(args.base_url, vm_path.name),
+            "sizeBytes": dl_size,
+            "sha256": dl_sha,
+            "extractSizeBytes": int(meta["extractSize"]),
+            "extractSha256": str(meta["extractSha256"]),
+            "version": args.version,
+            "commit": args.commit,
+            "recommendedMedia": media,
+            "notes": notes,
         })
 
     manifest = {
