@@ -153,17 +153,32 @@ if command -v sgdisk >/dev/null 2>&1; then
 fi
 
 LOOP_DEV="$(losetup -fP --show "$RAW_IMG")"
-ROOT_PART="$(lsblk -nr -o PATH,FSTYPE "$LOOP_DEV" | awk '$2=="ext4"{print $1; exit}')"
-BOOT_PART="$(lsblk -nr -o PATH,FSTYPE "$LOOP_DEV" | awk '$2=="vfat"{print $1; exit}')"
+partprobe "$LOOP_DEV" >/dev/null 2>&1 || true
+udevadm settle --timeout=10 >/dev/null 2>&1 || sleep 2
+
+ROOT_PART=""
+BOOT_PART=""
+for p in "${LOOP_DEV}"p*; do
+  [[ -b "$p" ]] || continue
+  fstype="$(blkid -o value -s TYPE "$p" 2>/dev/null || true)"
+  if [[ "$fstype" == "ext4" && -z "$ROOT_PART" ]]; then
+    ROOT_PART="$p"
+  elif [[ "$fstype" == "vfat" && -z "$BOOT_PART" ]]; then
+    BOOT_PART="$p"
+  fi
+done
 if [[ -z "$ROOT_PART" || ! -b "$ROOT_PART" ]]; then
   echo "Failed to locate ext4 rootfs partition inside $RAW_IMG" >&2
+  blkid "${LOOP_DEV}"p* >&2 || true
+  parted -s "$LOOP_DEV" print >&2 || true
   exit 1
 fi
 
-ROOT_PART_NUM="$(lsblk -no PARTN "$ROOT_PART" | head -n1 | tr -d '[:space:]')"
+ROOT_PART_NUM="${ROOT_PART##*p}"
 if [[ -n "$ROOT_PART_NUM" ]]; then
   parted -s -f "$LOOP_DEV" resizepart "$ROOT_PART_NUM" 100% || true
   partprobe "$LOOP_DEV" >/dev/null 2>&1 || true
+  udevadm settle --timeout=10 >/dev/null 2>&1 || sleep 1
 fi
 
 e2fsck -f -p "$ROOT_PART" || rc=$?
@@ -213,7 +228,7 @@ if ! grep -q '^kidea-svc:' "$MNT_ROOT/etc/group"; then
   groupadd --root "$MNT_ROOT" --system kidea-svc
 fi
 if ! grep -q '^kidea-svc:' "$MNT_ROOT/etc/passwd"; then
-  useradd --root "$MNT_ROOT" --system --gid kidea-svc --home-dir /var/lib/kidea --shell /usr/sbin/nologin kidea-svc
+  useradd --root "$MNT_ROOT" --system --no-create-home --gid kidea-svc --home-dir /var/lib/kidea --shell /usr/sbin/nologin kidea-svc
 fi
 
 KIDEA_UID="$(awk -F: '$1=="kidea-svc"{print $3}' "$MNT_ROOT/etc/passwd")"

@@ -125,6 +125,8 @@ truncate -s "+${RPI_EXTRA_MB}M" "$RAW_IMG"
 parted -s -f "$RAW_IMG" resizepart 2 100%
 
 LOOP_DEV="$(losetup -fP --show "$RAW_IMG")"
+partprobe "$LOOP_DEV" >/dev/null 2>&1 || true
+udevadm settle --timeout=10 >/dev/null 2>&1 || sleep 2
 BOOT_PART="${LOOP_DEV}p1"
 ROOT_PART="${LOOP_DEV}p2"
 
@@ -166,7 +168,7 @@ if ! grep -q '^kidea-svc:' "$MNT_ROOT/etc/group"; then
   groupadd --root "$MNT_ROOT" --system kidea-svc
 fi
 if ! grep -q '^kidea-svc:' "$MNT_ROOT/etc/passwd"; then
-  useradd --root "$MNT_ROOT" --system --gid kidea-svc --home-dir /var/lib/kidea --shell /usr/sbin/nologin kidea-svc
+  useradd --root "$MNT_ROOT" --system --no-create-home --gid kidea-svc --home-dir /var/lib/kidea --shell /usr/sbin/nologin kidea-svc
 fi
 
 KIDEA_UID="$(awk -F: '$1=="kidea-svc"{print $3}' "$MNT_ROOT/etc/passwd")"
