@@ -107,8 +107,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--base-url", required=True, help="HTTPS release download base URL")
     p.add_argument("--icon-url", default=DEFAULT_ICON_URL, help="HTTPS icon URL for Raspberry Pi Imager")
     p.add_argument("--iso", type=pathlib.Path, help="Path to x86_64 hybrid installer ISO")
+    p.add_argument("--iso-arm64", type=pathlib.Path, help="Path to generic arm64 UEFI installer ISO")
     p.add_argument("--rpi-image", type=pathlib.Path, help="Path to Raspberry Pi 4/5 .img.xz")
     p.add_argument("--rpi-meta", type=pathlib.Path, help="Path to .meta.json produced by build-rpi-image.sh")
+    p.add_argument("--rk3588-orangepi5", type=pathlib.Path, help="Path to RK3588 Orange Pi 5 .img.xz")
+    p.add_argument("--rk3588-rock5b", type=pathlib.Path, help="Path to RK3588 Radxa Rock 5B .img.xz")
     p.add_argument("--tarball-amd64", type=pathlib.Path, help="Path to kidea-os-linux-amd64.tar.gz")
     p.add_argument("--tarball-arm64", type=pathlib.Path, help="Path to kidea-os-linux-arm64.tar.gz")
     p.add_argument("--vm-hyperv-amd64", type=pathlib.Path, help="Path to Hyper-V amd64 .vhdx.xz VM image")
@@ -145,6 +148,27 @@ def main() -> int:
             "commit": args.commit,
             "recommendedMedia": "USB Flash Drive (min. 2 GB) via Rufus DD / balenaEtcher / Kidea Imager",
             "notes": "Pemilihan disk dan konfirmasi penghapusan partisi tetap interaktif.",
+        })
+
+    if args.iso_arm64 is not None:
+        if not args.iso_arm64.is_file():
+            raise SystemExit(f"ARM64 ISO not found: {args.iso_arm64}")
+        size_bytes, digest = sha256_file(args.iso_arm64)
+        images.append({
+            "id": "arm64-uefi-iso",
+            "name": f"KideaOS {args.version} Installer ISO (ARM64 UEFI Generik)",
+            "board": "arm64-uefi-generic",
+            "arch": "arm64",
+            "kind": "iso",
+            "format": "iso-uefi",
+            "tier": "tier-1",
+            "url": join_url(args.base_url, args.iso_arm64.name),
+            "sizeBytes": size_bytes,
+            "sha256": digest,
+            "version": args.version,
+            "commit": args.commit,
+            "recommendedMedia": "USB Flash Drive (server/SBC ARM64 UEFI) atau virtual CD/USB pada VM ARM64 UEFI",
+            "notes": "Berbasis Debian 13.8.0 arm64 netinst UEFI; pemilihan disk tetap interaktif.",
         })
 
     if args.rpi_image is not None:
@@ -288,6 +312,55 @@ def main() -> int:
             "commit": args.commit,
             "recommendedMedia": media,
             "notes": notes,
+        })
+
+    rk_specs = (
+        (
+            args.rk3588_orangepi5,
+            "rk3588-orangepi5-arm64",
+            f"KideaOS {args.version} Orange Pi 5 (RK3588S ARM64)",
+            "rk3588-orangepi5",
+            "SSD NVMe M.2 / eMMC (disarankan) atau kartu microSD A2 min. 16 GB",
+        ),
+        (
+            args.rk3588_rock5b,
+            "rk3588-rock5b-arm64",
+            f"KideaOS {args.version} Radxa Rock 5B (RK3588 ARM64)",
+            "rk3588-rock-5b",
+            "SSD NVMe M.2 / eMMC (disarankan) atau kartu microSD A2 min. 16 GB",
+        ),
+    )
+    for rk_path, rk_id, rk_name, board, media in rk_specs:
+        if rk_path is None:
+            continue
+        if not rk_path.is_file():
+            raise SystemExit(f"RK3588 image ({rk_id}) not found: {rk_path}")
+        meta_path = pathlib.Path(f"{rk_path}.meta.json")
+        if not meta_path.is_file():
+            raise SystemExit(f"RK3588 metadata not found: {meta_path}")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        dl_size, dl_sha = sha256_file(rk_path)
+        if meta.get("downloadSha256") and meta["downloadSha256"] != dl_sha:
+            raise SystemExit(f"RK3588 {rk_id} downloadSha256 mismatch")
+        if meta.get("downloadSize") and int(meta["downloadSize"]) != dl_size:
+            raise SystemExit(f"RK3588 {rk_id} downloadSize mismatch")
+        images.append({
+            "id": rk_id,
+            "name": rk_name,
+            "board": board,
+            "arch": "arm64",
+            "kind": "disk-image",
+            "format": "img.xz",
+            "tier": "tier-1",
+            "url": join_url(args.base_url, rk_path.name),
+            "sizeBytes": dl_size,
+            "sha256": dl_sha,
+            "extractSizeBytes": int(meta["extractSize"]),
+            "extractSha256": str(meta["extractSha256"]),
+            "version": args.version,
+            "commit": args.commit,
+            "recommendedMedia": media,
+            "notes": "Berbasis Debian 13 Trixie Armbian minimal (kernel 6.18); rootfs diperluas otomatis & konsol QR aktif.",
         })
 
     manifest = {

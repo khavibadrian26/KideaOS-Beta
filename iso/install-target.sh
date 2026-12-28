@@ -3,11 +3,19 @@
 # Runs inside a new Debian target, without access to a running systemd.
 set -euo pipefail
 cd "$(dirname "$0")"
-sha256sum -c kidea-os-linux-amd64.tar.gz.sha256
-tar -xzf kidea-os-linux-amd64.tar.gz
-source ./kidea-os/install-kidea.sh
 ARCH="$(dpkg --print-architecture)"
-[[ "$ARCH" == amd64 && ! -e /usr/local/bin/kidead ]] || die "Target harus Debian amd64 baru."
+[[ ("$ARCH" == amd64 || "$ARCH" == arm64) && ! -e /usr/local/bin/kidead ]] || {
+  echo "Target harus Debian amd64 atau arm64 baru." >&2
+  exit 1
+}
+ARCHIVE="kidea-os-linux-${ARCH}.tar.gz"
+[[ -f "$ARCHIVE" && -f "${ARCHIVE}.sha256" ]] || {
+  echo "Arsip paket untuk arsitektur ${ARCH} tidak ditemukan: ${ARCHIVE}" >&2
+  exit 1
+}
+sha256sum -c "${ARCHIVE}.sha256"
+tar -xzf "$ARCHIVE"
+source ./kidea-os/install-kidea.sh
 if getent passwd kidea-svc >/dev/null; then
   die "Nama kidea-svc dicadangkan untuk layanan. Pilih nama akun Linux lain."
 fi
@@ -28,4 +36,4 @@ install -m 0644 "$SYSTEMD_DIR/kidea-console.service" /etc/systemd/system/
 systemctl enable kidea-helper.service kidead.service kidea-console.service
 systemctl mask getty@tty1.service
 systemctl enable getty@tty2.service
-printf 'Profil ISO %s\n' "$1" >> /etc/kidea-release
+printf 'Profil ISO %s (%s)\n' "$1" "$ARCH" >> /etc/kidea-release

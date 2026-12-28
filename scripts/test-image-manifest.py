@@ -25,6 +25,8 @@ def main() -> int:
         tdir = pathlib.Path(tmp)
         iso_file = tdir / "KIDEA-OS-0.4.0-beta.1-abc123456789-amd64.iso"
         iso_file.write_bytes(b"ISO-PAYLOAD" * 64)
+        iso_arm64_file = tdir / "KIDEA-OS-0.4.0-beta.1-abc123456789-arm64.iso"
+        iso_arm64_file.write_bytes(b"ISO-ARM64-UEFI" * 64)
 
         tar_amd = tdir / "kidea-os-linux-amd64.tar.gz"
         tar_amd.write_bytes(b"AMD64-TAR" * 32)
@@ -77,6 +79,27 @@ def main() -> int:
             vm_files[key] = p
             vm_extract_shas[key] = ex_sha
 
+        rk_files = {}
+        rk_extract_shas = {}
+        for key, fname, payload in (
+            ("orangepi5", "KIDEA-OS-0.4.0-beta.1-abc123456789-rk3588-orangepi5-arm64.img.xz", b"RK3588-OPI5-" * 256),
+            ("rock5b", "KIDEA-OS-0.4.0-beta.1-abc123456789-rk3588-rock-5b-arm64.img.xz", b"RK3588-ROCK5B-" * 256),
+        ):
+            p = tdir / fname
+            comp = lzma.compress(payload)
+            p.write_bytes(comp)
+            ex_sha = hashlib.sha256(payload).hexdigest()
+            dl_rsha = hashlib.sha256(comp).hexdigest()
+            pathlib.Path(f"{p}.meta.json").write_text(json.dumps({
+                "board": key,
+                "extractSize": len(payload),
+                "extractSha256": ex_sha,
+                "downloadSize": len(comp),
+                "downloadSha256": dl_rsha,
+            }), encoding="utf-8")
+            rk_files[key] = p
+            rk_extract_shas[key] = ex_sha
+
         proc = subprocess.run([
             sys.executable, str(GEN_SCRIPT),
             "--version", "0.4.0-beta.1",
@@ -84,8 +107,11 @@ def main() -> int:
             "--built-at", "2026-12-25T01:55:00Z",
             "--base-url", "https://github.com/khavibadrian26/KideaOS-Beta/releases/download/v0.4.0-beta.1",
             "--iso", str(iso_file),
+            "--iso-arm64", str(iso_arm64_file),
             "--rpi-image", str(rpi_xz),
             "--rpi-meta", str(rpi_meta),
+            "--rk3588-orangepi5", str(rk_files["orangepi5"]),
+            "--rk3588-rock5b", str(rk_files["rock5b"]),
             "--tarball-amd64", str(tar_amd),
             "--tarball-arm64", str(tar_arm),
             "--vm-hyperv-amd64", str(vm_files["hyperv-amd64"]),
@@ -101,17 +127,23 @@ def main() -> int:
         images_data = json.loads(out_images.read_text(encoding="utf-8"))
         rpi_data = json.loads(out_rpi.read_text(encoding="utf-8"))
 
-        if len(images_data["images"]) != 7:
-            raise AssertionError(f"Expected 7 entries in images.json, got {len(images_data['images'])}")
+        if len(images_data["images"]) != 10:
+            raise AssertionError(f"Expected 10 entries in images.json, got {len(images_data['images'])}")
         by_id = {x["id"]: x for x in images_data["images"]}
         if by_id["x86_64-hybrid-iso"]["sha256"] != hashlib.sha256(iso_file.read_bytes()).hexdigest():
             raise AssertionError("ISO sha256 mismatch in images.json")
+        if by_id["arm64-uefi-iso"]["sha256"] != hashlib.sha256(iso_arm64_file.read_bytes()).hexdigest():
+            raise AssertionError("ARM64 ISO sha256 mismatch in images.json")
         if by_id["rpi4-rpi5-arm64"]["extractSha256"] != extract_sha:
             raise AssertionError("RPi extractSha256 mismatch in images.json")
         for key in ("hyperv-amd64", "hyperv-arm64", "vz-arm64"):
             vm_entry = by_id[f"vm-{key}"]
             if vm_entry["kind"] != "vm-image" or vm_entry["extractSha256"] != vm_extract_shas[key]:
                 raise AssertionError(f"VM entry mismatch for vm-{key}: {vm_entry}")
+        for key in ("orangepi5", "rock5b"):
+            rk_entry = by_id[f"rk3588-{key}-arm64"]
+            if rk_entry["kind"] != "disk-image" or rk_entry["extractSha256"] != rk_extract_shas[key]:
+                raise AssertionError(f"RK3588 entry mismatch for rk3588-{key}-arm64: {rk_entry}")
 
         entry = rpi_data["os_list"][0]
         decompressed = lzma.decompress(rpi_xz.read_bytes())

@@ -22,6 +22,14 @@ on:
         description: 'Build VM appliance images (Hyper-V VHDX amd64/arm64 + Apple VZ arm64)'
         type: boolean
         default: false
+      build_arm64_iso:
+        description: 'Build a verified generic arm64 UEFI installer ISO'
+        type: boolean
+        default: false
+      build_rk3588_images:
+        description: 'Build RK3588 board images (Orange Pi 5 & Radxa Rock 5B)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -73,8 +81,10 @@ jobs:
           sha256sum -c kidea-os-linux-amd64.tar.gz.sha256
           sha256sum -c kidea-os-linux-arm64.tar.gz.sha256
 
-      - name: Check amd64 installer payload
-        run: python3 iso/make-installer.py --verify-only
+      - name: Check amd64 & arm64 installer payloads
+        run: |
+          python3 iso/make-installer.py --arch amd64 --verify-only
+          python3 iso/make-installer.py --arch arm64 --verify-only
 
       - name: Build pilot ISO from the verified release bundle
         if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_iso)
@@ -104,6 +114,67 @@ jobs:
           path: |
             iso/KIDEA-OS-*-amd64.iso
             iso/KIDEA-OS-*-amd64.iso.sha256
+
+      - name: Build generic arm64 UEFI ISO from verified arm64 bundle
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_arm64_iso)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso
+          bash iso/build-iso.sh --arch arm64 --use-package
+          cd iso
+          sha256sum -c KIDEA-OS-*-arm64.iso.sha256
+          shopt -s nullglob
+          iso_arm_files=(KIDEA-OS-*-arm64.iso)
+          iso_arm_sha=(KIDEA-OS-*-arm64.iso.sha256)
+          if [[ "${#iso_arm_files[@]}" -ne 1 || "${#iso_arm_sha[@]}" -ne 1 ]]; then
+            echo "Expected exactly 1 arm64 ISO and 1 .sha256" >&2
+            exit 1
+          fi
+          printf 'ISO_ARM64_FILE=iso/%s\n' "${iso_arm_files[0]}" >> "$GITHUB_ENV"
+          printf 'ISO_ARM64_SHA_FILE=iso/%s\n' "${iso_arm_sha[0]}" >> "$GITHUB_ENV"
+
+      - name: Upload arm64 UEFI ISO and checksum
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_arm64_iso)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-os-arm64-installer
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            iso/KIDEA-OS-*-arm64.iso
+            iso/KIDEA-OS-*-arm64.iso.sha256
+
+      - name: Build RK3588 ARM64 board images (Orange Pi 5 & Radxa Rock 5B)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_rk3588_images)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y parted dosfstools e2fsprogs xz-utils gdisk
+          for board in orangepi5 rock-5b; do
+            sudo bash images/arm64/rk3588/build-rk3588-image.sh --board "$board" --archive dist-linux/kidea-os-linux-arm64.tar.gz
+          done
+          cd images/arm64/rk3588
+          for sha in KIDEA-OS-*-rk3588-*.sha256; do
+            sha256sum -c "$sha"
+          done
+          shopt -s nullglob
+          opi_files=(KIDEA-OS-*-rk3588-orangepi5-arm64.img.xz)
+          rock_files=(KIDEA-OS-*-rk3588-rock-5b-arm64.img.xz)
+          if [[ "${#opi_files[@]}" -ne 1 || "${#rock_files[@]}" -ne 1 ]]; then
+            echo "Expected 1 RK3588 image per board (orangepi5, rock-5b)" >&2
+            exit 1
+          fi
+          printf 'RK_OPI5_FILE=images/arm64/rk3588/%s\n' "${opi_files[0]}" >> "$GITHUB_ENV"
+          printf 'RK_ROCK5B_FILE=images/arm64/rk3588/%s\n' "${rock_files[0]}" >> "$GITHUB_ENV"
+
+      - name: Upload RK3588 board images
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_rk3588_images)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-os-rk3588-images
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            images/arm64/rk3588/KIDEA-OS-*-rk3588-*
 
       - name: Build Raspberry Pi 4/5 ARM64 image from verified arm64 bundle
         if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_rpi_image)
@@ -194,8 +265,17 @@ jobs:
           if [[ -n "${ISO_FILE:-}" && -f "${ISO_FILE}" ]]; then
             ARGS+=(--iso "${ISO_FILE}")
           fi
+          if [[ -n "${ISO_ARM64_FILE:-}" && -f "${ISO_ARM64_FILE}" ]]; then
+            ARGS+=(--iso-arm64 "${ISO_ARM64_FILE}")
+          fi
           if [[ -n "${RPI_IMG_FILE:-}" && -f "${RPI_IMG_FILE}" ]]; then
             ARGS+=(--rpi-image "${RPI_IMG_FILE}" --rpi-meta "${RPI_META_FILE}" --output-rpi-repo dist-linux/rpi-imager-os-list.json)
+          fi
+          if [[ -n "${RK_OPI5_FILE:-}" && -f "${RK_OPI5_FILE}" ]]; then
+            ARGS+=(--rk3588-orangepi5 "${RK_OPI5_FILE}")
+          fi
+          if [[ -n "${RK_ROCK5B_FILE:-}" && -f "${RK_ROCK5B_FILE}" ]]; then
+            ARGS+=(--rk3588-rock5b "${RK_ROCK5B_FILE}")
           fi
           if [[ -n "${VM_HV_AMD64_FILE:-}" && -f "${VM_HV_AMD64_FILE}" ]]; then
             ARGS+=(--vm-hyperv-amd64 "${VM_HV_AMD64_FILE}")
@@ -292,8 +372,14 @@ jobs:
             scripts/install-kidea.sh
             "$ISO_FILE"
             "$ISO_SHA_FILE"
+            "$ISO_ARM64_FILE"
+            "$ISO_ARM64_SHA_FILE"
             "$RPI_IMG_FILE"
             "$RPI_SHA_FILE"
+            "$RK_OPI5_FILE"
+            "${RK_OPI5_FILE}.sha256"
+            "$RK_ROCK5B_FILE"
+            "${RK_ROCK5B_FILE}.sha256"
             "$VM_HV_AMD64_FILE"
             "${VM_HV_AMD64_FILE}.sha256"
             "$VM_HV_ARM64_FILE"
@@ -329,8 +415,14 @@ jobs:
             SHA256SUMS \
             "$(basename "$ISO_FILE")" \
             "$(basename "$ISO_SHA_FILE")" \
+            "$(basename "$ISO_ARM64_FILE")" \
+            "$(basename "$ISO_ARM64_SHA_FILE")" \
             "$(basename "$RPI_IMG_FILE")" \
             "$(basename "$RPI_SHA_FILE")" \
+            "$(basename "$RK_OPI5_FILE")" \
+            "$(basename "${RK_OPI5_FILE}.sha256")" \
+            "$(basename "$RK_ROCK5B_FILE")" \
+            "$(basename "${RK_ROCK5B_FILE}.sha256")" \
             "$(basename "$VM_HV_AMD64_FILE")" \
             "$(basename "${VM_HV_AMD64_FILE}.sha256")" \
             "$(basename "$VM_HV_ARM64_FILE")" \
