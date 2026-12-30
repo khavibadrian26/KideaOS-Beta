@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+[workspace]
+resolver = "2"
+members = [
+    "core",
+    "writer-helper",
+]
+exclude = [
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.6.0-dev"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Khavi Badrian"]

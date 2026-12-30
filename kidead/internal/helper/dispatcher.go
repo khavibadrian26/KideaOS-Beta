@@ -202,8 +202,21 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	// Step 5: execute allowlisted action with bounded timeout.
-	actCtx, cancel := context.WithTimeout(ctx, h.actionTimeout)
+	// Step 5: execute allowlisted action with bounded per-action timeout.
+	actTimeout := h.actionTimeout
+	if req.Action == helperproto.ActionAppComposeExec && req.AppComposeExec != nil {
+		switch req.AppComposeExec.Operation {
+		case helperproto.ComposeOpPull:
+			actTimeout = 30 * time.Minute
+		case helperproto.ComposeOpUp:
+			actTimeout = 5 * time.Minute
+		default:
+			if actTimeout < 90*time.Second {
+				actTimeout = 90 * time.Second
+			}
+		}
+	}
+	actCtx, cancel := context.WithTimeout(ctx, actTimeout)
 	defer cancel()
 
 	var result any
@@ -266,6 +279,14 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 		result, err = h.executor.TailscaleUp(actCtx, tp)
 	case helperproto.ActionTailscaleDown:
 		result, err = h.executor.TailscaleDown(actCtx)
+	case helperproto.ActionAppDockerStatus:
+		result, err = h.executor.AppDockerStatus(actCtx)
+	case helperproto.ActionAppComposeExec:
+		if req.AppComposeExec == nil {
+			err = fmt.Errorf("parameter app.compose.exec tidak lengkap")
+		} else {
+			result, err = h.executor.AppComposeExec(actCtx, *req.AppComposeExec)
+		}
 	default:
 		err = fmt.Errorf("aksi tidak dikenal: %s", req.Action)
 	}

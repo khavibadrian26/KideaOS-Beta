@@ -168,6 +168,16 @@ func (f *fakeHelperClient) TailscaleDown(ctx context.Context) (helperproto.Tails
 	return helperproto.TailscaleActionResult{Connected: false, BackendState: "Stopped"}, nil
 }
 
+func (f *fakeHelperClient) AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error) {
+	f.record("app.docker.status")
+	return helperproto.AppDockerStatusData{DockerAvailable: false, ComposeAvailable: false}, nil
+}
+
+func (f *fakeHelperClient) AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error) {
+	f.record("app.compose.exec")
+	return helperproto.AppComposeExecResult{AppID: params.AppID, Operation: params.Operation, ExitCode: 0}, nil
+}
+
 func setupPowerTestAuth(t *testing.T) (*auth.Manager, string, string) {
 	t.Helper()
 	mgr, err := auth.Open(t.TempDir())

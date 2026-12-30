@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -115,6 +117,8 @@ func main() {
 		defaultHelperSocket = envSock
 	}
 	helperSocket := flag.String("helper-socket", defaultHelperSocket, "Unix socket path for kidea-helper")
+	firstbootFile := flag.String("firstboot-file", os.Getenv("KIDEA_FIRSTBOOT_FILE"), "Optional path to kidea-firstboot.json on KIDEA-BOOT")
+	applyFirstbootOnly := flag.Bool("apply-firstboot", false, "Validate and apply kidea-firstboot.json, scrub credentials, and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -130,12 +134,34 @@ func main() {
 		console(*dataDir, *port, *consoleHTTP)
 		return
 	}
+	if *applyFirstbootOnly {
+		_ = os.MkdirAll(*dataDir, 0o755)
+		fbPath := DiscoverFirstbootFile(*firstbootFile, *dataDir)
+		if fbPath == "" {
+			fmt.Println("Tidak ada kidea-firstboot.json yang perlu diterapkan.")
+			return
+		}
+		fbSettings := settings.NewManager(*dataDir)
+		fbCtx, fbCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer fbCancel()
+		receipt, err := ApplyFirstbootFile(fbCtx, fbPath, *dataDir, newSystemFirstbootApplier(fbSettings))
+		if err != nil {
+			log.Fatalf("firstboot gagal: %v", err)
+		}
+		fmt.Printf("firstboot diterapkan: hostname=%q serverName=%q timezone=%q sshKeys=%d wifi=%v credentialsRemoved=%v\n",
+			receipt.Hostname, receipt.ServerName, receipt.Timezone, receipt.SSHKeyCount, receipt.WiFiConfigured, receipt.CredentialsRemoved)
+		return
+	}
 	migrateLegacyDataDir(*dataDir)
 	_ = os.MkdirAll(*dataDir, 0o755)
 
 	collector := system.NewCollector()
+	helperClient := helperclient.New(*helperSocket)
 	nasMgr := storage.NewManager(*dataDir)
 	appStore := apps.NewStore(*dataDir, collector.GetMetrics().DockerAvailable, collector.AddLog)
+	if appStore.SetHelperClient(helperClient) {
+		collector.SetDockerAvailable(true)
+	}
 	fleetMgr := fleet.NewManager(*dataDir)
 	aiDoctor := ai.NewDoctor(*dataDir)
 	authMgr, err := auth.Open(*dataDir)
@@ -149,7 +175,17 @@ func main() {
 		fmt.Println("Activation code file:", filepath.Join(*dataDir, "activation-code"))
 	}
 	settingsMgr := settings.NewManager(*dataDir)
-	helperClient := helperclient.New(*helperSocket)
+	if fbPath := DiscoverFirstbootFile(*firstbootFile, *dataDir); fbPath != "" {
+		fbCtx, fbCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		receipt, fbErr := ApplyFirstbootFile(fbCtx, fbPath, *dataDir, newSystemFirstbootApplier(settingsMgr))
+		fbCancel()
+		if fbErr != nil {
+			collector.AddLog("WARN", "firstboot", "Konfigurasi kidea-firstboot.json ditolak/gagal: "+fbErr.Error())
+		} else {
+			collector.AddLog("INFO", "firstboot", fmt.Sprintf("Konfigurasi firstboot diterapkan (hostname=%q, serverName=%q, timezone=%q, sshKeys=%d, wifi=%v, removed=%v)",
+				receipt.Hostname, receipt.ServerName, receipt.Timezone, receipt.SSHKeyCount, receipt.WiFiConfigured, receipt.CredentialsRemoved))
+		}
+	}
 	remoteMgr := remote.NewManager(*dataDir, *port, *https, helperClient, collector.AddLog)
 	notifyMgr := notify.NewManager(*dataDir, collector.AddLog)
 	backupMgr := backup.NewManager(*dataDir, nasMgr.RootDir(), collector.AddLog)
@@ -189,18 +225,7 @@ func main() {
 	mux.HandleFunc("GET /catalog-icons/", apps.ServeIcon)
 
 	requireAuth := func(h http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			user := authMgr.CurrentUserFromRequest(r)
-			if user == nil {
-				writeErr(w, http.StatusUnauthorized, "authentication required")
-				return
-			}
-			if user.Role != "admin" && (r.Method != "GET" || !viewerRead(r.URL.Path)) {
-				writeErr(w, 403, "administrator required")
-				return
-			}
-			h(w, r)
-		}
+		return requireRoleAuth(authMgr, h)
 	}
 
 	mux.HandleFunc("POST /api/auth/activate", func(w http.ResponseWriter, r *http.Request) {
@@ -460,7 +485,7 @@ func main() {
 			}
 			out = strings.Join(lines, "\n")
 		case "fleet":
-			running := countRunning(appStore.List())
+			running := appStore.CountRunning()
 			var lines []string
 			for _, n := range fleetMgr.ListNodes(m, running) {
 				cpuStr, memStr := "N/A", "N/A"
@@ -474,7 +499,8 @@ func main() {
 			}
 			out = strings.Join(lines, "\n")
 		case "ai diagnose", "ai":
-			rep := aiDoctor.Diagnose(m, appStore.List(), fleetMgr.ListNodes(m, countRunning(appStore.List())), collector.GetLogs())
+			appsList := appStore.List()
+			rep := aiDoctor.Diagnose(m, appsList, fleetMgr.ListNodes(m, countRunning(appsList)), collector.GetLogs())
 			out = fmt.Sprintf("[KIDEA Diagnostics] %s\n", rep.Summary)
 			for _, f := range rep.Findings {
 				out += fmt.Sprintf("  - [%s] %s -> %s\n", strings.ToUpper(f.Severity), f.Title, f.RecommendedFix)
@@ -488,80 +514,25 @@ func main() {
 
 	// --- Storage & NAS API ---
 	mux.HandleFunc("/api/storage/overview", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		shares := nasMgr.GetShares()
+		if user := authMgr.CurrentUserFromRequest(r); user != nil && user.Role == "member" {
+			shares = nasMgr.AccessibleSharesForUser(user.Username)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"nasVolume":      nasMgr.VolumeFor("/"),
 			"disks":          collector.GetMetrics().Disks,
 			"pools":          nasMgr.GetPools(),
 			"physicalDrives": system.PhysicalDrives(r.Context()),
-			"shares":         nasMgr.GetShares(),
+			"shares":         shares,
 			"rootDir":        nasMgr.RootDir(),
 			"smbStatus":      querySMBStatus(r.Context(), helperClient),
+			"capabilities":   collector.Capabilities(),
 		})
 	}))
 
-	mux.HandleFunc("/api/storage/transfer", requireAuth(transferHandler(nasMgr, collector.AddLog)))
+	mux.HandleFunc("/api/storage/transfer", requireAuth(transferHandler(authMgr, nasMgr, collector.AddLog)))
 
-	mux.HandleFunc("/api/storage/files", requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			p := r.URL.Query().Get("path")
-			norm, items, err := nasMgr.ListDir(p)
-			if err != nil {
-				writeErr(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"path": norm, "items": items, "volume": nasMgr.VolumeFor(norm)})
-
-		case http.MethodPost:
-			var req struct {
-				Action  string `json:"action"` // mkdir, write, read
-				Path    string `json:"path"`
-				Content string `json:"content"`
-			}
-			// Izinkan escape JSON untuk 128 KiB teks. Transfer biner memakai PUT.
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-				writeErr(w, http.StatusBadRequest, "Permintaan editor tidak valid atau terlalu besar.")
-				return
-			}
-			switch req.Action {
-			case "mkdir":
-				if err := nasMgr.CreateFolder(req.Path); err != nil {
-					writeErr(w, http.StatusBadRequest, err.Error())
-					return
-				}
-				collector.AddLog("INFO", "storage-nas", "Created NAS folder "+req.Path)
-				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-			case "write":
-				if err := nasMgr.WriteFile(req.Path, req.Content); err != nil {
-					writeErr(w, http.StatusBadRequest, err.Error())
-					return
-				}
-				collector.AddLog("INFO", "storage-nas", "Saved NAS file "+req.Path)
-				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-			case "read":
-				content, err := nasMgr.ReadFile(req.Path)
-				if err != nil {
-					writeErr(w, http.StatusBadRequest, err.Error())
-					return
-				}
-				writeJSON(w, http.StatusOK, map[string]string{"content": content})
-			default:
-				writeErr(w, http.StatusBadRequest, "unknown action")
-			}
-
-		case http.MethodDelete:
-			p := r.URL.Query().Get("path")
-			if err := nasMgr.DeletePath(p); err != nil {
-				writeErr(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			collector.AddLog("WARN", "storage-nas", "Deleted NAS path "+p)
-			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-
-		default:
-			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		}
-	}))
+	mux.HandleFunc("/api/storage/files", requireAuth(newStorageFilesHandler(authMgr, nasMgr, collector.AddLog)))
 
 	mux.HandleFunc("/api/storage/shares", requireAuth(newSharesHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
 	mux.HandleFunc("/api/storage/shares/sync", requireAuth(newSharesSyncHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
@@ -594,7 +565,7 @@ func main() {
 
 	// --- Applications & Containers API ---
 	mux.HandleFunc("/api/apps", requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
+		writeJSONWithETag(w, r, map[string]any{
 			"dockerAvailable": collector.GetMetrics().DockerAvailable,
 			"hostArch":        appStore.HostArch(),
 			"appDataDir":      appStore.AppDataDir(),
@@ -815,6 +786,28 @@ func main() {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
+		var req apps.UpdateRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		jobID, err := appStore.StartUpdateJobWithOptions(req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok":    true,
+			"jobId": jobID,
+			"appId": req.ID,
+		})
+	}))
+
+	mux.HandleFunc("/api/appstore/rollback", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
 		var req struct {
 			ID string `json:"id"`
 		}
@@ -822,7 +815,7 @@ func main() {
 			writeErr(w, http.StatusBadRequest, "invalid json")
 			return
 		}
-		jobID, err := appStore.StartUpdateJob(req.ID)
+		jobID, err := appStore.StartRollbackJob(req.ID)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -956,7 +949,7 @@ func main() {
 				hubURL = "https://" + r.Host
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
-				"nodes":         fleetMgr.ListNodes(m, countRunning(appStore.List())),
+				"nodes":         fleetMgr.ListNodes(m, appStore.CountRunning()),
 				"enrollCommand": fleetMgr.EnrollCommand(hubURL),
 			})
 		case http.MethodPost:
@@ -1098,7 +1091,7 @@ func main() {
 		_, _ = w.Write([]byte("<h1>KIDEA Server Daemon Running</h1><p>API active at <code>/api/system/metrics</code>. Build frontend in <code>web/</code> to serve KIDEA Control.</p>"))
 	})
 
-	handler := corsMiddleware(mux)
+	handler := corsMiddleware(gzipMiddleware(mux))
 	addr := fmt.Sprintf("%s:%d", *bind, *port)
 
 	fmt.Println("============================================================")
@@ -1166,6 +1159,40 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
+}
+
+func etagMatches(headerVal, etag string) bool {
+	if headerVal == "" || etag == "" {
+		return false
+	}
+	for _, part := range strings.Split(headerVal, ",") {
+		cand := strings.TrimSpace(part)
+		cand = strings.TrimPrefix(cand, "W/")
+		if cand == "*" || cand == etag {
+			return true
+		}
+	}
+	return false
+}
+
+func writeJSONWithETag(w http.ResponseWriter, r *http.Request, data any) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	sum := sha256.Sum256(raw)
+	etag := fmt.Sprintf(`"kidea-%s"`, hex.EncodeToString(sum[:8]))
+	h := w.Header()
+	h.Set("ETag", etag)
+	h.Set("Cache-Control", "private, no-cache")
+	if r != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) && etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 func writeErr(w http.ResponseWriter, status int, msg string) {

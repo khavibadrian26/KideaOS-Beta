@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Play,
   Square,
+  RotateCcw,
   RotateCw,
   Trash2,
   ExternalLink,
@@ -16,6 +17,7 @@ import { buildAppLaunchUrl } from '../api';
 import type { AppItem, NavPage } from '../types';
 import { AppBrandIcon } from './ui/AppBrandIcon';
 import { AppUninstallDialog } from './ui/AppUninstallDialog';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { DataTable, type ColumnDef } from './ui/DataTable';
 
 interface ContainersViewProps {
@@ -24,6 +26,7 @@ interface ContainersViewProps {
   compact: boolean;
   onAppAction: (id: string, action: string, deleteData?: boolean) => Promise<void>;
   onUpdateAppJob: (id: string) => Promise<void>;
+  onRollbackAppJob?: (id: string) => Promise<void>;
   onUninstallAppJob: (id: string, deleteData: boolean) => Promise<void>;
   onInspectApp: (app: AppItem, tab: 'logs' | 'compose') => void;
   onNavigate: (page: NavPage) => void;
@@ -37,6 +40,7 @@ export const ContainersView: React.FC<ContainersViewProps> = ({
   compact,
   onAppAction,
   onUpdateAppJob,
+  onRollbackAppJob,
   onUninstallAppJob,
   onInspectApp,
   onNavigate,
@@ -45,6 +49,7 @@ export const ContainersView: React.FC<ContainersViewProps> = ({
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | 'running' | 'stopped' | 'error'>('all');
   const [uninstallTarget, setUninstallTarget] = useState<AppItem | null>(null);
+  const [rollbackTarget, setRollbackTarget] = useState<AppItem | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const installed = useMemo(() => {
@@ -89,7 +94,18 @@ export const ContainersView: React.FC<ContainersViewProps> = ({
         id: 'image',
         header: 'Image',
         accessor: (a) => a.image,
-        render: (a) => <span className="font-mono text-[11px] text-[var(--text-secondary)]">{a.image}</span>,
+        render: (a) => (
+          <div className="space-y-0.5">
+            <span className="font-mono text-[11px] text-[var(--text-secondary)]">{a.installedImage || a.image}</span>
+            {a.updateAvailable && (
+              <div>
+                <span className="inline-block px-1.5 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[10px] font-medium">
+                  Update tersedia
+                </span>
+              </div>
+            )}
+          </div>
+        ),
       },
       {
         id: 'status',
@@ -159,10 +175,20 @@ export const ContainersView: React.FC<ContainersViewProps> = ({
                 disabled={busy}
                 onClick={() => onUpdateAppJob(a.id)}
                 className="p-1.5 rounded-lg hover:bg-[var(--accent-subtle)] text-[var(--text-muted)] hover:text-[var(--accent)]"
-                title="Perbarui image"
+                title={a.updateAvailable && a.candidateImage ? `Perbarui ke ${a.candidateImage}` : 'Perbarui image'}
               >
                 <RefreshCw className="w-4 h-4" strokeWidth={1.5} />
               </button>
+              {a.rollbackAvailable && onRollbackAppJob && (
+                <button
+                  disabled={busy}
+                  onClick={() => setRollbackTarget(a)}
+                  className="p-1.5 rounded-lg hover:bg-[var(--status-warning-bg)] text-[var(--text-muted)] hover:text-[var(--status-warning)]"
+                  title={`Rollback ke ${a.rollbackTargetImage || 'versi sebelumnya'}`}
+                >
+                  <RotateCcw className="w-4 h-4" strokeWidth={1.5} />
+                </button>
+              )}
               {a.status === 'running' ? (
                 <button
                   disabled={busy}
@@ -329,6 +355,27 @@ export const ContainersView: React.FC<ContainersViewProps> = ({
           }
         }}
       />
+
+      {rollbackTarget && onRollbackAppJob && (
+        <ConfirmDialog
+          open={Boolean(rollbackTarget)}
+          title={`Pulihkan ${rollbackTarget.name} ke versi sebelumnya?`}
+          description={`Image akan dikembalikan ke ${rollbackTarget.rollbackTargetImage || 'versi sebelumnya'} beserta data AppData yang dicadangkan sebelum pembaruan.`}
+          confirmLabel="Pulihkan Sekarang"
+          cancelLabel="Batal"
+          onCancel={() => setRollbackTarget(null)}
+          onConfirm={async () => {
+            const target = rollbackTarget;
+            setRollbackTarget(null);
+            try {
+              await onRollbackAppJob(target.id);
+              onToast('info', `Memulai rollback ${target.name}...`);
+            } catch (err) {
+              onToast('error', err instanceof Error ? err.message : 'Gagal memulai rollback.');
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

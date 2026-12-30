@@ -5,6 +5,7 @@ package apps
 import (
 	"context"
 	"encoding/json"
+	"kidead/internal/helperproto"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,6 +64,82 @@ func TestBundledCatalogImagesAndLaunchPorts(t *testing.T) {
 				t.Fatalf("catalog and Compose image mismatch: %s, %v", app.Image, err)
 			}
 		})
+	}
+}
+
+func TestCoreTenAppsPolicyAndSeparatedLabels(t *testing.T) {
+	catalog := defaultCatalog("amd64", t.TempDir())
+	var core []AppItem
+	for _, app := range catalog {
+		if app.TemplateOrigin == "" || app.ServiceReadiness == "" || app.UserFlowStatus == "" {
+			t.Fatalf("app %s missing separated verification labels: origin=%q readiness=%q flow=%q",
+				app.ID, app.TemplateOrigin, app.ServiceReadiness, app.UserFlowStatus)
+		}
+		if app.CoreTier {
+			core = append(core, app)
+		}
+	}
+	if len(core) != 10 {
+		t.Fatalf("expected exactly 10 core apps, got %d", len(core))
+	}
+	for _, app := range core {
+		t.Run(app.ID, func(t *testing.T) {
+			if app.TemplateOrigin != "kidea-curated" {
+				t.Fatalf("expected kidea-curated origin, got %q", app.TemplateOrigin)
+			}
+			if app.ServiceReadiness != "verified-smoke" {
+				t.Fatalf("expected verified-smoke readiness, got %q", app.ServiceReadiness)
+			}
+			if app.UserFlowStatus != "pending-e2e" {
+				t.Fatalf("expected honest pending-e2e userFlowStatus until physical tests pass, got %q", app.UserFlowStatus)
+			}
+			if app.Review == nil || app.Review.Critical != 0 {
+				t.Fatalf("expected 0 CRITICAL vulnerabilities for core app %s, got %+v", app.ID, app.Review)
+			}
+			if !strings.Contains(app.Image, "@sha256:") {
+				t.Fatalf("core app %s must use digest-pinned image, got %s", app.ID, app.Image)
+			}
+			if !IsArchCompatible(app.Architectures, "amd64") || !IsArchCompatible(app.Architectures, "arm64") {
+				t.Fatalf("core app %s must support amd64 and arm64, got %v", app.ID, app.Architectures)
+			}
+			if err := helperproto.ValidateComposePolicy(app.ComposeYAML); err != nil {
+				t.Fatalf("core app %s failed helper ValidateComposePolicy: %v", app.ID, err)
+			}
+		})
+	}
+}
+
+func TestServeIconZipETagAndTraversalRejection(t *testing.T) {
+	catalog := defaultCatalog("amd64", t.TempDir())
+	if len(catalog) == 0 || catalog[0].IconURL == "" {
+		t.Fatal("expected catalog app with icon URL")
+	}
+	iconURL := catalog[0].IconURL
+
+	rec := httptest.NewRecorder()
+	ServeIcon(rec, httptest.NewRequest(http.MethodGet, iconURL, nil))
+	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+		t.Fatalf("expected 200 icon response, got %d (%d bytes)", rec.Code, rec.Body.Len())
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("expected ETag and sandbox CSP header, got etag=%q csp=%q", etag, rec.Header().Get("Content-Security-Policy"))
+	}
+
+	req304 := httptest.NewRequest(http.MethodGet, iconURL, nil)
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	ServeIcon(rec304, req304)
+	if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 {
+		t.Fatalf("expected 304 without body on matching ETag, got %d (%d bytes)", rec304.Code, rec304.Body.Len())
+	}
+
+	for _, bad := range []string{"/catalog-icons/../catalog.json", "/catalog-icons/catalog.json", "/catalog-icons/verification_index.json"} {
+		recBad := httptest.NewRecorder()
+		ServeIcon(recBad, httptest.NewRequest(http.MethodGet, bad, nil))
+		if recBad.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for %s, got %d", bad, recBad.Code)
+		}
 	}
 }
 
@@ -153,6 +230,56 @@ func TestNoDocker(t *testing.T) {
 	}
 	if s.RestartStoppedOrErrored() != 0 {
 		t.Fatal("simulated restart")
+	}
+}
+
+func TestStoreCatalogByHostArch(t *testing.T) {
+	for _, host := range []string{"amd64", "arm64"} {
+		t.Run(host, func(t *testing.T) {
+			root := t.TempDir()
+			const compose = "services:\n  web:\n    image: example/web:1\n"
+			catalog := []AppItem{
+				{ID: "amd64", Architectures: []string{"x86_64"}, ComposeYAML: compose},
+				{ID: "arm64", Architectures: []string{"aarch64"}, ComposeYAML: compose},
+				{ID: "both", Architectures: []string{"amd64", "arm64"}, ComposeYAML: compose},
+			}
+			s := &Store{hostArch: host, dataDir: root, appDataDir: root, state: map[string]AppItem{},
+				catalog: newCatalogManagerWithConfig(catalogConfig{DataDir: root, AppDataDir: root, HostArch: host, Bundled: catalog})}
+			other := "arm64"
+			if host == other {
+				other = "amd64"
+			}
+			// Stale saved metadata must not offer an incompatible catalog entry for install.
+			s.state[other] = AppItem{ID: other, ComposeYAML: compose, ComposeModified: true, Architectures: []string{host}, ArchCompatible: true}
+			rows := s.List()
+			if len(rows) != 2 || rows[0].ID != host || rows[1].ID != "both" || s.CatalogStatus().AppCount != 2 {
+				t.Fatalf("unexpected catalog on %s: %+v", host, rows)
+			}
+			pf, err := s.Preflight(context.Background(), PreflightRequest{ID: other})
+			if err != nil || pf.ArchCompatible || pf.HostArch != host {
+				t.Fatalf("wrong preflight on %s: %+v (%v)", host, pf, err)
+			}
+			s.dockerActive = true
+			if _, _, err := s.StartInstallJob(InstallRequest{ID: other}); err == nil || !strings.Contains(err.Error(), host) {
+				t.Fatalf("install job should reject incompatible app: %v", err)
+			}
+			if _, err := s.Action(other, "install"); err == nil || !strings.Contains(err.Error(), host) {
+				t.Fatalf("legacy install should reject incompatible app: %v", err)
+			}
+			app := s.state[other]
+			app.Installed = true
+			s.state[other] = app
+			if _, err := s.StartUpdateJob(other); err == nil || !strings.Contains(err.Error(), host) {
+				t.Fatalf("update should reject incompatible catalog candidate: %v", err)
+			}
+			s.dockerActive = false
+			for _, app := range s.List() {
+				if app.ID == other && app.Installed && !app.ArchCompatible {
+					return
+				}
+			}
+			t.Fatalf("installed incompatible app missing from management view on %s", host)
+		})
 	}
 }
 

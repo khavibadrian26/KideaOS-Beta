@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { UserPlus, Trash2, KeyRound, Lock, Shield, User as UserIcon } from 'lucide-react';
 import { api } from '../api';
-import type { UserAccount } from '../types';
+import type { UserAccount, UserRole } from '../types';
 import { validatePassword } from '../utils/passwordValidation';
 import type { BeginnerSetupState } from '../utils/setupStore';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -37,7 +37,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [form, setForm] = useState({
     username: '',
     displayName: '',
-    role: 'viewer' as 'admin' | 'viewer',
+    role: 'member' as UserRole,
     password: '',
   });
   const [pwdTarget, setPwdTarget] = useState<string | null>(null);
@@ -76,7 +76,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
     setActionErr(null);
     try {
       await api.createUser(form);
-      setForm({ username: '', displayName: '', role: 'viewer', password: '' });
+      setForm({ username: '', displayName: '', role: 'member', password: '' });
       setShowAdd(false);
       onToast('success', 'User account created.');
       loadUsers();
@@ -138,9 +138,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
             {u.role === 'admin' ? (
               <Shield className="w-3 h-3 text-[var(--accent)]" />
             ) : (
-              <UserIcon className="w-3 h-3 text-[var(--text-secondary)]" />
+              <UserIcon className={`w-3 h-3 ${u.role === 'member' ? 'text-[var(--status-success)]' : 'text-[var(--text-secondary)]'}`} />
             )}
-            {u.role}
+            {u.role === 'admin' ? 'admin' : u.role === 'member' ? 'member (anggota)' : 'viewer'}
           </span>
         ),
       },
@@ -334,49 +334,57 @@ export const UsersView: React.FC<UsersViewProps> = ({
       </div>
 
       {showAdd && (
-        <form onSubmit={handleAddUser} className="kidea-panel p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          <div>
-            <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Username *</label>
-            <input
-              value={form.username}
-              onChange={(e) => setForm({ ...form, username: e.target.value })}
-              placeholder="ops_user"
-              className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
-            />
+        <form onSubmit={handleAddUser} className="kidea-panel p-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div>
+              <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Username *</label>
+              <input
+                value={form.username}
+                onChange={(e) => setForm({ ...form, username: e.target.value })}
+                placeholder="ops_user"
+                className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Display Name</label>
+              <input
+                value={form.displayName}
+                onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+                placeholder="Operations Team"
+                className="kidea-input w-full px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Role</label>
+              <select
+                value={form.role}
+                onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
+                className="kidea-input w-full px-2.5 py-1.5 text-xs"
+              >
+                <option value="admin">Admin (Pemilik)</option>
+                <option value="member">Anggota (Akses & Unggah Folder Bersama)</option>
+                <option value="viewer">Viewer (Hanya Pantau)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Password</label>
+              <input
+                type="password"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="Min. 8 huruf & angka"
+                className="kidea-input w-full px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <button type="submit" className="kidea-btn-primary py-1.5 px-3 text-xs font-medium">
+              Create Account
+            </button>
           </div>
-          <div>
-            <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Display Name</label>
-            <input
-              value={form.displayName}
-              onChange={(e) => setForm({ ...form, displayName: e.target.value })}
-              placeholder="Operations Team"
-              className="kidea-input w-full px-2.5 py-1.5 text-xs"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Role</label>
-            <select
-              value={form.role}
-              onChange={(e) => setForm({ ...form, role: e.target.value as 'admin' | 'viewer' })}
-              className="kidea-input w-full px-2.5 py-1.5 text-xs"
-            >
-              <option value="admin">Admin</option>
-              <option value="viewer">Viewer</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Password</label>
-            <input
-              type="password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder="Min. 8 huruf & angka"
-              className="kidea-input w-full px-2.5 py-1.5 text-xs"
-            />
-          </div>
-          <button type="submit" className="kidea-btn-primary py-1.5 px-3 text-xs font-medium">
-            Create Account
-          </button>
+          {form.role === 'member' && (
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Akun anggota hanya dapat membaca atau mengunggah ke folder yang diizinkan di menu <strong>Berbagi Folder</strong> (web maupun SMB), tanpa akses pengelolaan server.
+            </p>
+          )}
         </form>
       )}
 

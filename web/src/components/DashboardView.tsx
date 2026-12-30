@@ -171,7 +171,7 @@ function QuickAccess({ onNavigate, onOpenWindow, onOpenHostDiagnostics, currentU
       <div className="overview-modules">
         {visible.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" data-module={id}
-            disabled={currentUser?.role === 'viewer' && (id === 'files' || id === 'terminal')}
+            disabled={currentUser?.role !== 'admin' && (id === 'files' || id === 'terminal')}
             onClick={event => {
               if (id === 'files' || id === 'settings') onOpenWindow(id, event.currentTarget);
               else if (id === 'diagnostics') onOpenHostDiagnostics('node-local-hub');

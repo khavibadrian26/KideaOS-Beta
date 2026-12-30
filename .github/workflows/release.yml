@@ -14,6 +14,22 @@ on:
         description: 'Build a verified amd64 installer ISO as a workflow artifact'
         type: boolean
         default: false
+      build_rpi_image:
+        description: 'Build a ready-to-boot Raspberry Pi 4/5 ARM64 image (.img.xz) and rpi-imager-os-list.json'
+        type: boolean
+        default: false
+      build_vm_images:
+        description: 'Build VM appliance images (Hyper-V VHDX amd64/arm64 + Apple VZ arm64)'
+        type: boolean
+        default: false
+      build_arm64_iso:
+        description: 'Build a verified generic arm64 UEFI installer ISO'
+        type: boolean
+        default: false
+      build_rk3588_images:
+        description: 'Build RK3588 board images (Orange Pi 5 & Radxa Rock 5B)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -65,8 +81,10 @@ jobs:
           sha256sum -c kidea-os-linux-amd64.tar.gz.sha256
           sha256sum -c kidea-os-linux-arm64.tar.gz.sha256
 
-      - name: Check amd64 installer payload
-        run: python3 iso/make-installer.py --verify-only
+      - name: Check amd64 & arm64 installer payloads
+        run: |
+          python3 iso/make-installer.py --arch amd64 --verify-only
+          python3 iso/make-installer.py --arch arm64 --verify-only
 
       - name: Build pilot ISO from the verified release bundle
         if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_iso)
@@ -74,6 +92,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xorriso
           bash iso/build-iso.sh --use-package
+          rm -f iso/debian-13.8.0-amd64-netinst.iso
           cd iso
           sha256sum -c KIDEA-OS-*-amd64.iso.sha256
           shopt -s nullglob
@@ -97,6 +116,183 @@ jobs:
             iso/KIDEA-OS-*-amd64.iso
             iso/KIDEA-OS-*-amd64.iso.sha256
 
+      - name: Build generic arm64 UEFI ISO from verified arm64 bundle
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_arm64_iso)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso
+          bash iso/build-iso.sh --arch arm64 --use-package
+          rm -f iso/debian-13.8.0-arm64-netinst.iso
+          cd iso
+          sha256sum -c KIDEA-OS-*-arm64.iso.sha256
+          shopt -s nullglob
+          iso_arm_files=(KIDEA-OS-*-arm64.iso)
+          iso_arm_sha=(KIDEA-OS-*-arm64.iso.sha256)
+          if [[ "${#iso_arm_files[@]}" -ne 1 || "${#iso_arm_sha[@]}" -ne 1 ]]; then
+            echo "Expected exactly 1 arm64 ISO and 1 .sha256" >&2
+            exit 1
+          fi
+          printf 'ISO_ARM64_FILE=iso/%s\n' "${iso_arm_files[0]}" >> "$GITHUB_ENV"
+          printf 'ISO_ARM64_SHA_FILE=iso/%s\n' "${iso_arm_sha[0]}" >> "$GITHUB_ENV"
+
+      - name: Upload arm64 UEFI ISO and checksum
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_arm64_iso)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-os-arm64-installer
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            iso/KIDEA-OS-*-arm64.iso
+            iso/KIDEA-OS-*-arm64.iso.sha256
+
+      - name: Build RK3588 ARM64 board images (Orange Pi 5 & Radxa Rock 5B)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_rk3588_images)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y parted dosfstools e2fsprogs xz-utils gdisk
+          for board in orangepi5 rock-5b; do
+            sudo bash images/arm64/rk3588/build-rk3588-image.sh --board "$board" --archive dist-linux/kidea-os-linux-arm64.tar.gz
+            sudo rm -f images/arm64/rk3588/Armbian_*.img.xz
+          done
+          cd images/arm64/rk3588
+          for sha in KIDEA-OS-*-rk3588-*.sha256; do
+            sha256sum -c "$sha"
+          done
+          shopt -s nullglob
+          opi_files=(KIDEA-OS-*-rk3588-orangepi5-arm64.img.xz)
+          rock_files=(KIDEA-OS-*-rk3588-rock-5b-arm64.img.xz)
+          if [[ "${#opi_files[@]}" -ne 1 || "${#rock_files[@]}" -ne 1 ]]; then
+            echo "Expected 1 RK3588 image per board (orangepi5, rock-5b)" >&2
+            exit 1
+          fi
+          printf 'RK_OPI5_FILE=images/arm64/rk3588/%s\n' "${opi_files[0]}" >> "$GITHUB_ENV"
+          printf 'RK_ROCK5B_FILE=images/arm64/rk3588/%s\n' "${rock_files[0]}" >> "$GITHUB_ENV"
+
+      - name: Upload RK3588 board images
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_rk3588_images)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-os-rk3588-images
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            images/arm64/rk3588/KIDEA-OS-*-rk3588-*
+
+      - name: Build Raspberry Pi 4/5 ARM64 image from verified arm64 bundle
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_rpi_image)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y parted dosfstools e2fsprogs xz-utils gdisk
+          sudo bash images/arm64/rpi/build-rpi-image.sh --archive dist-linux/kidea-os-linux-arm64.tar.gz
+          sudo rm -f images/arm64/rpi/*-raspios-*.img.xz
+          cd images/arm64/rpi
+          sha256sum -c KIDEA-OS-*-rpi-arm64.img.xz.sha256
+          shopt -s nullglob
+          rpi_files=(KIDEA-OS-*-rpi-arm64.img.xz)
+          rpi_sha_files=(KIDEA-OS-*-rpi-arm64.img.xz.sha256)
+          rpi_meta_files=(KIDEA-OS-*-rpi-arm64.img.xz.meta.json)
+          if [[ "${#rpi_files[@]}" -ne 1 || "${#rpi_sha_files[@]}" -ne 1 || "${#rpi_meta_files[@]}" -ne 1 ]]; then
+            echo "Expected exactly 1 RPi image, 1 .sha256, and 1 .meta.json" >&2
+            exit 1
+          fi
+          printf 'RPI_IMG_FILE=images/arm64/rpi/%s\n' "${rpi_files[0]}" >> "$GITHUB_ENV"
+          printf 'RPI_SHA_FILE=images/arm64/rpi/%s\n' "${rpi_sha_files[0]}" >> "$GITHUB_ENV"
+          printf 'RPI_META_FILE=images/arm64/rpi/%s\n' "${rpi_meta_files[0]}" >> "$GITHUB_ENV"
+
+      - name: Upload Raspberry Pi 4/5 ARM64 image
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_rpi_image)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-os-rpi-arm64-image
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            images/arm64/rpi/KIDEA-OS-*-rpi-arm64.img.xz
+            images/arm64/rpi/KIDEA-OS-*-rpi-arm64.img.xz.sha256
+            images/arm64/rpi/KIDEA-OS-*-rpi-arm64.img.xz.meta.json
+
+      - name: Build VM appliance images (Hyper-V VHDX amd64/arm64 + Apple VZ arm64)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_vm_images)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y parted e2fsprogs xz-utils gdisk qemu-utils
+          for target in hyperv-amd64 hyperv-arm64 vz-arm64; do
+            sudo bash images/vm/build-vm-image.sh --target "$target"
+          done
+          sudo rm -f images/vm/debian-13-generic-*.raw
+          cd images/vm
+          for sha in KIDEA-OS-*-vm-*.sha256; do
+            sha256sum -c "$sha"
+          done
+          shopt -s nullglob
+          hv_amd=(KIDEA-OS-*-vm-hyperv-amd64.vhdx.xz)
+          hv_arm=(KIDEA-OS-*-vm-hyperv-arm64.vhdx.xz)
+          vz_arm=(KIDEA-OS-*-vm-vz-arm64.img.xz)
+          if [[ "${#hv_amd[@]}" -ne 1 || "${#hv_arm[@]}" -ne 1 || "${#vz_arm[@]}" -ne 1 ]]; then
+            echo "Expected 1 image per VM target (hyperv-amd64, hyperv-arm64, vz-arm64)" >&2
+            exit 1
+          fi
+          printf 'VM_HV_AMD64_FILE=images/vm/%s\n' "${hv_amd[0]}" >> "$GITHUB_ENV"
+          printf 'VM_HV_ARM64_FILE=images/vm/%s\n' "${hv_arm[0]}" >> "$GITHUB_ENV"
+          printf 'VM_VZ_ARM64_FILE=images/vm/%s\n' "${vz_arm[0]}" >> "$GITHUB_ENV"
+
+      - name: Upload VM appliance images
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.build_vm_images)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-os-vm-images
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            images/vm/KIDEA-OS-*-vm-*
+
+      - name: Generate images.json and Raspberry Pi Imager custom repository
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          COMMIT_SHORT="$(git rev-parse --short=12 HEAD)"
+          BUILT_AT="$(python3 -c 'import json, pathlib; print(json.loads(pathlib.Path("dist-linux/manifest.json").read_text())["builtAt"])')"
+          TAG_LABEL="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
+            TAG_LABEL="v${VER}"
+          fi
+          BASE_URL="https://github.com/${{ github.repository }}/releases/download/${TAG_LABEL}"
+          ARGS=(
+            --version "$VER"
+            --commit "$COMMIT_SHORT"
+            --built-at "$BUILT_AT"
+            --base-url "$BASE_URL"
+            --tarball-amd64 dist-linux/kidea-os-linux-amd64.tar.gz
+            --tarball-arm64 dist-linux/kidea-os-linux-arm64.tar.gz
+            --output-images dist-linux/images.json
+            --validate
+          )
+          if [[ -n "${ISO_FILE:-}" && -f "${ISO_FILE}" ]]; then
+            ARGS+=(--iso "${ISO_FILE}")
+          fi
+          if [[ -n "${ISO_ARM64_FILE:-}" && -f "${ISO_ARM64_FILE}" ]]; then
+            ARGS+=(--iso-arm64 "${ISO_ARM64_FILE}")
+          fi
+          if [[ -n "${RPI_IMG_FILE:-}" && -f "${RPI_IMG_FILE}" ]]; then
+            ARGS+=(--rpi-image "${RPI_IMG_FILE}" --rpi-meta "${RPI_META_FILE}" --output-rpi-repo dist-linux/rpi-imager-os-list.json)
+          fi
+          if [[ -n "${RK_OPI5_FILE:-}" && -f "${RK_OPI5_FILE}" ]]; then
+            ARGS+=(--rk3588-orangepi5 "${RK_OPI5_FILE}")
+          fi
+          if [[ -n "${RK_ROCK5B_FILE:-}" && -f "${RK_ROCK5B_FILE}" ]]; then
+            ARGS+=(--rk3588-rock5b "${RK_ROCK5B_FILE}")
+          fi
+          if [[ -n "${VM_HV_AMD64_FILE:-}" && -f "${VM_HV_AMD64_FILE}" ]]; then
+            ARGS+=(--vm-hyperv-amd64 "${VM_HV_AMD64_FILE}")
+          fi
+          if [[ -n "${VM_HV_ARM64_FILE:-}" && -f "${VM_HV_ARM64_FILE}" ]]; then
+            ARGS+=(--vm-hyperv-arm64 "${VM_HV_ARM64_FILE}")
+          fi
+          if [[ -n "${VM_VZ_ARM64_FILE:-}" && -f "${VM_VZ_ARM64_FILE}" ]]; then
+            ARGS+=(--vm-vz-arm64 "${VM_VZ_ARM64_FILE}")
+          fi
+          python3 scripts/generate-image-manifest.py "${ARGS[@]}"
+
       - name: Upload workflow release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -107,6 +303,8 @@ jobs:
             dist-linux/kidea-os-linux-arm64.tar.gz
             dist-linux/kidea-os-linux-arm64.tar.gz.sha256
             dist-linux/manifest.json
+            dist-linux/images.json
+            dist-linux/rpi-imager-os-list.json
             dist-linux/SHA256SUMS
             scripts/install-kidea.sh
 
@@ -117,8 +315,10 @@ jobs:
         run: |
           ISO_NAME="$(basename "$ISO_FILE")"
           ISO_SHA_NAME="$(basename "$ISO_SHA_FILE")"
+          RPI_NAME="$(basename "$RPI_IMG_FILE")"
+          RPI_SHA_NAME="$(basename "$RPI_SHA_FILE")"
           TAG_NAME="$GITHUB_REF_NAME"
-          export ISO_NAME ISO_SHA_NAME TAG_NAME
+          export ISO_NAME ISO_SHA_NAME RPI_NAME RPI_SHA_NAME TAG_NAME
           python3 - <<'PY'
           import json, os, pathlib
 
@@ -126,6 +326,8 @@ jobs:
           tag = os.environ["TAG_NAME"]
           iso_name = os.environ["ISO_NAME"]
           iso_sha_name = os.environ["ISO_SHA_NAME"]
+          rpi_name = os.environ["RPI_NAME"]
+          rpi_sha_name = os.environ["RPI_SHA_NAME"]
           notes = f"""## KIDEA OS {tag}
 
           ### Identitas Build
@@ -139,11 +341,18 @@ jobs:
             sudo bash ./install-kidea.sh --version {tag}
           ```
 
-          ### ISO Installer (`amd64` UEFI/BIOS)
+          ### ISO Installer (`amd64` UEFI/BIOS USB Hybrid)
           Unduh `{iso_name}` dan `{iso_sha_name}`, lalu verifikasi checksum sebelum menulis ke USB:
           ```bash
           sha256sum -c {iso_sha_name}
           ```
+
+          ### Image Raspberry Pi 4 & 5 (`arm64`, disarankan SSD USB)
+          Pasang langsung lewat **Raspberry Pi Imager** resmi menggunakan repo kustom KideaOS:
+          ```bash
+          rpi-imager --repo https://github.com/khavibadrian26/KideaOS-Beta/releases/download/{tag}/rpi-imager-os-list.json
+          ```
+          Atau unduh `{rpi_name}` + `{rpi_sha_name}` untuk balenaEtcher / `dd`. Daftar lengkap seluruh image tersedia di `images.json`.
 
           ### Verifikasi Identitas Build
           Setelah pemasangan selesai, cocokkan **Version**, **Commit**, dan **Build Time** pada menu **Settings** dashboard atau `/etc/kidea-release` dengan `manifest.json` pada rilis ini.
@@ -162,10 +371,26 @@ jobs:
             dist-linux/kidea-os-linux-arm64.tar.gz
             dist-linux/kidea-os-linux-arm64.tar.gz.sha256
             dist-linux/manifest.json
+            dist-linux/images.json
+            dist-linux/rpi-imager-os-list.json
             dist-linux/SHA256SUMS
             scripts/install-kidea.sh
             "$ISO_FILE"
             "$ISO_SHA_FILE"
+            "$ISO_ARM64_FILE"
+            "$ISO_ARM64_SHA_FILE"
+            "$RPI_IMG_FILE"
+            "$RPI_SHA_FILE"
+            "$RK_OPI5_FILE"
+            "${RK_OPI5_FILE}.sha256"
+            "$RK_ROCK5B_FILE"
+            "${RK_ROCK5B_FILE}.sha256"
+            "$VM_HV_AMD64_FILE"
+            "${VM_HV_AMD64_FILE}.sha256"
+            "$VM_HV_ARM64_FILE"
+            "${VM_HV_ARM64_FILE}.sha256"
+            "$VM_VZ_ARM64_FILE"
+            "${VM_VZ_ARM64_FILE}.sha256"
           )
 
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
@@ -190,9 +415,25 @@ jobs:
             kidea-os-linux-arm64.tar.gz \
             kidea-os-linux-arm64.tar.gz.sha256 \
             manifest.json \
+            images.json \
+            rpi-imager-os-list.json \
             SHA256SUMS \
             "$(basename "$ISO_FILE")" \
-            "$(basename "$ISO_SHA_FILE")"; do
+            "$(basename "$ISO_SHA_FILE")" \
+            "$(basename "$ISO_ARM64_FILE")" \
+            "$(basename "$ISO_ARM64_SHA_FILE")" \
+            "$(basename "$RPI_IMG_FILE")" \
+            "$(basename "$RPI_SHA_FILE")" \
+            "$(basename "$RK_OPI5_FILE")" \
+            "$(basename "${RK_OPI5_FILE}.sha256")" \
+            "$(basename "$RK_ROCK5B_FILE")" \
+            "$(basename "${RK_ROCK5B_FILE}.sha256")" \
+            "$(basename "$VM_HV_AMD64_FILE")" \
+            "$(basename "${VM_HV_AMD64_FILE}.sha256")" \
+            "$(basename "$VM_HV_ARM64_FILE")" \
+            "$(basename "${VM_HV_ARM64_FILE}.sha256")" \
+            "$(basename "$VM_VZ_ARM64_FILE")" \
+            "$(basename "${VM_VZ_ARM64_FILE}.sha256")"; do
             echo "Checking anonymous download: $base/$asset"
             curl -fsIL --retry 3 --retry-delay 2 "$base/$asset" >/dev/null
           done

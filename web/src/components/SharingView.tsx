@@ -132,7 +132,25 @@ export const SharingView: React.FC<SharingViewProps> = ({
       </div>
 
       {/* Honest Runtime SMB Status Notice: DO NOT show fake usable network addresses */}
-      {isPreview ? (
+      {metrics.capabilities && !metrics.capabilities.smbPort445 ? (
+        <div
+          role="status"
+          className="kidea-panel border border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] p-4 flex items-start gap-3 text-xs"
+        >
+          <AlertTriangle
+            className="w-5 h-5 text-[var(--status-warning)] shrink-0 mt-0.5"
+            strokeWidth={1.5}
+          />
+          <div className="space-y-1.5">
+            <div className="text-sm font-medium text-[var(--text-primary)]">
+              SMB port 445 tidak tersedia pada mode host ini
+            </div>
+            <p className="text-[var(--text-secondary)] leading-relaxed">
+              {metrics.capabilities.notice || 'Gunakan menu File Saya untuk mengunggah dan mengunduh berkas melalui browser.'}
+            </p>
+          </div>
+        </div>
+      ) : isPreview ? (
         <div
           role="status"
           className="kidea-panel border border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] p-4 flex items-start gap-3 text-xs"

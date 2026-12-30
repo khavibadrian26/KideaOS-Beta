@@ -234,6 +234,43 @@ func (s *Store) runComposeStream(
 	onLine func(string),
 	args ...string,
 ) error {
+	if h, ok := s.useHelperDocker(); ok {
+		appID := projectName
+		if appID == "" {
+			appID = filepath.Base(filepath.Dir(composePath))
+		}
+		params, err := parseComposeArgsToHelperParams(appID, args)
+		if err != nil {
+			return err
+		}
+		res, err := h.AppComposeExec(ctx, params)
+		var tail []string
+		for _, rawLine := range strings.Split(strings.ReplaceAll(res.Output, "\r", "\n"), "\n") {
+			line := stripANSI(rawLine)
+			if line == "" {
+				continue
+			}
+			tail = append(tail, line)
+			if len(tail) > 20 {
+				tail = tail[len(tail)-20:]
+			}
+			if onLine != nil {
+				onLine(line)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if res.ExitCode != 0 {
+			summary := strings.Join(tail, " | ")
+			if summary != "" {
+				return fmt.Errorf("compose %s gagal (exit %d): %s", params.Operation, res.ExitCode, summary)
+			}
+			return fmt.Errorf("compose %s gagal (exit %d)", params.Operation, res.ExitCode)
+		}
+		return nil
+	}
+
 	if len(s.composeBin) == 0 {
 		return fmt.Errorf("docker compose binary not found")
 	}
@@ -329,15 +366,12 @@ func (s *Store) Preflight(ctx context.Context, req PreflightRequest) (*Preflight
 		return nil, err
 	}
 	if target != nil {
-		if len(target.Architectures) > 0 {
-			parsed.Architectures = target.Architectures
-			parsed.ArchCompatible = IsArchCompatible(parsed.Architectures, s.hostArch)
-		}
+		parsed.ArchCompatible = parsed.ArchCompatible && target.ArchCompatible
 	}
 
 	var dockerPorts map[string]string
 	if s.dockerActive {
-		dockerPorts = DockerPublishedHostPorts(ctx)
+		dockerPorts = s.publishedHostPorts(ctx)
 	}
 	conflicts := CheckPortConflicts(parsed.PortMappings, allApps, parsed.ID, dockerPorts, s.portProbe)
 
@@ -380,8 +414,8 @@ func (s *Store) StartInstallJob(req InstallRequest) (string, int, error) {
 	}
 	s.mu.Unlock()
 
-	if !app.ArchCompatible && len(app.Architectures) > 0 {
-		return "", 0, fmt.Errorf("arsitektur %s tidak didukung oleh %s", s.hostArch, app.ID)
+	if err := app.requireHostArch(s.hostArch); err != nil {
+		return "", 0, err
 	}
 	if rawYAML == "" {
 		return "", 0, fmt.Errorf("missing docker-compose.yml for app %s", app.ID)
@@ -398,8 +432,11 @@ func (s *Store) StartInstallJob(req InstallRequest) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
+	if err := parsed.requireHostArch(s.hostArch); err != nil {
+		return "", 0, err
+	}
 
-	dockerPorts := DockerPublishedHostPorts(context.Background())
+	dockerPorts := s.publishedHostPorts(context.Background())
 	conflicts := CheckPortConflicts(parsed.PortMappings, allApps, app.ID, dockerPorts, s.portProbe)
 	portRemap := make(map[int]int)
 	if len(conflicts) > 0 {
@@ -620,132 +657,6 @@ func (s *Store) failInstallJob(jobID string, app *AppItem, errMsg string) {
 	s.mu.Unlock()
 	s.invalidateDockerStates()
 	s.logFn("ERROR", "app-store", fmt.Sprintf("Failed to install %s: %s", app.Name, errMsg))
-	s.jobs.Publish(jobID, AppJobEvent{
-		Phase:   "error",
-		Percent: 100,
-		Message: errMsg,
-		Error:   errMsg,
-		Status:  "error",
-	})
-}
-
-func (s *Store) StartUpdateJob(id string) (string, error) {
-	if !s.dockerActive {
-		return "", fmt.Errorf("Docker Engine / Compose unavailable")
-	}
-	s.mu.RLock()
-	app, ok := s.findOrPromoteAppLocked(id)
-	s.mu.RUnlock()
-	if !ok {
-		return "", fmt.Errorf("app not found: %s", id)
-	}
-	if !app.Installed {
-		return "", fmt.Errorf("app %s is not installed", id)
-	}
-
-	snap := s.jobs.StartJob(app.ID, "update")
-	s.jobs.Publish(snap.JobID, AppJobEvent{
-		Phase:        "pull",
-		Percent:      15,
-		ResolvedPort: app.Port,
-		Message:      fmt.Sprintf("Memeriksa pembaruan image %s...", app.Name),
-	})
-
-	appCopy := *app
-	envVars := ResolveSystemEnv(appCopy.ID, s.appDataDir)
-
-	go func() {
-		stackDir := filepath.Join(s.dataDir, appCopy.ID)
-		envPath, err := writeStackEnvFile(stackDir, envVars)
-		if err != nil {
-			s.failUpdateJob(snap.JobID, &appCopy, err.Error())
-			return
-		}
-		composePath := filepath.Join(stackDir, "docker-compose.yml")
-		if _, err := os.Stat(composePath); err != nil {
-			_ = os.WriteFile(composePath, []byte(appCopy.ComposeYAML), 0o644)
-		}
-
-		pullCtx, pullCancel := context.WithTimeout(context.Background(), pullTimeout(appCopy.Image))
-		defer pullCancel()
-		pct := 25
-		if err := s.runComposeStream(pullCtx, appCopy.ID, composePath, envPath, func(line string) {
-			if pct < 75 {
-				pct += 4
-			}
-			s.jobs.Publish(snap.JobID, AppJobEvent{
-				Phase:        "pull",
-				Percent:      pct,
-				ResolvedPort: appCopy.Port,
-				Message:      fmt.Sprintf("Mengunduh pembaruan %s...", appCopy.Name),
-				Line:         line,
-			})
-		}, "pull"); err != nil {
-			s.failUpdateJob(snap.JobID, &appCopy, fmt.Sprintf("gagal pull pembaruan: %v", err))
-			return
-		}
-
-		s.jobs.Publish(snap.JobID, AppJobEvent{
-			Phase:        "up",
-			Percent:      82,
-			ResolvedPort: appCopy.Port,
-			Message:      fmt.Sprintf("Membuat ulang kontainer %s...", appCopy.Name),
-		})
-
-		upCtx, upCancel := context.WithTimeout(context.Background(), defaultUpTimeout)
-		defer upCancel()
-		if err := s.runComposeStream(upCtx, appCopy.ID, composePath, envPath, func(line string) {
-			s.jobs.Publish(snap.JobID, AppJobEvent{
-				Phase:        "up",
-				Percent:      92,
-				ResolvedPort: appCopy.Port,
-				Message:      fmt.Sprintf("Menjalankan ulang %s...", appCopy.Name),
-				Line:         line,
-			})
-		}, "up", "-d", "--remove-orphans"); err != nil {
-			s.failUpdateJob(snap.JobID, &appCopy, fmt.Sprintf("gagal recreate kontainer: %v", err))
-			return
-		}
-
-		now := time.Now().Format("15:04:05")
-		appCopy.Status = "running"
-		appCopy.UpdatedAt = now
-		appCopy.RecentLogs = append(appCopy.RecentLogs, fmt.Sprintf("[%s] Updated image & recreated container", now))
-		if len(appCopy.RecentLogs) > 30 {
-			appCopy.RecentLogs = appCopy.RecentLogs[len(appCopy.RecentLogs)-30:]
-		}
-		s.mu.Lock()
-		s.state[appCopy.ID] = appCopy
-		s.saveStateLocked()
-		s.mu.Unlock()
-		s.invalidateDockerStates()
-		s.logFn("INFO", "app-store", fmt.Sprintf("Updated container %s", appCopy.Name))
-
-		cp := appCopy
-		s.jobs.Publish(snap.JobID, AppJobEvent{
-			Phase:        "done",
-			Percent:      100,
-			ResolvedPort: appCopy.Port,
-			Message:      fmt.Sprintf("%s berhasil diperbarui", appCopy.Name),
-			Status:       "done",
-			App:          &cp,
-		})
-	}()
-
-	return snap.JobID, nil
-}
-
-func (s *Store) failUpdateJob(jobID string, app *AppItem, errMsg string) {
-	now := time.Now().Format("15:04:05")
-	s.mu.Lock()
-	app.Status = "error"
-	app.UpdatedAt = now
-	app.RecentLogs = append(app.RecentLogs, fmt.Sprintf("[%s] ERROR update: %s", now, errMsg))
-	s.state[app.ID] = *app
-	s.saveStateLocked()
-	s.mu.Unlock()
-	s.invalidateDockerStates()
-	s.logFn("ERROR", "app-store", fmt.Sprintf("Failed to update %s: %s", app.Name, errMsg))
 	s.jobs.Publish(jobID, AppJobEvent{
 		Phase:   "error",
 		Percent: 100,

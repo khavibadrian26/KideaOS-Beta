@@ -78,6 +78,8 @@ func main() {
 	allowUID := flag.String("allow-uid", "", "Comma-separated list of client UIDs permitted via SO_PEERCRED")
 	groupName := flag.String("group", "kidea-svc", "Unix group granted rw access to the socket")
 	nasRoot := flag.String("nas-root", envOrDefault("KIDEA_NAS_ROOT", helper.DefaultNASRoot), "Trusted NAS storage root for SMB share paths")
+	appsDir := flag.String("apps-dir", envOrDefault("KIDEA_APPS_DIR", helper.DefaultAppsDir), "Trusted directory holding validated Compose stacks")
+	disableDocker := flag.Bool("disable-docker", false, "Disable Docker/Compose RPC actions (--strict mode)")
 	dryRun := flag.Bool("dry-run", false, "Log and simulate privileged actions without executing them")
 	showVersion := flag.Bool("version", false, "Print kidea-helper version and commit hash")
 	flag.Parse()
@@ -87,7 +89,7 @@ func main() {
 		return
 	}
 
-	if err := runHelper(*socketPath, *allowUID, *groupName, *nasRoot, *dryRun); err != nil {
+	if err := runHelper(*socketPath, *allowUID, *groupName, *nasRoot, *appsDir, *disableDocker, *dryRun); err != nil {
 		fmt.Fprintf(os.Stderr, "kidea-helper: %v\n", err)
 		os.Exit(1)
 	}

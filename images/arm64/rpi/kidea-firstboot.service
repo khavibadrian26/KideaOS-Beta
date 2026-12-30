@@ -1,0 +1,16 @@
+[Unit]
+Description=KIDEA OS First-Boot Provisioning from KIDEA-BOOT
+After=local-fs.target kidea-expand-rootfs.service
+Before=kidead.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/kidead --apply-firstboot --data-dir /var/lib/kidea
+ExecStartPost=/bin/chown -R kidea-svc:kidea-svc /var/lib/kidea
+RemainAfterExit=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

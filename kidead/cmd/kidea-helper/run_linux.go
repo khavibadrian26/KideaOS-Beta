@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func runHelper(socketPath, allowUIDFlag, groupName, nasRoot string, dryRun bool) error {
+func runHelper(socketPath, allowUIDFlag, groupName, nasRoot, appsDir string, disableDocker, dryRun bool) error {
 	allowed, err := ParseAllowedUIDs(allowUIDFlag, lookupUserUID, dryRun, os.Getuid())
 	if err != nil {
 		return err
@@ -24,7 +24,7 @@ func runHelper(socketPath, allowUIDFlag, groupName, nasRoot string, dryRun bool)
 	if dryRun {
 		execImpl = &helper.DryRunExecutor{}
 	} else {
-		execImpl = helper.NewLinuxExecutorWithNASRoot(nasRoot)
+		execImpl = helper.NewLinuxExecutorWithOptions(nasRoot, appsDir, disableDocker)
 	}
 
 	audit := helper.NewStderrAuditLogger(os.Stderr)

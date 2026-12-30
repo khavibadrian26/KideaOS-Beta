@@ -138,6 +138,7 @@ func newUSBMountHandler(helperClient helperclient.Client, addLog func(level, sou
 			writeErr(w, status, err.Error())
 			return
 		}
+		system.InvalidatePhysicalDrivesCache()
 		if addLog != nil {
 			addLog("INFO", "storage-usb", "Mounted removable USB "+res.Device+" at "+res.MountPoint)
 		}
@@ -175,6 +176,7 @@ func newUSBUnmountHandler(helperClient helperclient.Client, addLog func(level, s
 			writeErr(w, status, err.Error())
 			return
 		}
+		system.InvalidatePhysicalDrivesCache()
 		if addLog != nil {
 			addLog("INFO", "storage-usb", "Unmounted removable USB from "+res.MountPoint)
 		}

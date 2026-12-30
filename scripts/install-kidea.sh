@@ -71,7 +71,7 @@ Opsi Konfigurasi & Keamanan:
   --http                      Jalankan HTTP biasa tanpa --https
   --appdata-dir <path>        Direktori data aplikasi Docker (default: /DATA/AppData)
   --no-docker                 Jangan pasang Docker Engine atau aktifkan akses App Store
-  --strict                    Least-privilege ketat: jangan beri kidea-svc akses grup docker
+  --strict                    Least-privilege ketat: nonaktifkan akses Docker App Store di kidea-helper
   --no-samba                  Jangan pasang atau aktifkan Samba (smbd)
 
 Opsi Operasional:
@@ -414,6 +414,12 @@ restore_backup() {
       rm -f "/etc/systemd/system/kidead.service.d/$dropin" || true
     fi
   done
+  if [[ -f "$BACKUP_DIR/helper-20-strict-no-docker.conf" ]]; then
+    mkdir -p /etc/systemd/system/kidea-helper.service.d
+    install -m 0644 "$BACKUP_DIR/helper-20-strict-no-docker.conf" /etc/systemd/system/kidea-helper.service.d/20-strict-no-docker.conf || true
+  else
+    rm -f /etc/systemd/system/kidea-helper.service.d/20-strict-no-docker.conf || true
+  fi
 
   if [[ -f "$BACKUP_DIR/kidea-release" ]]; then
     cp -f "$BACKUP_DIR/kidea-release" /etc/kidea-release || true
@@ -715,7 +721,7 @@ Rencana Instalasi:
   - Binary          : /usr/local/bin/kidead, /usr/local/bin/kidea-helper
   - Web UI          : /opt/kidea/web
   - Docker Engine   : $(if [[ "$INSTALL_DOCKER" -eq 1 ]]; then printf 'Pasang otomatis (APT Docker/Debian) + Compose v2'; else printf 'Dilewati (--no-docker)'; fi)
-  - Izin App Store  : $(if [[ "$INSTALL_DOCKER" -eq 1 && "$STRICT_SECURITY" -eq 0 ]]; then printf 'Aktif via /etc/systemd/system/kidead.service.d/20-docker-appstore.conf (AppData: %s)' "$KIDEA_APPDATA_DIR"; elif [[ "$STRICT_SECURITY" -eq 1 ]]; then printf 'Mode Ketat (--strict): kidea-svc tanpa grup docker'; else printf 'Tidak aktif (--no-docker)'; fi)
+  - Izin App Store  : $(if [[ "$INSTALL_DOCKER" -eq 1 && "$STRICT_SECURITY" -eq 0 ]]; then printf 'Aktif terisolasi via kidea-helper + 20-docker-appstore.conf (tanpa grup docker; AppData: %s)' "$KIDEA_APPDATA_DIR"; elif [[ "$STRICT_SECURITY" -eq 1 ]]; then printf 'Mode Ketat (--strict): kidea-svc tanpa grup docker & Docker App Store dinonaktifkan di kidea-helper'; else printf 'Tidak aktif (--no-docker)'; fi)
   - Samba (smbd)    : $(if [[ "$INSTALL_SAMBA" -eq 1 ]]; then printf 'Pasang & aktifkan smbd.service untuk Berbagi Folder'; else printf 'Dilewati (--no-samba)'; fi)
   - TTY Console     : Tidak mengubah getty@tty1.service
 ================================================================
@@ -745,6 +751,9 @@ backup_existing_install() {
       cp -a "/etc/systemd/system/kidead.service.d/$dropin" "$BACKUP_DIR/$dropin"
     fi
   done
+  if [[ -f /etc/systemd/system/kidea-helper.service.d/20-strict-no-docker.conf ]]; then
+    cp -a /etc/systemd/system/kidea-helper.service.d/20-strict-no-docker.conf "$BACKUP_DIR/helper-20-strict-no-docker.conf"
+  fi
   if [[ -f /etc/kidea-release ]]; then
     cp -a /etc/kidea-release "$BACKUP_DIR/kidea-release"
   fi
@@ -878,25 +887,37 @@ EOF
     rm -f "${dropin_dir}/10-config.conf"
   fi
 
+  local helper_dropin_dir="/etc/systemd/system/kidea-helper.service.d"
+  mkdir -p "$helper_dropin_dir"
+
   if [[ "$INSTALL_DOCKER" -eq 1 && "$STRICT_SECURITY" -eq 0 ]]; then
     mkdir -p "$KIDEA_APPDATA_DIR"
     chown kidea-svc:kidea-svc "$KIDEA_APPDATA_DIR"
     chmod 0755 "$KIDEA_APPDATA_DIR"
+    rm -f "${helper_dropin_dir}/20-strict-no-docker.conf"
     cat > "${dropin_dir}/20-docker-appstore.conf" <<EOF
-# Managed by install-kidea.sh — enables Kidea App Store (Docker Compose).
-# Security note: SupplementaryGroups=docker grants access to /var/run/docker.sock.
-# Re-run installer with --strict (or delete this file) for strict least-privilege.
+# Managed by install-kidea.sh — configures AppData access for Kidea App Store.
+# Security: kidea-svc runs WITHOUT the docker group; Compose execution is
+# isolated inside kidea-helper with allowlisted operations and policy checks.
 [Service]
-SupplementaryGroups=docker
 ReadWritePaths=${KIDEA_APPDATA_DIR}
 Environment=KIDEA_APPDATA_DIR=${KIDEA_APPDATA_DIR}
 EOF
     chmod 0644 "${dropin_dir}/20-docker-appstore.conf"
-    warn "Akses Docker App Store aktif lewat drop-in 20-docker-appstore.conf (kidea-svc mendapat SupplementaryGroups=docker; untuk mode paling ketat gunakan --strict)."
+    log "App Store aktif terisolasi via kidea-helper (drop-in 20-docker-appstore.conf; kidea-svc berjalan tanpa grup docker)."
   else
     rm -f "${dropin_dir}/20-docker-appstore.conf"
     if [[ "$STRICT_SECURITY" -eq 1 ]]; then
-      log "Mode keamanan ketat (--strict) aktif: kidea-svc tidak diberi akses grup docker."
+      cat > "${helper_dropin_dir}/20-strict-no-docker.conf" <<EOF
+# Managed by install-kidea.sh — disables Docker/Compose RPC inside kidea-helper (--strict).
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/kidea-helper --socket /run/kidea/helper.sock --group kidea-svc --nas-root /var/lib/kidea/nas-storage --apps-dir /var/lib/kidea/apps --disable-docker
+EOF
+      chmod 0644 "${helper_dropin_dir}/20-strict-no-docker.conf"
+      log "Mode keamanan ketat (--strict) aktif: kidea-svc tanpa grup docker dan Docker App Store dinonaktifkan di kidea-helper."
+    else
+      rm -f "${helper_dropin_dir}/20-strict-no-docker.conf"
     fi
   fi
 }
@@ -1056,7 +1077,7 @@ perform_uninstall() {
   rm -f /usr/local/bin/kidead /usr/local/bin/kidea-helper
   rm -rf /opt/kidea/web
   rmdir /opt/kidea 2>/dev/null || true
-  rm -rf /etc/systemd/system/kidead.service.d
+  rm -rf /etc/systemd/system/kidead.service.d /etc/systemd/system/kidea-helper.service.d
   rm -f /etc/systemd/system/kidead.service /etc/systemd/system/kidea-helper.service /etc/kidea-release
   systemctl daemon-reload
 

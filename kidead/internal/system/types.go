@@ -41,6 +41,26 @@ type LogEntry struct {
 	Message   string `json:"message"`
 }
 
+type HostMode string
+
+const (
+	HostModeBareMetal    HostMode = "bare-metal"
+	HostModeVMDesktop    HostMode = "vm-desktop"
+	HostModeLinuxPackage HostMode = "linux-package"
+)
+
+type HostCapabilities struct {
+	HostMode       HostMode `json:"hostMode"`
+	Virtualization string   `json:"virtualization,omitempty"`
+	SMART          bool     `json:"smart"`
+	RAID           bool     `json:"raid"`
+	USBPassthrough bool     `json:"usbPassthrough"`
+	SMBPort445     bool     `json:"smbPort445"`
+	PowerControl   bool     `json:"powerControl"`
+	DockerApps     bool     `json:"dockerApps"`
+	Notice         string   `json:"notice,omitempty"`
+}
+
 type SystemMetrics struct {
 	Hostname        string         `json:"hostname"`
 	OS              string         `json:"os"`
@@ -60,8 +80,9 @@ type SystemMetrics struct {
 	NetTxKBps       float64        `json:"netTxKBps"`
 	NetSupported    bool           `json:"netSupported"`
 	NetInterfaces   []NetInterface `json:"netInterfaces,omitempty"`
-	DockerAvailable bool           `json:"dockerAvailable"`
-	HealthScore     int            `json:"healthScore"`
+	DockerAvailable bool             `json:"dockerAvailable"`
+	Capabilities    HostCapabilities `json:"capabilities"`
+	HealthScore     int              `json:"healthScore"`
 	HealthStatus    string         `json:"healthStatus"`
 	Version         string         `json:"version"`
 	BuildCommit     string         `json:"buildCommit,omitempty"`

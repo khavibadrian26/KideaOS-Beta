@@ -13,6 +13,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -43,6 +44,9 @@ import './ApplicationsView.css';
 const AppUninstallDialog = lazy(() =>
   import('./ui/AppUninstallDialog').then((m) => ({ default: m.AppUninstallDialog }))
 );
+const ConfirmDialog = lazy(() =>
+  import('./ui/ConfirmDialog').then((m) => ({ default: m.ConfirmDialog }))
+);
 const CustomAppModal = lazy(() =>
   import('./ui/CustomAppModal').then((m) => ({ default: m.CustomAppModal }))
 );
@@ -60,6 +64,7 @@ interface ApplicationsViewProps {
   activeJobs: Record<string, { event: AppJobEvent | null; lines: string[] }>;
   onStartInstallJob: (req: InstallRequest) => Promise<void>;
   onUpdateAppJob: (id: string) => Promise<void>;
+  onRollbackAppJob?: (id: string) => Promise<void>;
   onUninstallAppJob: (id: string, deleteData: boolean) => Promise<void>;
   onSyncStore: () => Promise<void>;
   onTrackJob: (jobId: string, appId: string) => void;
@@ -71,7 +76,7 @@ interface ApplicationsViewProps {
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
 
-type CategoryFilter = '__discover__' | '__installed__' | string;
+type CategoryFilter = '__discover__' | '__core__' | '__installed__' | string;
 type DetailTab = 'overview' | 'info' | 'customize';
 
 function pickFeaturedApp(apps: AppItem[]): AppItem | null {
@@ -102,6 +107,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   activeJobs,
   onStartInstallJob,
   onUpdateAppJob,
+  onRollbackAppJob,
   onUninstallAppJob,
   onSyncStore,
   onTrackJob,
@@ -122,6 +128,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   const [customOpen, setCustomOpen] = useState(false);
   const [lastCustomAppId, setLastCustomAppId] = useState<string | null>(null);
   const [uninstallTarget, setUninstallTarget] = useState<AppItem | null>(null);
+  const [rollbackTarget, setRollbackTarget] = useState<AppItem | null>(null);
 
   // Detail preflight & customization state
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
@@ -137,7 +144,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   const runtimeMode = getRuntimeMode(metrics, online);
   const runtimeLabel = getRuntimeLabel(runtimeMode);
   const preview = isPreviewRuntime(metrics);
-  const resolvedHostArch = hostArch || metrics.arch || storeStatus?.hostArch || 'amd64';
+  const resolvedHostArch = hostArch || storeStatus?.hostArch || metrics.arch || 'belum diketahui';
   const resolvedAppDataDir = appDataDir || storeStatus?.appDataDir || '/DATA/AppData';
   const canMutateDocker = online && dockerAvailable && !preview;
 
@@ -146,13 +153,16 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
     [apps, selectedAppId]
   );
 
+  const catalogApps = useMemo(() => apps.filter((app) => app.archCompatible !== false), [apps]);
+  const installedApps = useMemo(() => apps.filter((app) => app.installed), [apps]);
+
   // Build ordered category list
   const categories = useMemo(() => {
     const map = new Map<string, number>();
     for (const cat of storeStatus?.categories ?? []) {
       if (cat && !map.has(cat)) map.set(cat, 0);
     }
-    for (const app of apps) {
+    for (const app of catalogApps) {
       if (app.category) {
         map.set(app.category, (map.get(app.category) ?? 0) + 1);
       }
@@ -160,18 +170,20 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
     return Array.from(map.entries())
       .filter(([, count]) => count > 0)
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'));
-  }, [apps, storeStatus?.categories]);
+  }, [catalogApps, storeStatus?.categories]);
 
-  const installedCount = useMemo(() => apps.filter((a) => a.installed).length, [apps]);
+  const coreCount = useMemo(() => catalogApps.filter((a) => a.coreTier).length, [catalogApps]);
 
-  const featuredApp = useMemo(() => pickFeaturedApp(apps), [apps]);
+  const featuredApp = useMemo(() => pickFeaturedApp(catalogApps), [catalogApps]);
 
   const filteredApps = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return apps.filter((app) => {
-      if (activeCategory === '__installed__' && !app.installed) return false;
+    const source = activeCategory === '__installed__' ? installedApps : catalogApps;
+    return source.filter((app) => {
+      if (activeCategory === '__core__' && !app.coreTier) return false;
       if (
         activeCategory !== '__discover__' &&
+        activeCategory !== '__core__' &&
         activeCategory !== '__installed__' &&
         app.category !== activeCategory
       ) {
@@ -185,7 +197,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
         app.id.toLowerCase().includes(q)
       );
     });
-  }, [apps, activeCategory, search]);
+  }, [catalogApps, installedApps, activeCategory, search]);
 
   // Reset detail sub-state when switching apps & load preflight
   useEffect(() => {
@@ -457,9 +469,11 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   const activeCategoryTitle =
     activeCategory === '__discover__'
       ? 'Temukan Aplikasi'
-      : activeCategory === '__installed__'
-        ? 'Aplikasi Terpasang'
-        : activeCategory;
+      : activeCategory === '__core__'
+        ? '10 Inti Terkurasi'
+        : activeCategory === '__installed__'
+          ? 'Aplikasi Terpasang'
+          : activeCategory;
 
   const selectedJob = selectedApp ? activeJobs[selectedApp.id] ?? null : null;
   const selectedJobRunning = selectedJob?.event?.status === 'running';
@@ -518,8 +532,27 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                 <Sparkles className="w-4 h-4 shrink-0" strokeWidth={1.6} />
                 <span>Temukan</span>
               </span>
-              <span className="appstore-nav-count">{apps.length}</span>
+              <span className="appstore-nav-count">{catalogApps.length}</span>
             </button>
+
+            {coreCount > 0 && (
+              <button
+                type="button"
+                className="appstore-nav-btn"
+                data-active={activeCategory === '__core__' && !selectedApp}
+                aria-current={activeCategory === '__core__' && !selectedApp ? 'page' : undefined}
+                onClick={() => {
+                  setActiveCategory('__core__');
+                  setSelectedAppId(null);
+                }}
+              >
+                <span className="appstore-nav-btn-left">
+                  <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                  <span>10 Inti Terkurasi</span>
+                </span>
+                <span className="appstore-nav-count">{coreCount}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -535,7 +568,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                 <Layers className="w-4 h-4 shrink-0" strokeWidth={1.6} />
                 <span>Terpasang</span>
               </span>
-              <span className="appstore-nav-count">{installedCount}</span>
+              <span className="appstore-nav-count">{installedApps.length}</span>
             </button>
 
             {categories.length > 0 && <div className="appstore-nav-heading mt-2">Kategori</div>}
@@ -743,7 +776,7 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                     <button
                       type="button"
                       className="appstore-pill appstore-pill-neutral"
-                      disabled={selectedBusy || !canMutateDocker}
+                      disabled={selectedBusy || !canMutateDocker || !selectedArchCompat}
                       onClick={() => onUpdateAppJob(selectedApp.id)}
                     >
                       <RefreshCw
@@ -780,6 +813,55 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
             {/* Live Install / Update Progress */}
             {selectedJob && (
               <AppInstallProgress event={selectedJob.event} lines={selectedJob.lines} />
+            )}
+
+            {/* Controlled Version, Candidate Update & Rollback Panel */}
+            {selectedApp.installed && (
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="space-y-1 min-w-0">
+                  <div className="font-medium text-[var(--text-primary)]">
+                    Versi & Pembaruan Terkendali
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)] break-all">
+                    Terpasang: {selectedApp.installedImage || selectedApp.image}
+                  </div>
+                  {selectedApp.updateAvailable && selectedApp.candidateImage && (
+                    <div className="font-mono text-[11px] text-[var(--accent)] break-all">
+                      Kandidat baru: {selectedApp.candidateImage}
+                    </div>
+                  )}
+                  {selectedApp.rollbackAvailable && selectedApp.rollbackTargetImage && (
+                    <div className="text-[11px] text-[var(--text-muted)] break-all">
+                      Cadangan rollback: <span className="font-mono">{selectedApp.rollbackTargetImage}</span>
+                      {selectedApp.rollbackCapturedAt ? ` · ${selectedApp.rollbackCapturedAt}` : ''}
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedApp.updateAvailable && (
+                    <button
+                      type="button"
+                      disabled={selectedBusy || !canMutateDocker || !selectedArchCompat}
+                      onClick={() => onUpdateAppJob(selectedApp.id)}
+                      className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span>Terapkan Pembaruan</span>
+                    </button>
+                  )}
+                  {selectedApp.rollbackAvailable && onRollbackAppJob && (
+                    <button
+                      type="button"
+                      disabled={selectedBusy || !canMutateDocker}
+                      onClick={() => setRollbackTarget(selectedApp)}
+                      className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span>Pulihkan Versi Sebelumnya</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
 
             {/* Honest Status / Compatibility Banners */}
@@ -886,10 +968,32 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                 </span>
               </div>
               <div className="appstore-meta-cell" role="listitem">
-                <span className="appstore-meta-label">Kurasi</span>
+                <span className="appstore-meta-label">Asal templat</span>
                 <span className="appstore-meta-value inline-flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-success)] shrink-0" />
-                  <span>{selectedApp.custom ? 'Compose Kustom' : 'Kidea Official'}</span>
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span>
+                    {selectedApp.templateOrigin === 'custom' || selectedApp.custom
+                      ? 'Compose kustom'
+                      : selectedApp.templateOrigin === 'builtin'
+                        ? 'Bawaan Kidea'
+                        : 'Kurasi Kidea'}
+                  </span>
+                </span>
+              </div>
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Kesiapan layanan</span>
+                <span className="appstore-meta-value">
+                  {selectedApp.serviceReadiness === 'verified-smoke'
+                    ? 'Uji respons lulus'
+                    : 'Belum diuji otomatis'}
+                </span>
+              </div>
+              <div className="appstore-meta-cell" role="listitem">
+                <span className="appstore-meta-label">Alur pengguna</span>
+                <span className="appstore-meta-value">
+                  {selectedApp.userFlowStatus === 'verified'
+                    ? 'Teruji penuh'
+                    : 'Menunggu uji alur penuh'}
                 </span>
               </div>
             </div>
@@ -1253,7 +1357,9 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
             <div>
               <h2 className="appstore-title">{activeCategoryTitle}</h2>
               <p className="appstore-subtitle">
-                Katalog kurasi Kidea Official Store — {apps.length} aplikasi siap dipasang di NAS Anda.
+                {activeCategory === '__installed__'
+                  ? `${installedApps.length} aplikasi terpasang di server ini.`
+                  : `${catalogApps.length} aplikasi dalam katalog untuk arsitektur server ${resolvedHostArch}.`}
               </p>
             </div>
             {storeStatus?.lastError && (
@@ -1393,6 +1499,11 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                         <div className="appstore-card-body">
                           <div className="appstore-card-title-row">
                             <span className="appstore-card-name">{app.name}</span>
+                            {app.coreTier && (
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[10px] font-medium shrink-0">
+                                Inti
+                              </span>
+                            )}
                             {app.installed && (
                               <span
                                 className="appstore-status-dot"
@@ -1402,6 +1513,9 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                             )}
                           </div>
                           <p className="appstore-card-tagline">{app.tagline}</p>
+                          {app.archCompatible === false && (
+                            <p className="appstore-card-tagline">Tidak kompatibel dengan {resolvedHostArch}</p>
+                          )}
                         </div>
                       </div>
 
@@ -1457,6 +1571,29 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
             busy={Boolean(uninstallTarget && busyAppId === uninstallTarget.id)}
             onCancel={() => setUninstallTarget(null)}
             onConfirm={handleConfirmUninstall}
+          />
+        </Suspense>
+      )}
+
+      {rollbackTarget && onRollbackAppJob && (
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            open={Boolean(rollbackTarget)}
+            title={`Pulihkan ${rollbackTarget.name} ke versi sebelumnya?`}
+            description={`Image akan dikembalikan ke ${rollbackTarget.rollbackTargetImage || 'versi sebelumnya'} beserta cadangan data AppData yang diambil pada ${rollbackTarget.rollbackCapturedAt || 'sebelum pembaruan'}.`}
+            confirmLabel="Pulihkan Sekarang"
+            cancelLabel="Batal"
+            onCancel={() => setRollbackTarget(null)}
+            onConfirm={async () => {
+              const target = rollbackTarget;
+              setRollbackTarget(null);
+              try {
+                await onRollbackAppJob(target.id);
+                onToast('info', `Memulai rollback ${target.name}...`);
+              } catch (err) {
+                onToast('error', err instanceof Error ? err.message : 'Gagal memulai rollback.');
+              }
+            }}
           />
         </Suspense>
       )}

@@ -1,0 +1,17 @@
+[Unit]
+Description=KIDEA OS First-Boot Rootfs Expansion
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=local-fs.target kidea-firstboot.service kidead.service
+ConditionPathExists=!/var/lib/kidea/.rootfs-expanded
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/kidea-expand-rootfs.sh
+RemainAfterExit=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

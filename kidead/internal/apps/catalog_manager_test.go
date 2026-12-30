@@ -129,7 +129,7 @@ func TestCatalogManager_ZipSyncETagAndOfflineCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Sync failed: %v", err)
 	}
-	if st.Mode != "remote" || st.AppCount != 2 || st.ETag != `"etag-kidea-1"` {
+	if st.Mode != "remote" || st.AppCount != 1 || len(st.Categories) != 1 || st.Categories[0] != "Networking" || st.ETag != `"etag-kidea-1"` {
 		t.Fatalf("unexpected status after sync: %+v", st)
 	}
 
@@ -162,16 +162,16 @@ func TestCatalogManager_ZipSyncETagAndOfflineCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("304 Sync returned error: %v", err)
 	}
-	if !st304.CacheHit || st304.LastError != "" || st304.AppCount != 2 {
+	if !st304.CacheHit || st304.LastError != "" || st304.AppCount != 1 {
 		t.Fatalf("unexpected 304 status: %+v", st304)
 	}
 
-	// Restart CatalogManager while remote server is failing: must serve from cache cleanly
+	// Restore the same offline cache on ARM. Recompute support from architectures.
 	failMode.Store(true)
 	cm2 := newCatalogManagerWithConfig(catalogConfig{
 		DataDir:    dataDir,
 		AppDataDir: appDataDir,
-		HostArch:   "amd64",
+		HostArch:   "arm64",
 		RepoURL:    srv.URL + "/catalog.zip",
 		Branch:     "main",
 		CacheTTL:   time.Hour,
@@ -184,7 +184,7 @@ func TestCatalogManager_ZipSyncETagAndOfflineCache(t *testing.T) {
 	if _, err := cm2.Sync(context.Background(), true); err == nil {
 		t.Fatalf("expected sync error when remote 503")
 	}
-	if len(cm2.Apps()) != 2 {
+	if len(cm2.Apps()) != 2 || !cm2.lookup("homeassistant").ArchCompatible {
 		t.Fatalf("cached apps must stay intact after failed sync")
 	}
 

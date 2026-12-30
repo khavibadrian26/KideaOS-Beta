@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// DefaultAppsDir is where kidead stores validated Compose stacks managed by kidea-helper.
+const DefaultAppsDir = "/var/lib/kidea/apps"
+
 // Executor runs validated allowlisted privileged actions.
 // Tests and --dry-run supply safe non-destructive implementations.
 type Executor interface {
@@ -29,6 +32,8 @@ type Executor interface {
 	TailscaleStatus(ctx context.Context) (helperproto.TailscaleStatusData, error)
 	TailscaleUp(ctx context.Context, params helperproto.TailscaleUpParams) (helperproto.TailscaleActionResult, error)
 	TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error)
+	AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error)
+	AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error)
 }
 
 // ResolveSystemdUnit maps allowlisted short names to exact systemd unit names.
@@ -209,5 +214,25 @@ func (d *DryRunExecutor) TailscaleDown(ctx context.Context) (helperproto.Tailsca
 		Connected:    false,
 		BackendState: "Stopped",
 		Detail:       "dry-run: pemutusan Tailscale disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error) {
+	return helperproto.AppDockerStatusData{
+		DockerAvailable:  false,
+		ComposeAvailable: false,
+		Detail:           "dry-run: pemeriksaan status Docker disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error) {
+	if err := helperproto.ValidateAppComposeExecParams(params); err != nil {
+		return helperproto.AppComposeExecResult{}, err
+	}
+	return helperproto.AppComposeExecResult{
+		AppID:     params.AppID,
+		Operation: params.Operation,
+		ExitCode:  0,
+		Output:    fmt.Sprintf("dry-run: operasi compose %s untuk %s disimulasikan", params.Operation, params.AppID),
 	}, nil
 }

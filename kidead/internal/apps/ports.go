@@ -5,6 +5,7 @@ package apps
 import (
 	"context"
 	"fmt"
+	"kidead/internal/helperproto"
 	"net"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,43 @@ func defaultHostPortProbe(port int, proto string) bool {
 	return false
 }
 
+func parseDockerPortBindings(name, portsStr string, out map[string]string) {
+	name = strings.TrimSpace(name)
+	for _, segment := range strings.Split(portsStr, ",") {
+		segment = strings.TrimSpace(segment)
+		arrowIdx := strings.Index(segment, "->")
+		if arrowIdx < 0 {
+			continue
+		}
+		hostSide := strings.TrimSpace(segment[:arrowIdx])
+		contSide := strings.TrimSpace(segment[arrowIdx+2:])
+		proto := "tcp"
+		if _, p, has := strings.Cut(contSide, "/"); has && p != "" {
+			proto = strings.ToLower(strings.TrimSpace(p))
+		}
+		colonIdx := strings.LastIndex(hostSide, ":")
+		if colonIdx >= 0 {
+			hostSide = hostSide[colonIdx+1:]
+		}
+		pNum := parsePortInt(hostSide)
+		if pNum > 0 {
+			key := portKey(pNum, proto)
+			if out[key] == "" {
+				out[key] = name
+			}
+		}
+	}
+}
+
+// DockerPublishedHostPortsFromContainers extracts published host port bindings from helper container status records.
+func DockerPublishedHostPortsFromContainers(containers []helperproto.DockerContainerInfo) map[string]string {
+	out := make(map[string]string)
+	for _, c := range containers {
+		parseDockerPortBindings(c.Name, c.Ports, out)
+	}
+	return out
+}
+
 // DockerPublishedHostPorts queries running/created Docker containers for host port bindings.
 func DockerPublishedHostPorts(ctx context.Context) map[string]string {
 	out := make(map[string]string)
@@ -62,31 +100,7 @@ func DockerPublishedHostPorts(ctx context.Context) map[string]string {
 		if !ok {
 			continue
 		}
-		name = strings.TrimSpace(name)
-		for _, segment := range strings.Split(portsStr, ",") {
-			segment = strings.TrimSpace(segment)
-			arrowIdx := strings.Index(segment, "->")
-			if arrowIdx < 0 {
-				continue
-			}
-			hostSide := strings.TrimSpace(segment[:arrowIdx])
-			contSide := strings.TrimSpace(segment[arrowIdx+2:])
-			proto := "tcp"
-			if _, p, has := strings.Cut(contSide, "/"); has && p != "" {
-				proto = strings.ToLower(strings.TrimSpace(p))
-			}
-			colonIdx := strings.LastIndex(hostSide, ":")
-			if colonIdx >= 0 {
-				hostSide = hostSide[colonIdx+1:]
-			}
-			pNum := parsePortInt(hostSide)
-			if pNum > 0 {
-				key := portKey(pNum, proto)
-				if out[key] == "" {
-					out[key] = name
-				}
-			}
-		}
+		parseDockerPortBindings(name, portsStr, out)
 	}
 	return out
 }

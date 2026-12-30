@@ -1,11 +1,21 @@
 """Real Compose smoke tests for pinned catalog images, with a local Trivy inventory."""
-import json, os, secrets, sys, time, subprocess as sp, tempfile, socket, concurrent.futures, threading, pathlib, hashlib, re, urllib.request, urllib.error
+import json, os, platform, secrets, sys, time, subprocess as sp, tempfile, socket, concurrent.futures, threading, pathlib, hashlib, re, urllib.request, urllib.error
 from pathlib import Path
-root=Path(sys.argv[1]).resolve()
+raw_args=sys.argv[1:]
+core_only='--core-only' in raw_args
+pos_args=[a for a in raw_args if a!='--core-only']
+root=Path(pos_args[0]).resolve()
+app_filters=pos_args[1:]
 scanner=root/'trivy'
 assert scanner.is_file() and (root/'cache/db/trivy.db').is_file()
 out=Path("catalog/reports");out.mkdir(exist_ok=True)
 apps=json.loads(Path('kidead/internal/apps/bundled/catalog.json').read_text())['apps']
+core_ids=set()
+idx_path=Path('kidead/internal/apps/bundled/verification_index.json')
+if idx_path.is_file():
+    core_ids=set(json.loads(idx_path.read_text()).get('coreAppIds',[]))
+machine=platform.machine().lower()
+host_arch='arm64' if machine in ('arm64','aarch64') else ('amd64' if machine in ('x86_64','amd64') else machine)
 env={**os.environ,'KIDEA_SECRET':secrets.token_hex(32),'COMPOSE_ANSI':'never','TMPDIR':'/var/tmp'}
 def run(*args,timeout=120,check=True):
     p=sp.run(args,text=True,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=timeout)
@@ -24,13 +34,13 @@ def valid(a):
 lock=threading.Lock()
 def test(app):
     k=app['id'];image=app['image'];report=out/(k+'.json')
-    if report.exists() and not sys.argv[2:]:
+    if report.exists() and not app_filters and not core_only:
         prev=json.loads(report.read_text())
         if prev.get('ready') and prev.get('manifest')==digest(app):return
     assert re.fullmatch('[a-z0-9-]+',k) and re.fullmatch(r'[a-z0-9./_-]+:[\w.-]+@sha256:[0-9a-f]{64}',image),image
     repo=image.split(':')[0]; ref=repo+'@'+image.split('@')[1]
     project='kcheck-'+k+'-'+secrets.token_hex(5)
-    rec=dict(image=image,manifest=digest(app),ready=False)
+    rec=dict(image=image,manifest=digest(app),arch=host_arch,templateOrigin='kidea-curated',serviceReadiness='unverified',userFlowStatus='pending-e2e',ready=False)
     with tempfile.TemporaryDirectory(dir='/var/tmp') as d:
         file=Path(d)/'compose.yaml';file.write_text(app['composeYaml'])
         c=['docker','compose','-p',project,'-f',str(file)]
@@ -85,7 +95,7 @@ def test(app):
                             if not (resp.startswith(('2','3')) or resp in ['401','403','405'] or resp=='404' and k in ['wiremock','mockserver','otel']):continue
                         time.sleep(4)
                         if run('docker','inspect','-f','{{.State.Running}} {{.RestartCount}}',cid)=='true 0':
-                            rec['ready']=True;rec['response']=resp;break
+                            rec['ready']=True;rec['serviceReadiness']='verified-smoke';rec['response']=resp;break
                     except OSError:pass
                 if not rec['ready']:
                     rec['error']='Not ready: '+status
@@ -98,5 +108,5 @@ def test(app):
                 run('docker','image','rm',ref,check=False)
             report.write_text(json.dumps(rec,indent=2)+'\n')
             print(k,rec.get('ready'),rec.get('scan'),str(rec.get('error',''))[-95:],flush=True)
-selected=[a for a in apps if not sys.argv[2:] or a['id'] in sys.argv[2:]]
+selected=[a for a in apps if (not core_only or a['id'] in core_ids) and (not app_filters or a['id'] in app_filters)]
 with concurrent.futures.ThreadPoolExecutor(3) as pool:list(pool.map(test,sorted(selected,key=lambda a:a['ramEstimateMB'])))

@@ -12,7 +12,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
+
+const uploadCopyBufSize = 512 << 10
+
+var uploadBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, uploadCopyBufSize)
+		return &buf
+	},
+}
 
 const (
 	MaxUploadBytes int64 = 8 << 30
@@ -111,7 +121,9 @@ func (m *Manager) Upload(ctx context.Context, rel string, src io.Reader, size in
 	defer f.Close()
 	budget.dst = f
 	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(budget, hash), io.LimitReader(src, MaxUploadBytes+1))
+	bufPtr := uploadBufPool.Get().(*[]byte)
+	defer uploadBufPool.Put(bufPtr)
+	n, err := io.CopyBuffer(io.MultiWriter(budget, hash), io.LimitReader(src, MaxUploadBytes+1), *bufPtr)
 	if err == nil {
 		switch {
 		case n > MaxUploadBytes:

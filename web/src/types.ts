@@ -59,6 +59,20 @@ export interface LogEntry {
   message: string;
 }
 
+export type HostMode = 'bare-metal' | 'vm-desktop' | 'linux-package';
+
+export interface HostCapabilities {
+  hostMode: HostMode;
+  virtualization?: string;
+  smart: boolean;
+  raid: boolean;
+  usbPassthrough: boolean;
+  smbPort445: boolean;
+  powerControl: boolean;
+  dockerApps: boolean;
+  notice?: string;
+}
+
 export interface SystemMetrics {
   hostname: string;
   os: string;
@@ -79,6 +93,7 @@ export interface SystemMetrics {
   netSupported: boolean;
   netInterfaces?: NetInterface[];
   dockerAvailable: boolean;
+  capabilities?: HostCapabilities;
   healthScore: number;
   healthStatus: string;
   version: string;
@@ -440,6 +455,7 @@ export interface StorageOverview {
   shares: ShareConfig[];
   rootDir: string;
   smbStatus?: SMBRuntimeStatus;
+  capabilities?: HostCapabilities;
 }
 
 export interface PortSpec {
@@ -554,12 +570,22 @@ export interface AppItem {
   port: number;
   ramEstimateMB: number;
   installed: boolean;
+  installedImage?: string;
+  candidateImage?: string;
+  updateAvailable?: boolean;
+  rollbackAvailable?: boolean;
+  rollbackTargetImage?: string;
+  rollbackCapturedAt?: string;
   status: 'available' | 'running' | 'stopped' | 'error' | 'unavailable' | 'unknown';
   composeYaml: string;
   recentLogs: string[];
   updatedAt: string;
   storeId?: string;
   trustTier?: 'official' | 'custom';
+  coreTier?: boolean;
+  templateOrigin?: 'kidea-curated' | 'builtin' | 'custom';
+  serviceReadiness?: 'verified-smoke' | 'unverified';
+  userFlowStatus?: 'verified' | 'pending-e2e';
   custom?: boolean;
   composeModified?: boolean;
   featured?: boolean;
@@ -669,11 +695,13 @@ export interface ChatResponse {
   timestamp: string;
 }
 
+export type UserRole = 'admin' | 'member' | 'viewer';
+
 export interface UserAccount {
   id: string;
   username: string;
   displayName: string;
-  role: 'admin' | 'viewer';
+  role: UserRole;
   createdAt: string;
   hasPassword: boolean;
 }

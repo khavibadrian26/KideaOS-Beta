@@ -115,6 +115,27 @@ func (f *fakeExecutor) TailscaleDown(ctx context.Context) (helperproto.Tailscale
 	}, nil
 }
 
+func (f *fakeExecutor) AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error) {
+	f.record(helperproto.ActionAppDockerStatus)
+	return helperproto.AppDockerStatusData{
+		DockerAvailable:  true,
+		ComposeAvailable: true,
+		Containers: []helperproto.DockerContainerInfo{
+			{Name: "kidea-demo-web-1", Image: "nginx:1.27", State: "running", Status: "Up 2 minutes"},
+		},
+	}, nil
+}
+
+func (f *fakeExecutor) AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error) {
+	f.record(helperproto.ActionAppComposeExec)
+	return helperproto.AppComposeExecResult{
+		AppID:     params.AppID,
+		Operation: params.Operation,
+		ExitCode:  0,
+		Output:    "ok (fakeExecutor)",
+	}, nil
+}
+
 func runHandlerRoundTrip(t *testing.T, exec Executor, dryRun bool, payload string) (helperproto.Response, []AuditEntry) {
 	t.Helper()
 	audit := &fakeAuditLogger{}

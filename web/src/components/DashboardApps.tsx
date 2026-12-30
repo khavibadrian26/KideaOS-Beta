@@ -71,7 +71,7 @@ export function DashboardApps({
   const visible = installed.filter((a) =>
     `${a.name} ${a.category} :${a.port}`.toLowerCase().includes(query.trim().toLowerCase())
   );
-  const canManage = currentUser?.role !== 'viewer';
+  const canManage = currentUser?.role === 'admin';
 
   const run = async (app: AppItem, action: 'start' | 'stop' | 'restart') => {
     setActive(null);

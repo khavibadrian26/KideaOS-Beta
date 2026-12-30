@@ -40,7 +40,7 @@ export function NasIllustration() {
       <rect x="115" y="103" width="14" height="6" rx="1.5" fill="#071118" stroke="#748da6" strokeWidth=".8"/><path d="M117 105h10" stroke="#4da2ef" strokeWidth="2"/>
      </g>
      <g transform="matrix(.68 -.245 0 1 191 59)">
-      <image href="/brand/kidea-mark.png" x="17" y="6" width="44" height="42"/>
+      <image href="/brand/kidea-mark.webp" x="17" y="6" width="44" height="42"/>
       <rect width="64" height="16" x="7" y="77" fill="url(#vents)"/>
      </g>
      <path d="M189 51l53-18" stroke="#e2f1ff" strokeWidth=".75"/>

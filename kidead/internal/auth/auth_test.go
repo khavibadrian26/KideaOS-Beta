@@ -54,6 +54,26 @@ func TestAuthLifecycle(t *testing.T) {
 		t.Fatalf("expected authorized request with valid session cookie")
 	}
 
+	uMember, err := mgr.CreateUser("budi", "Budi Keluarga", "member", "BudiPass9")
+	if err != nil {
+		t.Fatalf("create member user failed: %v", err)
+	}
+	if uMember.Role != "member" {
+		t.Fatalf("expected role=member, got %q", uMember.Role)
+	}
+	mTok, mUser, err := mgr.Login("budi", "BudiPass9")
+	if err != nil || mUser.Role != "member" || mTok == "" {
+		t.Fatalf("member login failed: user=%+v err=%v", mUser, err)
+	}
+	mReq := httptest.NewRequest(http.MethodGet, "/api/storage/files", nil)
+	mReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: mTok})
+	if cur := mgr.CurrentUserFromRequest(mReq); cur == nil || cur.Role != "member" {
+		t.Fatalf("expected CurrentUserFromRequest role=member, got %+v", cur)
+	}
+	if err := mgr.DeleteUser(uMember.ID); err != nil {
+		t.Fatalf("delete member failed: %v", err)
+	}
+
 	u2, err := mgr.CreateUser("operator", "Operator", "viewer", "pass1234")
 	if err != nil {
 		t.Fatalf("create user failed: %v", err)

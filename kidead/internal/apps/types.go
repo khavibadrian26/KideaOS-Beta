@@ -3,6 +3,7 @@
 package apps
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,9 +64,13 @@ type AppItem struct {
 	UpdatedAt     string       `json:"updatedAt"`
 
 	// Additive Kidea Official Store & Orchestrator metadata
-	StoreID           string       `json:"storeId,omitempty"`
-	TrustTier         string       `json:"trustTier,omitempty"` // "official" | "custom"
-	Custom            bool         `json:"custom,omitempty"`
+	StoreID             string       `json:"storeId,omitempty"`
+	TrustTier           string       `json:"trustTier,omitempty"` // "official" | "custom"
+	CoreTier            bool         `json:"coreTier,omitempty"`
+	TemplateOrigin      string       `json:"templateOrigin,omitempty"`   // "kidea-curated" | "builtin" | "custom"
+	ServiceReadiness    string       `json:"serviceReadiness,omitempty"` // "verified-smoke" | "unverified"
+	UserFlowStatus      string       `json:"userFlowStatus,omitempty"`   // "verified" | "pending-e2e"
+	Custom              bool         `json:"custom,omitempty"`
 	ComposeModified   bool         `json:"composeModified,omitempty"`
 	Featured          bool         `json:"featured,omitempty"`
 	Developer         string       `json:"developer,omitempty"`
@@ -79,9 +84,15 @@ type AppItem struct {
 	ArchCompatible    bool         `json:"archCompatible"`
 	TipsBeforeInstall string       `json:"tipsBeforeInstall,omitempty"`
 	AppDataPath       string       `json:"appDataPath,omitempty"`
-	PortMappings      []PortSpec   `json:"portMappings,omitempty"`
-	VolumeMappings    []VolumeSpec `json:"volumeMappings,omitempty"`
-	EnvVars           []EnvVarSpec `json:"envVars,omitempty"`
+	PortMappings        []PortSpec   `json:"portMappings,omitempty"`
+	VolumeMappings      []VolumeSpec `json:"volumeMappings,omitempty"`
+	EnvVars             []EnvVarSpec `json:"envVars,omitempty"`
+	InstalledImage      string       `json:"installedImage,omitempty"`
+	CandidateImage      string       `json:"candidateImage,omitempty"`
+	UpdateAvailable     bool         `json:"updateAvailable,omitempty"`
+	RollbackAvailable   bool         `json:"rollbackAvailable,omitempty"`
+	RollbackTargetImage string       `json:"rollbackTargetImage,omitempty"`
+	RollbackCapturedAt  string       `json:"rollbackCapturedAt,omitempty"`
 }
 
 type StoreStatus struct {
@@ -161,6 +172,11 @@ type InstallRequest struct {
 type UninstallRequest struct {
 	ID         string `json:"id"`
 	DeleteData bool   `json:"deleteData"`
+}
+
+type UpdateRequest struct {
+	ID          string `json:"id"`
+	TargetImage string `json:"targetImage,omitempty"`
 }
 
 type CustomAppRequest struct {
@@ -269,6 +285,13 @@ func IsArchCompatible(supported []string, hostArch string) bool {
 		}
 	}
 	return false
+}
+
+func (app AppItem) requireHostArch(hostArch string) error {
+	if !IsArchCompatible(app.Architectures, hostArch) {
+		return fmt.Errorf("arsitektur %s tidak didukung oleh %s", hostArch, app.ID)
+	}
+	return nil
 }
 
 func ResolveAppDataDir(dataDir string) string {

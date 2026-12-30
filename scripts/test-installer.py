@@ -88,9 +88,13 @@ def check_installer_static_safety() -> None:
         if tok not in text:
             raise AssertionError(f"install-kidea.sh missing required flag/check: {tok}")
 
-    for banned in ("sh -c ", "bash -c ", "eval "):
+    for banned in ("sh -c ", "bash -c ", "eval ", "SupplementaryGroups=docker"):
         if banned in text:
-            raise AssertionError(f"Disallowed shell pattern {banned!r} in install-kidea.sh")
+            raise AssertionError(f"Disallowed pattern {banned!r} in install-kidea.sh")
+
+    kidead_unit = (ROOT / "iso/kidead.service").read_text(encoding="utf-8")
+    if "SupplementaryGroups=docker" in kidead_unit:
+        raise AssertionError("iso/kidead.service must not grant SupplementaryGroups=docker")
 
     debian_inst = (ROOT / "iso/install-debian.sh").read_text(encoding="utf-8")
     if "amd64|arm64" not in debian_inst:

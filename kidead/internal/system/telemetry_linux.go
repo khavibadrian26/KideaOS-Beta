@@ -6,18 +6,23 @@ package system
 
 import (
 	"bufio"
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 )
 
 var (
-	prevIdleLinux  uint64
-	prevTotalLinux uint64
-	hasPrevLinux   bool
+	prevIdleLinux       uint64
+	prevTotalLinux      uint64
+	hasPrevLinux        bool
+	mountFieldUnescaper = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+	cpuTempMu           sync.Mutex
+	cachedCPUTempPath   string
 )
 
 func readCPUPercent() float64 {
@@ -25,11 +30,10 @@ func readCPUPercent() float64 {
 	if err != nil {
 		return 0
 	}
-	lines := strings.Split(string(data), "\n")
-	if len(lines) == 0 {
-		return 0
+	if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
+		data = data[:nl]
 	}
-	fields := strings.Fields(lines[0])
+	fields := strings.Fields(string(data))
 	if len(fields) < 5 || fields[0] != "cpu" {
 		return 0
 	}
@@ -119,8 +123,7 @@ func isVirtualFS(fsType, device string) bool {
 }
 
 func unescapeMountField(s string) string {
-	r := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	return r.Replace(s)
+	return mountFieldUnescaper.Replace(s)
 }
 
 func readDisks() []DiskInfo {
@@ -251,6 +254,24 @@ func readNetworkStats() (rxBytes, txBytes uint64, perIface map[string][2]uint64,
 }
 
 func readCPUTemp() *float64 {
+	cpuTempMu.Lock()
+	cached := cachedCPUTempPath
+	cpuTempMu.Unlock()
+
+	if cached != "" {
+		if raw, err := os.ReadFile(cached); err == nil {
+			if val, err := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64); err == nil && val > 0 {
+				tempC := val / 1000.0
+				if tempC > 5 && tempC < 130 {
+					return &tempC
+				}
+			}
+		}
+		cpuTempMu.Lock()
+		cachedCPUTempPath = ""
+		cpuTempMu.Unlock()
+	}
+
 	matches, err := filepath.Glob("/sys/class/thermal/thermal_zone*/temp")
 	if err != nil || len(matches) == 0 {
 		return nil
@@ -266,6 +287,9 @@ func readCPUTemp() *float64 {
 		}
 		tempC := val / 1000.0
 		if tempC > 5 && tempC < 130 {
+			cpuTempMu.Lock()
+			cachedCPUTempPath = p
+			cpuTempMu.Unlock()
 			return &tempC
 		}
 	}

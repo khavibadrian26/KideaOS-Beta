@@ -27,13 +27,17 @@ interface MyFilesViewProps {
   progress: SetupProgress;
   simpleMode: boolean;
   readOnly: boolean;
+  isMember?: boolean;
   setupState: BeginnerSetupState;
   onNavigate: (page: NavPage) => void;
   onToast: (level: 'success' | 'error' | 'info', text: string) => void;
 }
 
 export const MyFilesView: React.FC<MyFilesViewProps> = ({
-  readOnly, progress, simpleMode,
+  readOnly,
+  isMember = false,
+  progress,
+  simpleMode,
   setupState,
   onNavigate,
   onToast,
@@ -41,12 +45,14 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
   const [currentPath, setCurrentPath] = useState('/');
   const [items, setItems] = useState<FileItem[]>([]);
   const [volume, setVolume] = useState<StorageVolume | null | undefined>(undefined);
+  const [folderReadOnly, setFolderReadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [editorFile, setEditorFile] = useState<{ path: string; content: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FileItem | null>(null);
+  const effectiveReadOnly = readOnly || folderReadOnly;
 
   const loadFiles = async (targetPath = currentPath) => {
     setLoading(true);
@@ -56,6 +62,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
       setCurrentPath(res.path);
       setItems(res.items);
       setVolume(res.volume ?? null);
+      setFolderReadOnly(Boolean(res.readOnly));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Gagal membuka daftar folder.');
     } finally {
@@ -70,7 +77,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
 
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly || !newFolderName.trim()) return;
+    if (effectiveReadOnly || !newFolderName.trim()) return;
     const clean = newFolderName.trim().replace(/[\\/]/g, '-');
     const target = (currentPath === '/' ? '' : currentPath) + '/' + clean;
     try {
@@ -94,7 +101,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
   };
 
   const handleSaveFile = async () => {
-    if (readOnly || !editorFile) return;
+    if (effectiveReadOnly || !editorFile) return;
     try {
       await api.writeFile(editorFile.path, editorFile.content);
       setEditorFile(null);
@@ -131,14 +138,16 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
             <span>Kembali ke Beranda</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('sharing')}
-            className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs"
-          >
-            <Share2 className="w-4 h-4" strokeWidth={1.5} />
-            <span>Berbagi Folder</span>
-          </button>
+          {!isMember && (
+            <button
+              type="button"
+              onClick={() => onNavigate('sharing')}
+              className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 min-h-[44px] md:min-h-0 md:h-8 text-xs"
+            >
+              <Share2 className="w-4 h-4" strokeWidth={1.5} />
+              <span>Berbagi Folder</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -171,11 +180,11 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!readOnly && <UploadButton folder={currentPath} volume={volume} onRefresh={() => loadFiles()} disabled={loading || !!err} />}
-            {readOnly ? (
+            {!effectiveReadOnly && <UploadButton folder={currentPath} volume={volume} onRefresh={() => loadFiles()} disabled={loading || !!err} />}
+            {effectiveReadOnly ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--bg-elevated)] text-xs text-[var(--text-secondary)]">
                 <Lock className="w-3.5 h-3.5" strokeWidth={1.5} />
-                Hanya Baca
+                {isMember && currentPath === '/' ? 'Pilih folder yang dibagikan' : 'Hanya Baca'}
               </span>
             ) : (
               <button
@@ -202,7 +211,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
 
         <VolumeCapacityBanner volume={volume} />
 
-        {showNewFolder && !readOnly && (
+        {showNewFolder && !effectiveReadOnly && (
           <form
             onSubmit={handleCreateFolder}
             className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)]"
@@ -249,13 +258,21 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
         ) : items.length === 0 ? (
           <div className="py-10 text-center space-y-3">
             <div className="text-sm font-medium text-[var(--text-primary)]">
-              {needsInitialSetup ? 'Belum ada folder di sini' : 'Folder ini masih kosong'}
+              {isMember && currentPath === '/'
+                ? 'Belum ada folder yang dibagikan ke akun Anda'
+                : needsInitialSetup
+                ? 'Belum ada folder di sini'
+                : 'Folder ini masih kosong'}
             </div>
             <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
-              {readOnly ? 'Belum ada berkas yang dapat dilihat.' : 'Pilih Unggah untuk menambahkan berkas dari perangkat Anda.'}
+              {isMember && currentPath === '/'
+                ? 'Minta pemilik server mengizinkan akun Anda pada salah satu folder di menu Berbagi Folder.'
+                : effectiveReadOnly
+                ? 'Belum ada berkas yang dapat dilihat.'
+                : 'Pilih Unggah untuk menambahkan berkas dari perangkat Anda.'}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
-              {needsInitialSetup ? (
+              {!isMember && needsInitialSetup ? (
                 <button
                   type="button"
                   onClick={() => onNavigate('setup')}
@@ -326,7 +343,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {!readOnly && <DownloadButton item={item} />}
-                    {isSharedFolder && (
+                    {!isMember && isSharedFolder && (
                       <button
                         type="button"
                         onClick={() => onNavigate('sharing')}
@@ -335,7 +352,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
                         Lihat Berbagi
                       </button>
                     )}
-                    {!readOnly && canRemoveItem(item, simpleMode) && (
+                    {!effectiveReadOnly && canRemoveItem(item, simpleMode) && (
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(item)}
@@ -354,7 +371,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
         )}
       </div>
 
-      {!progress.configured && currentPath === '/' && items.length > 0 && (
+      {!isMember && !progress.configured && currentPath === '/' && items.length > 0 && (
         <aside className="kidea-panel p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <p className="text-[var(--text-secondary)]">
             Transfer web sudah tersedia. Aktifkan Samba untuk berbagi folder melalui SMB.
@@ -389,7 +406,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
             <div className="p-4 space-y-3">
               <textarea
                 rows={12}
-                readOnly={readOnly}
+                readOnly={effectiveReadOnly}
                 value={editorFile.content}
                 onChange={(e) => setEditorFile({ ...editorFile, content: e.target.value })}
                 className="kidea-input w-full p-3 text-xs font-mono"
@@ -402,7 +419,7 @@ export const MyFilesView: React.FC<MyFilesViewProps> = ({
                 >
                   Tutup
                 </button>
-                {!readOnly && (
+                {!effectiveReadOnly && (
                   <button
                     type="button"
                     onClick={handleSaveFile}

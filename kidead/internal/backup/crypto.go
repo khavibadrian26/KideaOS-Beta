@@ -54,23 +54,33 @@ func pbkdf2SHA256(password, salt []byte, iter, dkLen int) []byte {
 	return dk[:dkLen]
 }
 
-func makeChunkNonce(baseNonce []byte, chunkIdx uint64) []byte {
-	nonce := make([]byte, baseNonceLen)
-	copy(nonce, baseNonce)
+func fillChunkNonce(dst *[baseNonceLen]byte, baseNonce []byte, chunkIdx uint64) {
+	copy(dst[:], baseNonce)
 	var ctr [8]byte
 	binary.BigEndian.PutUint64(ctr[:], chunkIdx)
 	for i := 0; i < 8; i++ {
-		nonce[4+i] ^= ctr[i]
+		dst[4+i] ^= ctr[i]
 	}
-	return nonce
+}
+
+func fillChunkAAD(dst *[9]byte, chunkIdx uint64, final bool) {
+	binary.BigEndian.PutUint64(dst[:8], chunkIdx)
+	if final {
+		dst[8] = 1
+	} else {
+		dst[8] = 0
+	}
+}
+
+func makeChunkNonce(baseNonce []byte, chunkIdx uint64) []byte {
+	var nonce [baseNonceLen]byte
+	fillChunkNonce(&nonce, baseNonce, chunkIdx)
+	return nonce[:]
 }
 
 func makeChunkAAD(chunkIdx uint64, final bool) []byte {
 	var aad [9]byte
-	binary.BigEndian.PutUint64(aad[:8], chunkIdx)
-	if final {
-		aad[8] = 1
-	}
+	fillChunkAAD(&aad, chunkIdx, final)
 	return aad[:]
 }
 
@@ -111,7 +121,7 @@ func encryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 		return err
 	}
 
-	bw := bufio.NewWriterSize(out, 128*1024)
+	bw := bufio.NewWriterSize(out, 256*1024)
 
 	// Write header: magic (9) | salt (16) | baseNonce (12) | chunkSize uint32 (4)
 	if _, err := bw.Write([]byte(encMagic)); err != nil {
@@ -130,6 +140,10 @@ func encryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 	}
 
 	buf := make([]byte, encChunkSize)
+	sealedBuf := make([]byte, 0, encChunkSize+aead.Overhead())
+	var nonce [baseNonceLen]byte
+	var aad [9]byte
+	var fLen [4]byte
 	var chunkIdx uint64
 	for {
 		n, readErr := io.ReadFull(in, buf)
@@ -139,8 +153,9 @@ func encryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 		}
 		if n == 0 && chunkIdx > 0 {
 			// Empty trailing read after exact boundary: emit authenticated empty final frame.
-			sealed := aead.Seal(nil, makeChunkNonce(baseNonce, chunkIdx), nil, makeChunkAAD(chunkIdx, true))
-			var fLen [4]byte
+			fillChunkNonce(&nonce, baseNonce, chunkIdx)
+			fillChunkAAD(&aad, chunkIdx, true)
+			sealed := aead.Seal(sealedBuf[:0], nonce[:], nil, aad[:])
 			binary.BigEndian.PutUint32(fLen[:], uint32(len(sealed)))
 			if _, err := bw.Write(fLen[:]); err != nil {
 				return err
@@ -151,8 +166,9 @@ func encryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 			break
 		}
 
-		sealed := aead.Seal(nil, makeChunkNonce(baseNonce, chunkIdx), buf[:n], makeChunkAAD(chunkIdx, isFinal))
-		var fLen [4]byte
+		fillChunkNonce(&nonce, baseNonce, chunkIdx)
+		fillChunkAAD(&aad, chunkIdx, isFinal)
+		sealed := aead.Seal(sealedBuf[:0], nonce[:], buf[:n], aad[:])
 		binary.BigEndian.PutUint32(fLen[:], uint32(len(sealed)))
 		if _, err := bw.Write(fLen[:]); err != nil {
 			return err
@@ -185,7 +201,8 @@ func decryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 	if passphrase == "" {
 		return errors.New("kata sandi diperlukan untuk mendekripsi backup")
 	}
-	br := bufio.NewReaderSize(in, 128*1024)
+	br := bufio.NewReaderSize(in, 256*1024)
+	bw := bufio.NewWriterSize(out, 256*1024)
 	header := make([]byte, len(encMagic)+pbkdf2SaltLen+baseNonceLen+4)
 	if _, err := io.ReadFull(br, header); err != nil {
 		return fmt.Errorf("berkas terenkripsi rusak atau tidak lengkap: %w", err)
@@ -211,6 +228,10 @@ func decryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 	}
 
 	maxFrame := int(chunkSize) + aead.Overhead()
+	ctBuf := make([]byte, maxFrame)
+	ptBuf := make([]byte, 0, int(chunkSize))
+	var nonce [baseNonceLen]byte
+	var aad [9]byte
 	var chunkIdx uint64
 	var fLen [4]byte
 
@@ -226,16 +247,19 @@ func decryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 		if sz < aead.Overhead() || sz > maxFrame {
 			return errors.New("panjang frame backup terenkripsi tidak valid")
 		}
-		ct := make([]byte, sz)
+		ct := ctBuf[:sz]
 		if _, err := io.ReadFull(br, ct); err != nil {
 			return fmt.Errorf("frame terenkripsi terpotong: %w", err)
 		}
 
 		// Try non-final AAD first; if invalid, test final AAD and expect EOF immediately afterward.
-		pt, decErr := aead.Open(nil, makeChunkNonce(baseNonce, chunkIdx), ct, makeChunkAAD(chunkIdx, false))
+		fillChunkNonce(&nonce, baseNonce, chunkIdx)
+		fillChunkAAD(&aad, chunkIdx, false)
+		pt, decErr := aead.Open(ptBuf[:0], nonce[:], ct, aad[:])
 		isFinal := false
 		if decErr != nil {
-			pt, decErr = aead.Open(nil, makeChunkNonce(baseNonce, chunkIdx), ct, makeChunkAAD(chunkIdx, true))
+			fillChunkAAD(&aad, chunkIdx, true)
+			pt, decErr = aead.Open(ptBuf[:0], nonce[:], ct, aad[:])
 			if decErr != nil {
 				return errors.New("dekripsi gagal: kata sandi salah atau berkas telah dimodifikasi")
 			}
@@ -243,7 +267,7 @@ func decryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 		}
 
 		if len(pt) > 0 {
-			if _, werr := out.Write(pt); werr != nil {
+			if _, werr := bw.Write(pt); werr != nil {
 				return werr
 			}
 		}
@@ -257,5 +281,5 @@ func decryptArchive(in io.Reader, out io.Writer, passphrase string) error {
 		}
 	}
 
-	return nil
+	return bw.Flush()
 }

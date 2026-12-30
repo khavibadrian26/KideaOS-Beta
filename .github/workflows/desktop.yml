@@ -1,0 +1,50 @@
+name: Build & Test Kidea Desktop
+
+on:
+  push:
+    branches:
+      - main
+      - tahap-2-nas-smb
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+jobs:
+  test-desktop-core:
+    name: Rust desktop core & CLI (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Run cargo test --workspace
+        working-directory: desktop
+        run: cargo test --workspace --locked || cargo test --workspace
+      - name: Build release kidea-desktop-ctl
+        working-directory: desktop
+        run: cargo build --release -p kidea-desktop-ctl
+
+  build-desktop-ui:
+    name: TypeScript & Vite build (desktop/ui)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install, typecheck & build desktop/ui
+        working-directory: desktop/ui
+        run: |
+          npm install
+          npx tsc --noEmit
+          npm run build
