@@ -2,6 +2,7 @@
 
 - **Tanggal:** 29 Desember 2026
 - **Cabang:** `tahap-2-nas-smb`
+- **Kandidat rilis aktif:** [v0.5.0-beta.1](https://github.com/khavibadrian26/KideaOS-Beta/releases/tag/v0.5.0-beta.1) (commit `98aa677970d4`, 25 aset terbit & terverifikasi)
 - **Tujuan:** Menggabungkan seluruh gerbang pengujian perangkat keras nyata dari [rencana-0.4-beta-internal.md](rencana-0.4-beta-internal.md), [rencana-0.5-beta-publik.md](rencana-0.5-beta-publik.md), dan [rencana-multiplatform-0.5-0.7.md](rencana-multiplatform-0.5-0.7.md) ke dalam satu lembar eksekusi terpadu.
 - **Dokumen pendamping:**
   - Matriks perangkat per model: [perangkat/README.md](perangkat/README.md)
@@ -38,7 +39,7 @@
 ### B.2 · Raspberry Pi 4 (8 GB) & Raspberry Pi 5 dari SSD USB (`MP-03`, `MP-05`, `0.5-07`)
 - [ ] Jalankan Raspberry Pi Imager resmi dengan repo kustom:
   ```bash
-  rpi-imager --repo https://github.com/khavibadrian26/KideaOS-Beta/releases/download/<TAG>/rpi-imager-os-list.json
+  rpi-imager --repo https://github.com/khavibadrian26/KideaOS-Beta/releases/download/v0.5.0-beta.1/rpi-imager-os-list.json
   ```
 - [ ] Pastikan entri KideaOS tampil untuk Pi 4 & Pi 5, proses unduh + verifikasi `SHA-256` + tulis ke **SSD USB** lulus tanpa galat.
 - [ ] (Opsional uji `MP-04` nyata) Salin `kidea-firstboot.example.json` → `kidea-firstboot.json` di partisi `KIDEA-BOOT` dengan SSID/Wi-Fi uji.

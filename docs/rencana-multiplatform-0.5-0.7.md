@@ -195,6 +195,10 @@ Item berikut ditunda dan menjadi kandidat setelah 0.7 berdasarkan permintaan pil
 ```
 
 ### Riwayat Progres
+- **2026-12-31 · Publikasi Rilis Multi-Platform `v0.5.0-beta.1` (commit `98aa677970d4`, run `52410647905`):**
+  - **Ringkasan publikasi:** Seluruh 25 aset kandidat rilis [v0.5.0-beta.1](https://github.com/khavibadrian26/KideaOS-Beta/releases/tag/v0.5.0-beta.1) telah terbit publik: paket Linux `amd64`/`arm64`, ISO `amd64`/`arm64`, image Raspberry Pi 4/5 (`rpi-arm64`), image RK3588 (`orangepi5`, `rock-5b`), image VM (`vm-hyperv-amd64`, `vm-hyperv-arm64`, `vm-vz-arm64`), `images.json` (10 entri, `commit=98aa677970d4`), `rpi-imager-os-list.json`, `install-kidea.sh`, `manifest.json`, dan `SHA256SUMS`.
+  - **Hasil verifikasi:** Pipeline `Release Multi-Arch Linux`, `CI`, `Build & Test Kidea Imager` (Linux/macOS/Windows), dan `Build & Test Kidea Desktop` (Linux/macOS/Windows) seluruhnya lulus (`success`) pada commit `98aa677970d4`; unduhan anonim aset rilis terverifikasi.
+  - **Langkah berikutnya:** Eksekusi **Fase Uji Fisik Terpadu** pada perangkat nyata mengikuti [docs/uji-fisik-terpadu.md](uji-fisik-terpadu.md); seluruh tiket yang membutuhkan validasi perangkat keras tetap berstatus `[/]` sampai teruji langsung.
 - **2026-12-29 · `MP-09`, `MP-10`, `MP-12` (status `[/]` — seluruh inti perangkat lunak Kidea Desktop & CI selesai; uji OS nyata Windows Pro Hyper-V, Windows Home WSL2, macOS Apple Silicon & Mac Intel masuk Fase Uji Fisik Terpadu):**
   - **Ringkasan perubahan:** Bangun workspace `desktop/` berbasis **Tauri v2 (Rust + TypeScript/React)**:
     - `desktop/core` (`kidea-desktop-core`): `platform.rs` (pemilihan backend deterministik & kapabilitas jujur untuk Windows Hyper-V, Windows Home WSL2 mode ringan tanpa SMB 445, macOS Apple Silicon VZ/Lima, serta Mac Intel Lima/QEMU), `hyperv.rs` (generator skrip PowerShell Hyper-V Gen-2 External Virtual Switch & backup VHDX anti-injeksi), `wsl2.rs` (`wsl --import` + `systemd=true` + `networkingMode=mirrored` tanpa SMB 445), `lima.rs` (generator `kidea-desktop.yaml` `vmType: vz` / `qemu` + `socket_vmnet` opsional), dan `state.rs` (penyimpanan state atomik).
