@@ -178,6 +178,21 @@ func (f *fakeHelperClient) AppComposeExec(ctx context.Context, params helperprot
 	return helperproto.AppComposeExecResult{AppID: params.AppID, Operation: params.Operation, ExitCode: 0}, nil
 }
 
+func (f *fakeHelperClient) SystemUpdateStatus(ctx context.Context) (helperproto.SystemUpdateStatusData, error) {
+	f.record("system.update.status")
+	return helperproto.SystemUpdateStatusData{State: "idle"}, nil
+}
+
+func (f *fakeHelperClient) SystemUpdateApply(ctx context.Context, params helperproto.SystemUpdateApplyParams) (helperproto.SystemUpdateActionResult, error) {
+	f.record("system.update.apply")
+	return helperproto.SystemUpdateActionResult{Action: "upgrade", TargetVersion: params.TargetVersion, Scheduled: true, DelaySeconds: 1}, nil
+}
+
+func (f *fakeHelperClient) SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error) {
+	f.record("system.update.rollback")
+	return helperproto.SystemUpdateActionResult{Action: "rollback", TargetVersion: "0.5.0-beta.1", Scheduled: true, DelaySeconds: 1}, nil
+}
+
 func setupPowerTestAuth(t *testing.T) (*auth.Manager, string, string) {
 	t.Helper()
 	mgr, err := auth.Open(t.TempDir())

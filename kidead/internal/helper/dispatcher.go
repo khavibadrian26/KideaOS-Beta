@@ -215,6 +215,10 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 				actTimeout = 90 * time.Second
 			}
 		}
+	} else if req.Action == helperproto.ActionSystemUpdateApply || req.Action == helperproto.ActionSystemUpdateRollback {
+		if actTimeout < 60*time.Second {
+			actTimeout = 60 * time.Second
+		}
 	}
 	actCtx, cancel := context.WithTimeout(ctx, actTimeout)
 	defer cancel()
@@ -287,6 +291,16 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 		} else {
 			result, err = h.executor.AppComposeExec(actCtx, *req.AppComposeExec)
 		}
+	case helperproto.ActionSystemUpdateStatus:
+		result, err = h.executor.SystemUpdateStatus(actCtx)
+	case helperproto.ActionSystemUpdateApply:
+		if req.SystemUpdateApply == nil {
+			err = fmt.Errorf("parameter system.update.apply tidak lengkap")
+		} else {
+			result, err = h.executor.SystemUpdateApply(actCtx, *req.SystemUpdateApply)
+		}
+	case helperproto.ActionSystemUpdateRollback:
+		result, err = h.executor.SystemUpdateRollback(actCtx)
 	default:
 		err = fmt.Errorf("aksi tidak dikenal: %s", req.Action)
 	}

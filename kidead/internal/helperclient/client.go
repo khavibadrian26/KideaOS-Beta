@@ -39,6 +39,9 @@ type Client interface {
 	TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error)
 	AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error)
 	AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error)
+	SystemUpdateStatus(ctx context.Context) (helperproto.SystemUpdateStatusData, error)
+	SystemUpdateApply(ctx context.Context, params helperproto.SystemUpdateApplyParams) (helperproto.SystemUpdateActionResult, error)
+	SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error)
 }
 
 // UnixClient connects to kidea-helper over a Unix domain socket with short timeouts.
@@ -287,5 +290,23 @@ func (c *UnixClient) AppComposeExec(ctx context.Context, params helperproto.AppC
 		timeout = 5 * time.Minute
 	}
 	err := c.callWithTimeout(ctx, timeout, helperproto.ActionAppComposeExec, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) SystemUpdateStatus(ctx context.Context) (helperproto.SystemUpdateStatusData, error) {
+	var data helperproto.SystemUpdateStatusData
+	err := c.call(ctx, helperproto.ActionSystemUpdateStatus, nil, &data)
+	return data, err
+}
+
+func (c *UnixClient) SystemUpdateApply(ctx context.Context, params helperproto.SystemUpdateApplyParams) (helperproto.SystemUpdateActionResult, error) {
+	var data helperproto.SystemUpdateActionResult
+	err := c.callWithTimeout(ctx, 45*time.Second, helperproto.ActionSystemUpdateApply, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error) {
+	var data helperproto.SystemUpdateActionResult
+	err := c.callWithTimeout(ctx, 45*time.Second, helperproto.ActionSystemUpdateRollback, nil, &data)
 	return data, err
 }

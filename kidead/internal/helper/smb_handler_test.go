@@ -136,6 +136,21 @@ func (f *fakeExecutor) AppComposeExec(ctx context.Context, params helperproto.Ap
 	}, nil
 }
 
+func (f *fakeExecutor) SystemUpdateStatus(ctx context.Context) (helperproto.SystemUpdateStatusData, error) {
+	f.record(helperproto.ActionSystemUpdateStatus)
+	return helperproto.SystemUpdateStatusData{State: "idle"}, nil
+}
+
+func (f *fakeExecutor) SystemUpdateApply(ctx context.Context, params helperproto.SystemUpdateApplyParams) (helperproto.SystemUpdateActionResult, error) {
+	f.record(helperproto.ActionSystemUpdateApply)
+	return helperproto.SystemUpdateActionResult{Action: "upgrade", TargetVersion: params.TargetVersion, Scheduled: true, DelaySeconds: 1}, nil
+}
+
+func (f *fakeExecutor) SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error) {
+	f.record(helperproto.ActionSystemUpdateRollback)
+	return helperproto.SystemUpdateActionResult{Action: "rollback", TargetVersion: "0.5.0-beta.1", Scheduled: true, DelaySeconds: 1}, nil
+}
+
 func runHandlerRoundTrip(t *testing.T, exec Executor, dryRun bool, payload string) (helperproto.Response, []AuditEntry) {
 	t.Helper()
 	audit := &fakeAuditLogger{}

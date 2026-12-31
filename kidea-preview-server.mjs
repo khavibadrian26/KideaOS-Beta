@@ -1274,6 +1274,42 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(req, res, 405, { error: 'method not allowed' });
     }
 
+    if (p.startsWith('/api/system/update')) {
+      if (getCurrentUser(req)?.role !== 'admin') {
+        return sendJSON(req, res, 403, { error: 'administrator required' });
+      }
+      const m = getMetrics();
+      const baseStatus = {
+        currentVersion: m.version,
+        currentCommit: m.buildCommit || 'preview',
+        buildTime: m.buildTime || '',
+        os: m.os,
+        arch: m.arch,
+        helperAvailable: false,
+        helperReason: 'Fitur pembaruan OTA & rollback hanya aktif pada instalasi KIDEA OS Linux.',
+        rollbackAvailable: false,
+        activeReleaseVersion: m.version,
+        activeReleaseCommit: m.buildCommit || 'preview',
+        state: 'idle',
+        includePrerelease: true,
+        updateAvailable: false,
+        candidate: null,
+        stagedBundle: null,
+      };
+      if (p === '/api/system/update/status' && req.method === 'GET') {
+        return sendJSON(req, res, 200, baseStatus);
+      }
+      if (p === '/api/system/update/check' && req.method === 'POST') {
+        return sendJSON(req, res, 200, {
+          ...baseStatus,
+          lastCheckedAt: new Date().toISOString(),
+        });
+      }
+      return sendJSON(req, res, 503, {
+        error: 'Fitur pembaruan OTA & rollback hanya tersedia pada instalasi KIDEA OS Linux',
+      });
+    }
+
     if (p === '/api/system/stream') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',

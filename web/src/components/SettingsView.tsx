@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React, { useEffect, useState } from 'react';
-import { Server, Sliders, Sun, Moon, BookOpen, Palette, Bell } from 'lucide-react';
+import { Server, Sliders, Sun, Moon, BookOpen, Palette, Bell, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import type { ServerSettings, SystemMetrics } from '../types';
 import type { WallpaperState } from '../utils/wallpaperStore';
 import { AppearanceControls } from './ui/PersonalizationPanel';
 import { NotificationsSettingsPanel } from './ui/NotificationsSettingsPanel';
+import { SystemUpdatePanel } from './ui/SystemUpdatePanel';
 import { KideaLogo } from './ui/KideaLogo';
 
 interface SettingsViewProps {
@@ -40,6 +41,7 @@ const API_ENDPOINTS = [
   { method: 'GET/POST', path: '/api/apps/*', desc: 'Container actions (install/start/stop/restart/uninstall), logs & Compose' },
   { method: 'GET/POST/DEL', path: '/api/fleet/nodes', desc: 'Multi-server Hub node registration & agent enrollment command' },
   { method: 'GET/POST', path: '/api/system/power', desc: 'Privileged helper availability status & admin re-authenticated reboot/shutdown/service restart' },
+  { method: 'GET/POST', path: '/api/system/update/*', desc: 'OTA release check, offline .tar.gz verification, atomic upgrade & automatic/manual rollback via kidea-helper' },
   { method: 'GET/POST', path: '/api/auth/*', desc: 'Users CRUD, password management, login & session lock' },
 ];
 
@@ -261,6 +263,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* System OTA Update & Rollback */}
+      <section aria-labelledby="sysupdate-heading" className="kidea-panel p-5 space-y-4">
+        <div>
+          <h2
+            id="sysupdate-heading"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]"
+          >
+            <RefreshCw className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+            <span>Pembaruan Sistem KideaOS (OTA) & Rollback</span>
+          </h2>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            Periksa rilis resmi atau unggah paket Linux <code>.tar.gz</code> terverifikasi SHA-256 dengan perlindungan auto-rollback otomatis via <code>kidea-helper</code>.
+          </p>
+        </div>
+        <SystemUpdatePanel onToast={onToast} />
+      </section>
 
       {/* Proactive Notifications */}
       <section aria-labelledby="notifikasi-heading" className="kidea-panel p-5 space-y-4">

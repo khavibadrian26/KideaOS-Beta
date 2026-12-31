@@ -93,8 +93,9 @@
 
 ---
 
-## Bagian E · Kinerja, Uji Kegunaan HP & Matriks Perangkat (`0.5-08`, `MP-13`)
+## Bagian E · Kinerja, Pembaruan OTA (`1.0`), Uji Kegunaan HP & Matriks Perangkat (`0.5-08`, `MP-13`)
 
+- [ ] **3 siklus upgrade & rollback sistem OTA (`1.0`):** Dari **Settings → Pembaruan Sistem KideaOS (OTA) & Rollback**, jalankan 3 siklus pembaruan & rollback (termasuk uji paket offline `.tar.gz` terverifikasi SHA-256 dan uji simulasi gagal sehat → *auto-rollback* otomatis via `kidea-helper`), lalu pastikan akun, share SMB, izin, dan data aplikasi tetap utuh 100%.
 - [ ] Jalankan protokol 5 pengguna baru pada [uji-kegunaan-hp-0.5.md](uji-kegunaan-hp-0.5.md) (target lulus: **≥ 4 dari 5** menghubungkan HP & mengunggah berkas dalam **≤ 5 menit** tanpa bantuan).
 - [ ] Catat RAM idle, daya listrik idle (30 menit), throughput SMB berkas 1 GiB & 8 GiB, serta hasil seluruh perangkat Tier 1 ke [perangkat/README.md](perangkat/README.md).
 

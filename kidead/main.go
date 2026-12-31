@@ -25,6 +25,7 @@ import (
 	"kidead/internal/settings"
 	"kidead/internal/storage"
 	"kidead/internal/system"
+	"kidead/internal/sysupdate"
 	"log"
 	"net"
 	"net/http"
@@ -387,6 +388,7 @@ func main() {
 	}))
 
 	mux.HandleFunc("/api/system/power", requireAuth(newPowerHandler(authMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/system/update/", requireAuth(newSystemUpdateHandler(*dataDir, authMgr, helperClient, collector.AddLog)))
 
 	mux.HandleFunc("/api/system/stream", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)
@@ -1116,9 +1118,19 @@ func main() {
 			log.Fatal(err)
 		}
 		srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
-		log.Fatal(srv.ListenAndServeTLS("", ""))
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		_ = sysupdate.WriteDaemonReadyMarker(*dataDir, buildinfo.Version, buildinfo.Commit, scheme, *port)
+		log.Fatal(srv.ServeTLS(ln, "", ""))
 	}
-	log.Fatal(srv.ListenAndServe())
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = sysupdate.WriteDaemonReadyMarker(*dataDir, buildinfo.Version, buildinfo.Commit, scheme, *port)
+	log.Fatal(srv.Serve(ln))
 }
 
 func countRunning(list []apps.AppItem) int {

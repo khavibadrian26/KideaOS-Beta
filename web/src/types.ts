@@ -790,3 +790,65 @@ export interface RemoteStatusResponse {
   proxyApps: ProxyAppLink[];
   recommendedMobileUrl: string;
 }
+
+export interface SystemUpdateCandidate {
+  version: string;
+  tagName: string;
+  commit?: string;
+  publishedAt: string;
+  prerelease: boolean;
+  arch: string;
+  assetName: string;
+  downloadUrl: string;
+  sizeBytes: number;
+  expectedSha256: string;
+  releaseUrl: string;
+}
+
+export interface SystemUpdateStagedBundle {
+  archiveName: string;
+  stagedAt: string;
+  manifest: {
+    version: string;
+    commit: string;
+    builtAt: string;
+    arch: string;
+    outerSha256: string;
+    sizeBytes: number;
+  };
+}
+
+export interface SystemUpdateStatus {
+  currentVersion: string;
+  currentCommit: string;
+  buildTime: string;
+  os: string;
+  arch: string;
+  helperAvailable: boolean;
+  helperReason?: string;
+  rollbackAvailable: boolean;
+  rollbackVersion?: string;
+  rollbackCommit?: string;
+  rollbackCapturedAt?: string;
+  activeReleaseVersion?: string;
+  activeReleaseCommit?: string;
+  state: 'idle' | 'applying' | 'rolling-back' | string;
+  lastAction?: string;
+  lastResult?: string;
+  lastMessage?: string;
+  lastUpdatedAt?: string;
+  includePrerelease: boolean;
+  lastCheckedAt?: string;
+  updateAvailable: boolean;
+  candidate: SystemUpdateCandidate | null;
+  stagedBundle: SystemUpdateStagedBundle | null;
+}
+
+export interface SystemUpdateActionResult {
+  action: string;
+  targetVersion: string;
+  previousVersion?: string;
+  scheduled: boolean;
+  delaySeconds: number;
+  detail: string;
+}

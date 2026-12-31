@@ -86,8 +86,9 @@ type ValidatedRequest struct {
 	DiskSMART     *DiskSMARTParams
 	USBMount      *USBMountParams
 	USBUnmount     *USBUnmountParams
-	TailscaleUp    *TailscaleUpParams
-	AppComposeExec *AppComposeExecParams
+	TailscaleUp       *TailscaleUpParams
+	AppComposeExec    *AppComposeExecParams
+	SystemUpdateApply *SystemUpdateApplyParams
 }
 
 // ValidateServiceUnit checks exact unit identity against the fixed allowlist.
@@ -132,7 +133,7 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 	}
 
 	switch req.Action {
-	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus, ActionTailscaleStatus, ActionTailscaleDown, ActionAppDockerStatus:
+	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus, ActionTailscaleStatus, ActionTailscaleDown, ActionAppDockerStatus, ActionSystemUpdateStatus, ActionSystemUpdateRollback:
 		p := bytes.TrimSpace(req.Params)
 		if len(p) > 0 && !bytes.Equal(p, []byte("null")) {
 			var empty EmptyParams
@@ -270,6 +271,20 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 		}
 		return ValidatedRequest{Action: req.Action, AppComposeExec: &ap}, nil
 
+	case ActionSystemUpdateApply:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'archiveName', 'expectedSha256', dan 'targetVersion' wajib diisi untuk system.update.apply")
+		}
+		var sp SystemUpdateApplyParams
+		if err := decodeStrictJSON(p, &sp); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter system.update.apply tidak valid: %w", err)
+		}
+		if err := ValidateSystemUpdateApplyParams(sp); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, SystemUpdateApply: &sp}, nil
+
 	default:
 		return ValidatedRequest{}, fmt.Errorf("aksi tidak dikenal: %q", req.Action)
 	}
@@ -325,6 +340,10 @@ func SummarizeParams(v ValidatedRequest) string {
 	case ActionAppComposeExec:
 		if v.AppComposeExec != nil {
 			return fmt.Sprintf("app=%s op=%s", v.AppComposeExec.AppID, v.AppComposeExec.Operation)
+		}
+	case ActionSystemUpdateApply:
+		if v.SystemUpdateApply != nil {
+			return fmt.Sprintf("archive=%s version=%s", v.SystemUpdateApply.ArchiveName, v.SystemUpdateApply.TargetVersion)
 		}
 	}
 	return "-"

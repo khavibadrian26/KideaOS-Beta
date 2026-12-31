@@ -34,6 +34,9 @@ type Executor interface {
 	TailscaleDown(ctx context.Context) (helperproto.TailscaleActionResult, error)
 	AppDockerStatus(ctx context.Context) (helperproto.AppDockerStatusData, error)
 	AppComposeExec(ctx context.Context, params helperproto.AppComposeExecParams) (helperproto.AppComposeExecResult, error)
+	SystemUpdateStatus(ctx context.Context) (helperproto.SystemUpdateStatusData, error)
+	SystemUpdateApply(ctx context.Context, params helperproto.SystemUpdateApplyParams) (helperproto.SystemUpdateActionResult, error)
+	SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error)
 }
 
 // ResolveSystemdUnit maps allowlisted short names to exact systemd unit names.
@@ -234,5 +237,40 @@ func (d *DryRunExecutor) AppComposeExec(ctx context.Context, params helperproto.
 		Operation: params.Operation,
 		ExitCode:  0,
 		Output:    fmt.Sprintf("dry-run: operasi compose %s untuk %s disimulasikan", params.Operation, params.AppID),
+	}, nil
+}
+
+func (d *DryRunExecutor) SystemUpdateStatus(ctx context.Context) (helperproto.SystemUpdateStatusData, error) {
+	return helperproto.SystemUpdateStatusData{
+		RollbackAvailable:    false,
+		ActiveReleaseVersion: buildinfo.Version,
+		ActiveReleaseCommit:  buildinfo.Commit,
+		State:                "idle",
+		LastMessage:          "dry-run: pemeriksaan pembaruan sistem disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) SystemUpdateApply(ctx context.Context, params helperproto.SystemUpdateApplyParams) (helperproto.SystemUpdateActionResult, error) {
+	if err := helperproto.ValidateSystemUpdateApplyParams(params); err != nil {
+		return helperproto.SystemUpdateActionResult{}, err
+	}
+	return helperproto.SystemUpdateActionResult{
+		Action:          "upgrade",
+		TargetVersion:   params.TargetVersion,
+		PreviousVersion: buildinfo.Version,
+		Scheduled:       false,
+		DelaySeconds:    1,
+		Detail:          fmt.Sprintf("dry-run: pemasangan paket %s (v%s) disimulasikan tanpa mengubah host", params.ArchiveName, params.TargetVersion),
+	}, nil
+}
+
+func (d *DryRunExecutor) SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error) {
+	return helperproto.SystemUpdateActionResult{
+		Action:          "rollback",
+		TargetVersion:   buildinfo.Version,
+		PreviousVersion: buildinfo.Version,
+		Scheduled:       false,
+		DelaySeconds:    1,
+		Detail:          "dry-run: rollback sistem disimulasikan tanpa mengubah host",
 	}, nil
 }

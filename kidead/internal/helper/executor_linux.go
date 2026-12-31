@@ -48,6 +48,7 @@ type LinuxExecutor struct {
 
 	mu             sync.Mutex
 	powerScheduled bool
+	updater        *UpdateCoordinator
 }
 
 func NewLinuxExecutor() *LinuxExecutor {

@@ -37,6 +37,9 @@ import type {
   StorageVolume,
   StoreStatus,
   SystemMetrics,
+  SystemUpdateActionResult,
+  SystemUpdateStagedBundle,
+  SystemUpdateStatus,
   TailscaleActionResult,
   USBMountResult,
   USBUnmountResult,
@@ -505,6 +508,44 @@ export const api = {
     }, LONG_TIMEOUT_MS),
   remoteQrUrl: (targetUrl: string) =>
     `/api/remote/qr?url=${encodeURIComponent(targetUrl)}`,
+
+  getSystemUpdateStatus: () =>
+    request<SystemUpdateStatus>('/api/system/update/status'),
+  checkSystemUpdate: (includePrerelease?: boolean) =>
+    request<SystemUpdateStatus>('/api/system/update/check', {
+      method: 'POST',
+      body: JSON.stringify(
+        typeof includePrerelease === 'boolean' ? { includePrerelease } : {}
+      ),
+    }, LONG_TIMEOUT_MS),
+  uploadSystemUpdateBundle: (file: File, expectedSha256?: string) => {
+    const qs = expectedSha256?.trim()
+      ? `?sha256=${encodeURIComponent(expectedSha256.trim().toLowerCase())}`
+      : '';
+    return request<{ ok: boolean; stagedBundle: SystemUpdateStagedBundle; status: SystemUpdateStatus }>(
+      `/api/system/update/upload${qs}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      },
+      BACKUP_TIMEOUT_MS
+    );
+  },
+  applySystemUpdate: (payload: {
+    password: string;
+    useStaged?: boolean;
+    includePrerelease?: boolean;
+  }) =>
+    request<{ ok: boolean; result: SystemUpdateActionResult }>('/api/system/update/apply', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }, BACKUP_TIMEOUT_MS),
+  rollbackSystemUpdate: (password: string) =>
+    request<{ ok: boolean; result: SystemUpdateActionResult }>('/api/system/update/rollback', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }, LONG_TIMEOUT_MS),
 };
 
 export function buildAppProxyUrl(app: Pick<AppItem, 'id' | 'indexPath' | 'scheme'>): string {
