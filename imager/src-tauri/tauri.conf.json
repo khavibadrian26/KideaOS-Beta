@@ -1,33 +1,53 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Kidea Imager",
-  "version": "0.6.0-dev",
+  "mainBinaryName": "kidea-imager",
+  "version": "0.5.0",
   "identifier": "id.kideaos.imager",
   "build": {
-    "beforeDevCommand": "npm --prefix ../ui run dev",
+    "beforeDevCommand": {
+      "cwd": "../ui",
+      "script": "npm run dev"
+    },
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm --prefix ../ui run build",
+    "beforeBuildCommand": {
+      "cwd": "../ui",
+      "script": "npm run build"
+    },
     "frontendDist": "../ui/dist"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
+        "label": "main",
         "title": "Kidea Imager — Pemasang Media Boot KideaOS",
-        "width": 920,
-        "height": 680,
+        "width": 940,
+        "height": 740,
         "minWidth": 760,
         "minHeight": 580,
         "resizable": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://github.com https://objects.githubusercontent.com"
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://github.com https://objects.githubusercontent.com"
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis", "msi", "dmg", "app", "deb", "appimage"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": ["binaries/kidea-imager-writer"],
     "publisher": "Khavi Badrian",
-    "copyright": "Copyright (c) 2026 Khavi Badrian (Apache-2.0)"
+    "copyright": "Copyright (c) 2026 Khavi Badrian (Apache-2.0)",
+    "category": "Utility",
+    "shortDescription": "Pemasang media boot resmi KideaOS lintas Windows, macOS, dan Linux",
+    "longDescription": "Kidea Imager menulis image resmi KideaOS ke media removable/eksternal dengan 5 pagar pengaman anti-hapus disk sistem host, validasi kidea-firstboot.json, dan verifikasi baca ulang SHA-256."
   }
 }

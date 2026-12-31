@@ -5,14 +5,28 @@ on:
     branches:
       - main
       - tahap-2-nas-smb
+    tags:
+      - 'v*'
     paths:
       - 'desktop/**'
+      - 'scripts/generate-tauri-icons.py'
+      - 'scripts/stage-tauri-sidecar.py'
       - '.github/workflows/desktop.yml'
   pull_request:
     paths:
       - 'desktop/**'
+      - 'scripts/generate-tauri-icons.py'
+      - 'scripts/stage-tauri-sidecar.py'
       - '.github/workflows/desktop.yml'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing GitHub Release tag (e.g. v0.5.0-beta.1) to attach installers'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
 
 jobs:
   test-desktop-core:
@@ -38,13 +52,155 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Node.js 22 LTS
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Install, typecheck & build desktop/ui
         working-directory: desktop/ui
         run: |
-          npm install
+          npm ci
           npx tsc --noEmit
           npm run build
+
+  bundle-installers:
+    name: Bundle Tauri Installers (${{ matrix.platform_label }})
+    needs: [test-desktop-core, build-desktop-ui]
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform_label: linux-amd64
+          - os: macos-latest
+            platform_label: macos-arm64
+          - os: windows-latest
+            platform_label: windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            desktop -> target
+            desktop/src-tauri -> target
+
+      - name: Install Linux Tauri v2 dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+
+      - name: Verify Tauri icons & stage CLI sidecar
+        shell: bash
+        run: |
+          if command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then PY=python; else PY=python3; fi
+          "$PY" scripts/generate-tauri-icons.py --check
+          "$PY" scripts/stage-tauri-sidecar.py --app desktop
+
+      - name: Install frontend dependencies
+        working-directory: desktop/ui
+        run: npm ci
+
+      - name: Build Tauri v2 installers
+        working-directory: desktop/src-tauri
+        env:
+          CI: "true"
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npx --yes @tauri-apps/cli@^2.2.0 build
+
+      - name: Collect installers & compute SHA-256 checksums
+        shell: bash
+        env:
+          PLATFORM_LABEL: ${{ matrix.platform_label }}
+        run: |
+          if command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then PY=python; else PY=python3; fi
+          "$PY" - <<'PYEOF'
+          import hashlib, json, os, pathlib, shutil, sys
+
+          conf = json.loads(pathlib.Path("desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+          ver = conf["version"]
+          plat = os.environ["PLATFORM_LABEL"]
+          bundle_root = pathlib.Path("desktop/src-tauri/target/release/bundle")
+          out_dir = pathlib.Path("dist-installers")
+          out_dir.mkdir(parents=True, exist_ok=True)
+
+          specs = [
+              ("nsis", "*.exe", f"Kidea-Desktop-{ver}-{plat}-setup.exe"),
+              ("msi", "*.msi", f"Kidea-Desktop-{ver}-{plat}.msi"),
+              ("dmg", "*.dmg", f"Kidea-Desktop-{ver}-{plat}.dmg"),
+              ("deb", "*.deb", f"Kidea-Desktop-{ver}-{plat}.deb"),
+              ("appimage", "*.AppImage", f"Kidea-Desktop-{ver}-{plat}.AppImage"),
+          ]
+
+          collected = []
+          for subdir, pattern, target_name in specs:
+              d = bundle_root / subdir
+              if not d.is_dir():
+                  continue
+              matches = sorted(d.glob(pattern))
+              if not matches:
+                  continue
+              src = matches[0]
+              dst = out_dir / target_name
+              shutil.copy2(src, dst)
+              h = hashlib.sha256()
+              with dst.open("rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              digest = h.hexdigest()
+              (out_dir / f"{target_name}.sha256").write_text(f"{digest}  {target_name}\n", encoding="utf-8")
+              collected.append((target_name, dst.stat().st_size, digest))
+              print(f"COLLECTED: {target_name} ({dst.stat().st_size:,} bytes) sha256={digest[:16]}...")
+
+          if not collected:
+              print(f"ERROR: No installer bundles produced under {bundle_root}", file=sys.stderr)
+              sys.exit(1)
+          PYEOF
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidea-desktop-${{ matrix.platform_label }}
+          path: dist-installers/*
+          if-no-files-found: error
+
+      - name: Attach installers to GitHub Release (on v* tag or workflow_dispatch release_tag)
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if gh release view "${TARGET_TAG}" >/dev/null 2>&1; then
+              gh release upload "${TARGET_TAG}" dist-installers/* --clobber
+              exit 0
+            fi
+            echo "Menunggu GitHub Release ${TARGET_TAG} tersedia (percobaan ${attempt}/5)..."
+            sleep 30
+          done
+          echo "Release ${TARGET_TAG} belum tersedia; artefak tetap tersimpan di Actions Artifacts."

@@ -30,10 +30,12 @@ web/node_modules/
 web/dist/
 imager/target/
 imager/src-tauri/target/
+imager/src-tauri/binaries/
 imager/ui/node_modules/
 imager/ui/dist/
 desktop/target/
 desktop/src-tauri/target/
+desktop/src-tauri/binaries/
 desktop/ui/node_modules/
 desktop/ui/dist/
 images/**/*.img

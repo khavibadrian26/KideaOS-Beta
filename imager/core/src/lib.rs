@@ -7,5 +7,6 @@
 
 pub mod device_policy;
 pub mod firstboot;
+pub mod host;
 pub mod manifest;
 pub mod verify;
