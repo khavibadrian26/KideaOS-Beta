@@ -17,9 +17,9 @@ Panduan ini menjelaskan cara memasang **KIDEA OS** di server atau SBC Linux yang
 
 ## 2. Instalasi dari GitHub Releases
 
-Semua artefak rilis — skrip `install-kidea.sh`, tarball `kidea-os-linux-amd64.tar.gz`, tarball `kidea-os-linux-arm64.tar.gz`, ISO `KIDEA-OS-<versi>-<sha12>-amd64.iso`, `manifest.json`, dan checksum `.sha256` — tersedia di satu halaman: [GitHub Releases KideaOS-Beta](https://github.com/khavibadrian26/KideaOS-Beta/releases).
+Semua artefak rilis — skrip `install-kidea.sh`, tarball `kidea-os-linux-amd64.tar.gz`, tarball `kidea-os-linux-arm64.tar.gz`, ISO `amd64`/`arm64`, image Raspberry Pi 4/5 & RK3588, image VM Hyper-V/macOS, `images.json`, `rpi-imager-os-list.json`, `manifest.json`, dan checksum `.sha256` — tersedia di satu halaman: [GitHub Releases KideaOS-Beta](https://github.com/khavibadrian26/KideaOS-Beta/releases).
 
-Untuk mengunci ke tag rilis tertentu (termasuk kandidat pra-rilis seperti `v0.4.0-beta.1`), unduh skrip dari tag tersebut lalu jalankan dengan `--version`:
+Untuk mengunci ke tag rilis tertentu (termasuk kandidat pra-rilis seperti `v0.5.0-beta.1`), unduh skrip dari tag tersebut lalu jalankan dengan `--version`:
 
 ```bash
 curl -fsSL https://github.com/khavibadrian26/KideaOS-Beta/releases/download/<tag>/install-kidea.sh -o install-kidea.sh &&
@@ -38,7 +38,7 @@ Secara default, installer akan:
 1. Mendeteksi arsitektur CPU (`amd64` atau `arm64`) dan memverifikasi kompatibilitas ELF binary.
 2. Mengunduh arsip rilis `kidea-os-linux-<arch>.tar.gz` beserta `.sha256` dari GitHub Releases resmi dan memvalidasi integritasnya sebelum memasang.
 3. Membuat user sistem tak berhak istimewa `kidea-svc`, memasang `kidead`, `kidea-helper`, Web UI ke `/opt/kidea/web`, dan unit `systemd`.
-4. Memasang **Docker Engine + Docker Compose v2** serta mengaktifkan akses App Store melalui drop-in terpisah `/etc/systemd/system/kidead.service.d/20-docker-appstore.conf`.
+4. Memasang **Docker Engine + Docker Compose v2** serta mengaktifkan akses App Store secara terisolasi melalui `kidea-helper` dan drop-in `/etc/systemd/system/kidead.service.d/20-docker-appstore.conf` (`ReadWritePaths` & `KIDEA_APPDATA_DIR`; `kidea-svc` berjalan **tanpa** grup `docker`).
 5. Memasang dan menyalakan **Samba (`smbd`)** agar fitur *Berbagi Folder* langsung siap digunakan.
 6. Melakukan pemeriksaan kesehatan HTTP/HTTPS setelah menyalakan layanan (dan **rollback otomatis** bila upgrade gagal menyala).
 
@@ -73,7 +73,7 @@ bash scripts/install-kidea.sh --dry-run --arch arm64 --tarball ./dist-linux/kide
 
 | Flag | Default | Keterangan |
 |---|---|---|
-| `--version <vX.Y.Z\|latest>` | `latest` | Memilih tag GitHub Release yang diunduh (`latest` atau tag tertentu seperti `v0.3.0`). |
+| `--version <vX.Y.Z\|latest>` | `latest` | Memilih tag GitHub Release yang diunduh (`latest` atau tag tertentu seperti `v0.5.0-beta.1`). |
 | `--repo <owner/repo>` | `khavibadrian26/KideaOS-Beta` | Repositori GitHub sumber rilis. |
 | `--release-url <url>` | *(kosong)* | Mirror/URL dasar kustom yang menyediakan `kidea-os-linux-<arch>.tar.gz` dan `.sha256`. |
 | `--tarball <path>` | *(kosong)* | Pasang dari berkas arsip `.tar.gz` lokal (mode offline). |
@@ -84,7 +84,7 @@ bash scripts/install-kidea.sh --dry-run --arch arm64 --tarball ./dist-linux/kide
 | `--http` | `HTTPS` aktif | Jalankan tanpa `--https` (hanya cocok di jaringan privat terisolasi atau di balik reverse proxy). |
 | `--appdata-dir <path>` | `/DATA/AppData` | Lokasi penyimpanan data persisten aplikasi Docker. |
 | `--no-docker` | Docker terpasang | Melewati pemasangan Docker Engine dan menonaktifkan akses App Store. |
-| `--strict` | Non-aktif | Mode *least-privilege* ketat: tetap memasang/menjaga Docker bila diminta, tetapi **tidak** memberi `kidea-svc` grup `docker` (`20-docker-appstore.conf` tidak dipasang/dihapus). |
+| `--strict` | Non-aktif | Mode *least-privilege* ketat: tetap menjaga `kidea-svc` tanpa grup `docker`, menghapus `20-docker-appstore.conf`, dan menonaktifkan RPC Docker/App Store di `kidea-helper` (`--disable-docker` lewat `/etc/systemd/system/kidea-helper.service.d/20-strict-no-docker.conf`). |
 | `--no-samba` | Samba terpasang | Melewati pemasangan dan pengaktifan layanan Samba (`smbd`). |
 | `--dry-run` | Non-aktif | Simulasi rencana instalasi atau uninstall tanpa menyentuh sistem (aman dijalankan tanpa `sudo`). |
 | `--arch <amd64\|arm64>` | Deteksi host | Memaksa simulasi target arsitektur; hanya boleh dipakai bersama `--dry-run`. |
@@ -97,7 +97,7 @@ bash scripts/install-kidea.sh --dry-run --arch arm64 --tarball ./dist-linux/kide
 
 - Unit dasar [`iso/kidead.service`](../iso/kidead.service) tetap menjalankan daemon web sebagai user sistem terbatas `kidea-svc` (`ProtectSystem=strict`, `NoNewPrivileges=true`).
 - Operasi root seperti reboot, shutdown, dan pengelolaan konfigurasi/user Samba (`smb.conf`, `smbpasswd`) tetap dipisahkan ke [`iso/kidea-helper.service`](../iso/kidea-helper.service) melalui Unix socket `/run/kidea/helper.sock` dengan verifikasi kernel `SO_PEERCRED` dan allowlist tetap.
-- Untuk membuat App Store (Docker Compose) langsung siap pakai setelah instalasi, installer standar menambahkan drop-in terpisah `/etc/systemd/system/kidead.service.d/20-docker-appstore.conf` berisi `SupplementaryGroups=docker`. Karena grup `docker` setara akses pengelolaan kontainer di host, pengguna yang menginginkan isolasi maksimal tanpa App Store dapat menjalankan installer dengan `--strict` atau `--no-docker`.
+- Pada instalasi standar, `kidea-svc` **tidak pernah** dimasukkan ke grup `docker`. Drop-in `/etc/systemd/system/kidead.service.d/20-docker-appstore.conf` hanya mengatur `ReadWritePaths` dan `Environment=KIDEA_APPDATA_DIR`, sedangkan seluruh operasi Docker Compose divalidasi kebijakannya (`ValidateComposePolicy`) dan dijalankan secara terisolasi oleh `kidea-helper`. Pengguna yang ingin menonaktifkan RPC Docker/App Store sepenuhnya di `kidea-helper` dapat menjalankan installer dengan `--strict` (memasang `/etc/systemd/system/kidea-helper.service.d/20-strict-no-docker.conf` dengan `--disable-docker`) atau `--no-docker`.
 - Jangan mengekspos port dashboard (`8088`) langsung ke internet publik tanpa VPN (WireGuard/Tailscale) atau reverse proxy TLS yang terautentikasi.
 
 ---
@@ -126,6 +126,6 @@ Hasil build akan tersedia di `dist-linux/`:
 Untuk mempublikasikan rilis otomatis ke GitHub Releases melalui workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml), pastikan isi berkas `VERSION` cocok dengan tag lalu dorong tag `v<VERSION>`:
 
 ```bash
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.5.0-beta.1
+git push origin v0.5.0-beta.1
 ```
