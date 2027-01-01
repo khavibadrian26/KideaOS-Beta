@@ -495,3 +495,124 @@ func TestParseResticSnapshotsJSON(t *testing.T) {
 		t.Fatal("expected error for malformed JSON")
 	}
 }
+
+func TestFullServerBackupRestoresFleetNotificationsAndRemoteState(t *testing.T) {
+	ctx := context.Background()
+	srcDataDir := t.TempDir()
+	srcNasDir := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(srcNasDir, "Documents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcNasDir, "Documents", "doc.txt"), []byte("halo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	authMgr, err := auth.Open(srcDataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer authMgr.Close()
+	if err := authMgr.Activate(authMgr.SetupCode(), "admin", "RahasiaKuat123!"); err != nil {
+		t.Fatal(err)
+	}
+
+	seedFiles := map[string]string{
+		"shares.json":        `[{"id":"sh-nfs","name":"Proyek","path":"/Documents","protocol":"SMB/NFS","access":"Read/Write","enabled":true,"nfsClients":["192.168.1.0/24"]}]`,
+		"settings.json":      `{"serverName":"NAS-Asal","simpleMode":true}`,
+		"ai_config.json":     `{"provider":"ollama","model":"llama3","ollamaUrl":"http://127.0.0.1:11434"}`,
+		"fleet.json":         `{"version":2,"token":"kidea_hub_saved123","heartbeatIntervalSec":20,"offlineAfterSec":60,"records":[]}`,
+		"notifications.json": `{"config":{"enabled":true,"cooldownMinutes":15,"rules":{"diskThresholdPct":88,"cpuTempThresholdC":78,"alertDiskFull":true,"alertCpuTemp":true,"alertSmartFail":true,"alertBackupFail":true,"alertFleetOffline":true},"ntfy":{"enabled":true,"serverUrl":"https://ntfy.sh","topic":"kidea-asal"}}}`,
+		"remote.json":        `{"publicUrl":"https://nas.contoh.id","preferredMethod":"tailscale","proxyEnabled":true}`,
+	}
+	for name, content := range seedFiles {
+		if err := os.WriteFile(filepath.Join(srcDataDir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	original := NewManager(srcDataDir, srcNasDir, nil)
+	original.SetSystemHooks(SystemBackupHooks{
+		ExportAuthDB: authMgr.BackupDB,
+		KideaVersion: "0.6.0-test",
+	})
+	job, err := original.UpsertJob(BackupJobRequest{
+		Name:               "Server Lengkap",
+		SourceFolders:      []string{"/Documents"},
+		IncludeSystemState: true,
+		TargetPath:         "/Backups/Full",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := original.RunJob(ctx, job.ID)
+	if err != nil {
+		t.Fatalf("RunJob failed: %v", err)
+	}
+
+	// Copy archive + manifest onto a completely clean replacement server.
+	dstDataDir := t.TempDir()
+	dstNasDir := t.TempDir()
+	dstAuth, err := auth.Open(dstDataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dstAuth.Close()
+
+	mediaDir := filepath.Join(dstNasDir, "USBBackup")
+	if err := os.MkdirAll(mediaDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Base(snap.ArchivePath)
+	for _, suffix := range []string{"", manifestSuffix} {
+		b, err := os.ReadFile(snap.ArchivePath + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(mediaDir, base)+suffix, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	extraReloaded := false
+	nfsSynced := false
+	fresh := NewManager(dstDataDir, dstNasDir, nil)
+	fresh.SetSystemHooks(SystemBackupHooks{
+		RestoreAuthDB: dstAuth.RestoreDB,
+		ReloadExtraState: func() error {
+			extraReloaded = true
+			return nil
+		},
+		SyncNFS: func(ctx context.Context) (bool, string) {
+			nfsSynced = true
+			return true, ""
+		},
+	})
+
+	archives, err := fresh.ListRecoveryArchives("/USBBackup")
+	if err != nil || len(archives) != 1 {
+		t.Fatalf("ListRecoveryArchives: %+v %v", archives, err)
+	}
+	res, err := fresh.RestoreArchive(ctx, ArchiveRestoreRequest{
+		Folder:         "/USBBackup",
+		Name:           base,
+		ExpectedSHA256: archives[0].SHA256,
+		ApplySystem:    true,
+	})
+	if err != nil {
+		t.Fatalf("RestoreArchive ApplySystem failed: %v", err)
+	}
+	if !res.AppliedSystemState || !extraReloaded || !nfsSynced || !res.NFSSynced {
+		t.Fatalf("expected extra state reload and NFS sync: res=%+v extraReloaded=%v nfsSynced=%v", res, extraReloaded, nfsSynced)
+	}
+
+	for name, want := range seedFiles {
+		got, err := os.ReadFile(filepath.Join(dstDataDir, name))
+		if err != nil {
+			t.Fatalf("missing restored %s: %v", name, err)
+		}
+		if string(got) != want {
+			t.Fatalf("restored %s mismatch:\ngot:  %s\nwant: %s", name, string(got), want)
+		}
+	}
+}

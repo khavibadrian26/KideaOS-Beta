@@ -5,8 +5,6 @@ on:
     branches:
       - main
       - tahap-2-nas-smb
-    tags:
-      - 'v*'
     paths:
       - 'desktop/**'
       - 'scripts/generate-tauri-icons.py'
@@ -18,12 +16,18 @@ on:
       - 'scripts/generate-tauri-icons.py'
       - 'scripts/stage-tauri-sidecar.py'
       - '.github/workflows/desktop.yml'
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
         description: 'Optional existing GitHub Release tag (e.g. v0.5.0-beta.1) to attach installers'
         required: false
         default: ''
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name || inputs.release_tag || github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -38,6 +42,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.release_tag || '' }}
       - name: Set up Rust stable
         uses: dtolnay/rust-toolchain@stable
       - name: Run cargo test --workspace
@@ -52,6 +58,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.release_tag || '' }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -80,6 +88,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.release_tag || '' }}
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -188,12 +198,12 @@ jobs:
           path: dist-installers/*
           if-no-files-found: error
 
-      - name: Attach installers to GitHub Release (on v* tag or workflow_dispatch release_tag)
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+      - name: Attach installers to GitHub Release (on release published or workflow_dispatch release_tag)
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          TARGET_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
           for attempt in 1 2 3 4 5; do
             if gh release view "${TARGET_TAG}" >/dev/null 2>&1; then

@@ -133,6 +133,29 @@ func (m *Manager) load() {
 	}
 }
 
+// Reload re-reads remote.json from disk (e.g. after full-server restore) under the write mutex.
+func (m *Manager) Reload() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	raw, err := os.ReadFile(m.configPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var loaded Config
+	if err := json.Unmarshal(raw, &loaded); err != nil {
+		return fmt.Errorf("remote.json tidak valid: %w", err)
+	}
+	valid, err := ValidateConfig(loaded)
+	if err != nil {
+		return fmt.Errorf("konfigurasi remote.json tidak valid: %w", err)
+	}
+	m.cfg = valid
+	return nil
+}
+
 func (m *Manager) saveLocked() error {
 	raw, err := json.MarshalIndent(m.cfg, "", "  ")
 	if err != nil {

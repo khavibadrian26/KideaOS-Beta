@@ -646,6 +646,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ password }),
     }, LONG_TIMEOUT_MS),
+  supportBundleUrl: () => '/api/system/support-bundle',
 };
 
 export function buildAppProxyUrl(app: Pick<AppItem, 'id' | 'indexPath' | 'scheme'>): string {

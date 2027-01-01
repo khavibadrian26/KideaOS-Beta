@@ -29,14 +29,16 @@ type AppBackupControl interface {
 
 // SystemBackupHooks connects optional daemon-level state export/restore and app lifecycle hooks without circular imports.
 type SystemBackupHooks struct {
-	ExportAuthDB    func(ctx context.Context, destPath string) error
-	RestoreAuthDB   func(srcPath string) error
-	ReloadShares    func() error
-	ReloadSettings  func() error
-	SyncSMB         func(ctx context.Context) (synced bool, usersNeedReset []string, warning string)
-	ReloadStartApps func(ctx context.Context, appIDs []string) (started []string, warning string)
-	AppControl      AppBackupControl
-	KideaVersion    string
+	ExportAuthDB     func(ctx context.Context, destPath string) error
+	RestoreAuthDB    func(srcPath string) error
+	ReloadShares     func() error
+	ReloadSettings   func() error
+	ReloadExtraState func() error
+	SyncSMB          func(ctx context.Context) (synced bool, usersNeedReset []string, warning string)
+	SyncNFS          func(ctx context.Context) (synced bool, warning string)
+	ReloadStartApps  func(ctx context.Context, appIDs []string) (started []string, warning string)
+	AppControl       AppBackupControl
+	KideaVersion     string
 }
 
 // Manager manages scheduled backup policies, snapshots, encryption, and verified restores.
@@ -641,7 +643,7 @@ func (m *Manager) executeJob(ctx context.Context, pj persistedJob) (snap BackupS
 			} else if _, err := os.Lstat(authDBSrc); err == nil {
 				return snap, errors.New("hook ekspor SQLite kidea.db belum dikonfigurasi")
 			}
-			for _, cfg := range []string{"shares.json", "settings.json", "ai_config.json"} {
+			for _, cfg := range systemStateConfigFiles {
 				src := filepath.Join(m.dataDir, cfg)
 				if err := copyRegularFileIfExists(src, filepath.Join(stateDir, cfg)); err != nil {
 					return snap, fmt.Errorf("gagal menyalin konfigurasi %s: %w", cfg, err)

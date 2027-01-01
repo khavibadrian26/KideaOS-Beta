@@ -227,3 +227,60 @@ func TestSystemUpdateThreeCyclesAndAutoRollback(t *testing.T) {
 	}
 	assertUserDataIntact()
 }
+
+func TestReadEtcReleaseAllInstallerFormats(t *testing.T) {
+	dir := t.TempDir()
+
+	cases := []struct {
+		name       string
+		content    string
+		wantVer    string
+		wantCommit string
+		wantTime   string
+	}{
+		{
+			name:       "legacy install-kidea.sh",
+			content:    "KIDEA OS 0.5.0-beta.1\nCOMMIT=abcdef123456\nBUILT_AT=2026-12-28T10:00:00Z\n",
+			wantVer:    "0.5.0-beta.1",
+			wantCommit: "abcdef123456",
+			wantTime:   "2026-12-28T10:00:00Z",
+		},
+		{
+			name:       "legacy arm64 and vm image builders",
+			content:    "KIDEA OS 0.5.0-beta.1\nCommit 123456abcdef\nBuildTime 2026-12-28T11:22:33Z\nTarget linux/arm64\n",
+			wantVer:    "0.5.0-beta.1",
+			wantCommit: "123456abcdef",
+			wantTime:   "2026-12-28T11:22:33Z",
+		},
+		{
+			name:       "unified installer and sysupdate format",
+			content:    "KIDEA OS 0.6.0-beta.1\nVERSION=0.6.0-beta.1\nBUILD_COMMIT=fedcba987654\nCOMMIT=fedcba987654\nBUILD_TIME=2027-01-02T01:02:03Z\nBUILT_AT=2027-01-02T01:02:03Z\n",
+			wantVer:    "0.6.0-beta.1",
+			wantCommit: "fedcba987654",
+			wantTime:   "2027-01-02T01:02:03Z",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "_"))
+			if err := os.WriteFile(p, []byte(tc.content), 0o644); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			gotVer, gotCommit, gotTime := readEtcRelease(p)
+			if gotVer != tc.wantVer || gotCommit != tc.wantCommit || gotTime != tc.wantTime {
+				t.Fatalf("readEtcRelease() = (%q, %q, %q), want (%q, %q, %q)",
+					gotVer, gotCommit, gotTime, tc.wantVer, tc.wantCommit, tc.wantTime)
+			}
+		})
+	}
+
+	writtenPath := filepath.Join(dir, "kidea-release-written")
+	if err := writeEtcReleaseAtomic(writtenPath, "1.0.0", "deadbeefcafe", "2027-03-31T00:00:00Z"); err != nil {
+		t.Fatalf("writeEtcReleaseAtomic: %v", err)
+	}
+	gotVer, gotCommit, gotTime := readEtcRelease(writtenPath)
+	if gotVer != "1.0.0" || gotCommit != "deadbeefcafe" || gotTime != "2027-03-31T00:00:00Z" {
+		t.Fatalf("roundtrip readEtcRelease() = (%q, %q, %q)", gotVer, gotCommit, gotTime)
+	}
+}

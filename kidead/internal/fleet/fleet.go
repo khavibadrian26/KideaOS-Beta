@@ -320,6 +320,50 @@ func (m *Manager) load() {
 	}
 }
 
+// Reload re-reads fleet.json from disk (e.g. after full-server restore) under the write mutex.
+func (m *Manager) Reload() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data, err := os.ReadFile(m.filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var pf persistedFleet
+	if err := json.Unmarshal(data, &pf); err != nil {
+		return fmt.Errorf("fleet.json tidak valid: %w", err)
+	}
+	if pf.Token != "" {
+		m.token = pf.Token
+	}
+	m.heartbeatInterval = DefaultHeartbeatInterval
+	if pf.HeartbeatIntervalSec >= MinHeartbeatIntervalSec && pf.HeartbeatIntervalSec <= MaxHeartbeatIntervalSec {
+		m.heartbeatInterval = time.Duration(pf.HeartbeatIntervalSec) * time.Second
+	}
+	m.offlineAfter = DefaultOfflineAfter
+	if pf.OfflineAfterSec >= int(m.heartbeatInterval.Seconds())*2 && pf.OfflineAfterSec <= MaxOfflineAfterSec {
+		m.offlineAfter = time.Duration(pf.OfflineAfterSec) * time.Second
+	}
+	if len(pf.Records) > 0 {
+		m.records = pf.Records
+	} else if len(pf.Remotes) > 0 {
+		m.records = make([]remoteRecord, 0, len(pf.Remotes))
+		for _, n := range pf.Remotes {
+			m.records = append(m.records, remoteRecord{Node: n})
+		}
+	} else {
+		m.records = []remoteRecord{}
+	}
+	if len(pf.Events) > maxFleetEvents {
+		pf.Events = pf.Events[:maxFleetEvents]
+	}
+	m.events = append([]FleetEvent(nil), pf.Events...)
+	m.lastSaved = m.nowFn()
+	return nil
+}
+
 func (m *Manager) saveLocked(force bool) {
 	now := m.nowFn()
 	if !force && !m.lastSaved.IsZero() && now.Sub(m.lastSaved) < m.saveDebounce {

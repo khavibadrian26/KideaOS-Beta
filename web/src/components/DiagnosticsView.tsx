@@ -12,6 +12,7 @@ import {
   HelpCircle,
   RefreshCw,
   Server,
+  Download,
 } from 'lucide-react';
 import { api } from '../api';
 import type { AIConfig, DiagnosisReport, NavPage, ServerNode, SystemMetrics } from '../types';
@@ -96,6 +97,7 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
     openaiUrl: 'https://api.openai.com/v1/chat/completions',
   });
   const [savingCfg, setSavingCfg] = useState(false);
+  const [downloadingBundle, setDownloadingBundle] = useState(false);
 
   useEffect(() => {
     api.getAIConfig().then(setCfg).catch(() => {});
@@ -158,6 +160,41 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
     }
   };
 
+  const downloadSupportBundle = async () => {
+    if (downloadingBundle) return;
+    setDownloadingBundle(true);
+    try {
+      const res = await fetch(api.supportBundleUrl(), { credentials: 'include' });
+      if (!res.ok) {
+        let msg = `Gagal mengunduh paket diagnostik (HTTP ${res.status}).`;
+        try {
+          const data = await res.json();
+          if (data?.error) msg = String(data.error);
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const match = cd.match(/filename="?([^";]+)"?/i);
+      const filename = match?.[1] || `kidea-support-${new Date().toISOString().slice(0, 10)}.tar.gz`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onToast('success', `Paket diagnostik aman (${filename}) berhasil diunduh tanpa kredensial rahasia.`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Gagal mengunduh paket diagnostik.');
+    } finally {
+      setDownloadingBundle(false);
+    }
+  };
+
   const showDisconnectedNotice =
     (activeNode && !activeNode.isLocal && (activeNode.status === 'offline' || activeNode.status === 'pending')) ||
     ((!activeNode || activeNode.isLocal) && !online);
@@ -174,29 +211,42 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex bg-[var(--bg-inset)] border border-[var(--border-default)] p-1 rounded-lg text-xs">
-          {[
-            { id: 'diagnose', label: 'Temuan', icon: Stethoscope },
-            { id: 'chat', label: 'Konsol Interaktif', icon: MessageSquare },
-            { id: 'settings', label: 'AI Provider', icon: Settings },
-          ].map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSubTab(t.id as typeof subTab)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-md font-medium ${
-                  subTab === t.id
-                    ? 'kidea-tab-active'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Icon className="w-4 h-4" strokeWidth={1.5} />
-                {t.label}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={downloadSupportBundle}
+            disabled={downloadingBundle}
+            title="Unduh arsip .tar.gz diagnostik (token & kata sandi otomatis disensor)"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-inset)] border border-[var(--border-default)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] disabled:opacity-60 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
+            {downloadingBundle ? 'Menyiapkan Paket...' : 'Unduh Paket Diagnostik'}
+          </button>
+
+          <div className="inline-flex bg-[var(--bg-inset)] border border-[var(--border-default)] p-1 rounded-lg text-xs">
+            {[
+              { id: 'diagnose', label: 'Temuan', icon: Stethoscope },
+              { id: 'chat', label: 'Konsol Interaktif', icon: MessageSquare },
+              { id: 'settings', label: 'AI Provider', icon: Settings },
+            ].map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSubTab(t.id as typeof subTab)}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-md font-medium ${
+                    subTab === t.id
+                      ? 'kidea-tab-active'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" strokeWidth={1.5} />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

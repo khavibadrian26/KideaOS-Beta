@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { isUtf8 } from 'node:buffer';
 import { pipeline } from 'node:stream/promises';
 import { execSync } from 'node:child_process';
@@ -1428,6 +1429,67 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/system/metrics') return sendJSON(req, res, 200, getMetrics());
     if (p === '/api/system/logs') return sendJSON(req, res, 200, logs);
+    if (p === '/api/system/support-bundle' && req.method === 'GET') {
+      const user = getCurrentUser(req);
+      if (authState.authEnabled && (!user || user.role !== 'admin')) {
+        return sendJSON(req, res, user ? 403 : 401, { error: user ? 'administrator required' : 'authentication required' });
+      }
+      const now = new Date();
+      const m = getMetrics();
+      const padOctal = (num, width) => num.toString(8).padStart(width - 1, '0') + '\0';
+      const chunks = [];
+      const addTarEntry = (name, obj) => {
+        const body = Buffer.from(JSON.stringify(obj, null, 2) + '\n', 'utf8');
+        const header = Buffer.alloc(512, 0);
+        header.write(name.slice(0, 99), 0, 'utf8');
+        header.write(padOctal(0o644, 8), 100, 'ascii');
+        header.write(padOctal(0, 8), 108, 'ascii');
+        header.write(padOctal(0, 8), 116, 'ascii');
+        header.write(padOctal(body.length, 12), 124, 'ascii');
+        header.write(padOctal(Math.floor(now.getTime() / 1000), 12), 136, 'ascii');
+        header.fill(0x20, 148, 156);
+        header.write('0', 156, 'ascii');
+        header.write('ustar\0', 257, 'ascii');
+        header.write('00', 263, 'ascii');
+        let sum = 0;
+        for (let i = 0; i < 512; i++) sum += header[i];
+        header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 'ascii');
+        chunks.push(header, body);
+        const rem = body.length % 512;
+        if (rem !== 0) chunks.push(Buffer.alloc(512 - rem, 0));
+      };
+      const installedApps = appsList.filter((a) => a.installed).map((a) => ({
+        id: a.id, name: a.name, version: a.version, category: a.category,
+        installed: a.installed, status: a.status, port: a.port, image: a.image,
+      }));
+      const bundleEntries = {
+        'kidea-support/manifest.json': {
+          generatedAt: now.toISOString(), product: m.product, version: m.version,
+          hostname: m.hostname, os: process.platform, arch: process.arch, scrubbed: true, preview: true,
+        },
+        'kidea-support/system-metrics.json': m,
+        'kidea-support/diagnosis.json': buildDiagnosis(),
+        'kidea-support/storage-summary.json': { rootDir: NAS_ROOT, pools, shares },
+        'kidea-support/apps-summary.json': installedApps,
+        'kidea-support/fleet-summary.json': { nodes: buildFleetNodes(m), events: fleetState.events || [] },
+        'kidea-support/recent-logs.json': logs,
+        'kidea-support/update-status.json': { version: m.version, helperAvailable: false, preview: true },
+      };
+      for (const [entryName, payload] of Object.entries(bundleEntries)) {
+        addTarEntry(entryName, payload);
+      }
+      chunks.push(Buffer.alloc(1024, 0));
+      const gzData = zlib.gzipSync(Buffer.concat(chunks));
+      const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
+      res.writeHead(200, {
+        ...corsHeaders(req),
+        'Content-Type': 'application/gzip',
+        'Content-Disposition': `attachment; filename="kidea-support-preview-${stamp}.tar.gz"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.end(gzData);
+    }
     if (p === '/api/system/power') {
       if (getCurrentUser(req)?.role !== 'admin') {
         return sendJSON(req, res, 403, { error: 'administrator required' });

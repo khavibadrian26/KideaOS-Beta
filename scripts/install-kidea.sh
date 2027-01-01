@@ -766,8 +766,8 @@ ensure_service_user_and_dirs() {
     useradd --system --user-group --home-dir /var/lib/kidea --shell /usr/sbin/nologin kidea-svc
   fi
 
-  install -d -o kidea-svc -g kidea-svc -m 0700 /var/lib/kidea /var/lib/kidea/nas-storage
-  install -d -o root -g root -m 0755 /mnt/kidea-usb
+  install -d -o kidea-svc -g kidea-svc -m 0700 /var/lib/kidea /var/lib/kidea/nas-storage /var/lib/kidea/apps /var/lib/kidea/system-updates
+  install -d -o root -g root -m 0755 /mnt/kidea-usb /mnt/kidea-pool /opt/kidea /etc/exports.d
   if [[ ! -e /nas && ! -L /nas ]]; then
     ln -s /var/lib/kidea/nas-storage /nas
   fi
@@ -852,6 +852,23 @@ install_samba_service() {
 
   systemctl enable --now smbd.service
   systemctl is-active --quiet smbd.service || die "Samba belum aktif. Periksa systemctl status smbd."
+}
+
+install_storage_and_backup_tools() {
+  log "Memeriksa alat penyimpanan & cadangan opsional (SMART, NFS, RAID/Btrfs, Restic, Rclone)..."
+  apt_update_once
+  local pkg
+  for pkg in smartmontools nfs-kernel-server mdadm btrfs-progs restic rclone; do
+    if ! dpkg -s "$pkg" >/dev/null 2>&1; then
+      if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$pkg"; then
+        warn "Paket opsional '${pkg}' tidak tersedia di repositori ini; melewati."
+      fi
+    fi
+  done
+  install -d -m 0755 /etc/exports.d
+  if systemctl list-unit-files nfs-server.service >/dev/null 2>&1; then
+    systemctl enable --now nfs-server.service >/dev/null 2>&1 || warn "Layanan nfs-server belum aktif di kernel ini."
+  fi
 }
 
 prepare_samba_files() {
@@ -968,8 +985,15 @@ install_payload() {
   fi
   {
     printf 'KIDEA OS %s\n' "${RESOLVED_VERSION:-unknown}"
-    if [[ -n "$build_commit" ]]; then printf 'COMMIT=%s\n' "$build_commit"; fi
-    if [[ -n "$build_time" ]]; then printf 'BUILT_AT=%s\n' "$build_time"; fi
+    printf 'VERSION=%s\n' "${RESOLVED_VERSION:-unknown}"
+    if [[ -n "$build_commit" ]]; then
+      printf 'BUILD_COMMIT=%s\n' "$build_commit"
+      printf 'COMMIT=%s\n' "$build_commit"
+    fi
+    if [[ -n "$build_time" ]]; then
+      printf 'BUILD_TIME=%s\n' "$build_time"
+      printf 'BUILT_AT=%s\n' "$build_time"
+    fi
   } > /etc/kidea-release
 
   configure_systemd_dropins
@@ -987,6 +1011,7 @@ perform_install() {
 
   if [[ "$INSTALL_SAMBA" -eq 1 ]]; then
     install_samba_service
+    install_storage_and_backup_tools
   else
     log "Pemasangan Samba dilewati (--no-samba)."
   fi

@@ -5,6 +5,7 @@ package ai
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"kidead/internal/apps"
@@ -98,6 +99,46 @@ func (d *Doctor) load() {
 			d.cfg.APIKey = saved.APIKey
 		}
 	}
+}
+
+// Reload re-reads ai_config.json from disk (e.g. after full-server restore) under the write mutex.
+func (d *Doctor) Reload() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	data, err := os.ReadFile(d.filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var saved Config
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return fmt.Errorf("ai_config.json tidak valid: %w", err)
+	}
+	next := Config{
+		Provider:  "auto",
+		Model:     "gemini-2.5-flash",
+		OllamaURL: "http://127.0.0.1:11434",
+		OpenAIURL: "https://api.openai.com/v1/chat/completions",
+	}
+	if saved.Provider != "" {
+		next.Provider = saved.Provider
+	}
+	if saved.Model != "" {
+		next.Model = saved.Model
+	}
+	if saved.OllamaURL != "" {
+		next.OllamaURL = strings.TrimRight(saved.OllamaURL, "/")
+	}
+	if saved.OpenAIURL != "" {
+		next.OpenAIURL = saved.OpenAIURL
+	}
+	if saved.APIKey != "" {
+		next.APIKey = strings.TrimSpace(saved.APIKey)
+	}
+	d.cfg = next
+	return nil
 }
 
 func (d *Doctor) saveLocked() {

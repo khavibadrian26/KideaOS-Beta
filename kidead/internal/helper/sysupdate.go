@@ -126,14 +126,41 @@ func readEtcRelease(path string) (version, commit, builtAt string) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
 		if k, v, ok := strings.Cut(line, "="); ok {
+			k = strings.TrimSpace(k)
 			v = strings.Trim(strings.TrimSpace(v), `"'`)
 			switch k {
 			case "VERSION":
+				if v != "" && v != "unknown" {
+					version = v
+				}
+			case "BUILD_COMMIT", "COMMIT":
+				if commit == "" && v != "" {
+					commit = v
+				}
+			case "BUILD_TIME", "BUILT_AT":
+				if builtAt == "" && v != "" {
+					builtAt = v
+				}
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "KIDEA OS "); ok {
+			v := strings.TrimSpace(rest)
+			if version == "" && v != "" && v != "unknown" {
 				version = v
-			case "BUILD_COMMIT":
+			}
+		} else if rest, ok := strings.CutPrefix(line, "Commit "); ok {
+			v := strings.TrimSpace(rest)
+			if commit == "" && v != "" {
 				commit = v
-			case "BUILD_TIME":
+			}
+		} else if rest, ok := strings.CutPrefix(line, "BuildTime "); ok {
+			v := strings.TrimSpace(rest)
+			if builtAt == "" && v != "" {
 				builtAt = v
 			}
 		}
@@ -151,7 +178,7 @@ func writeEtcReleaseAtomic(path, version, commit, builtAt string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content := fmt.Sprintf("VERSION=%s\nBUILD_COMMIT=%s\nBUILD_TIME=%s\n", version, commit, builtAt)
+	content := fmt.Sprintf("KIDEA OS %s\nVERSION=%s\nBUILD_COMMIT=%s\nCOMMIT=%s\nBUILD_TIME=%s\nBUILT_AT=%s\n", version, version, commit, commit, builtAt, builtAt)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
 		return err

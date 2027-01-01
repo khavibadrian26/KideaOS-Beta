@@ -210,6 +210,14 @@ func main() {
 		RestoreAuthDB:  authMgr.RestoreDB,
 		ReloadShares:   nasMgr.ReloadShares,
 		ReloadSettings: settingsMgr.Reload,
+		ReloadExtraState: func() error {
+			return errors.Join(
+				fleetMgr.Reload(),
+				notifyMgr.Reload(),
+				remoteMgr.Reload(),
+				aiDoctor.Reload(),
+			)
+		},
 		SyncSMB: func(ctx context.Context) (bool, []string, string) {
 			seen := make(map[string]bool)
 			var users []string
@@ -224,6 +232,20 @@ func main() {
 			_, syncErr := syncSharesToHelper(ctx, helperClient, nasMgr)
 			synced, warn := syncBestEffortMessage(syncErr)
 			return synced, users, warn
+		},
+		SyncNFS: func(ctx context.Context) (bool, string) {
+			hasNFS := false
+			for _, sh := range nasMgr.GetShares() {
+				if isNFSProtocol(sh.Protocol) {
+					hasNFS = true
+					break
+				}
+			}
+			if !hasNFS {
+				return false, ""
+			}
+			_, syncErr := syncNFSSharesToHelper(ctx, helperClient, nasMgr)
+			return syncBestEffortMessage(syncErr)
 		},
 		ReloadStartApps: appStore.ReloadAndStartRestored,
 		AppControl:      appStore,
@@ -420,6 +442,7 @@ func main() {
 
 	mux.HandleFunc("/api/system/power", requireAuth(newPowerHandler(authMgr, helperClient, collector.AddLog)))
 	mux.HandleFunc("/api/system/update/", requireAuth(newSystemUpdateHandler(*dataDir, authMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/system/support-bundle", requireAuth(newSupportBundleHandler(authMgr, collector, nasMgr, appStore, fleetMgr, aiDoctor, helperClient, collector.AddLog)))
 
 	mux.HandleFunc("/api/system/stream", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)

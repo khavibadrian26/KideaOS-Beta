@@ -234,6 +234,10 @@ fi
 KIDEA_UID="$(awk -F: '$1=="kidea-svc"{print $3}' "$MNT_ROOT/etc/passwd")"
 KIDEA_GID="$(awk -F: '$1=="kidea-svc"{print $4}' "$MNT_ROOT/etc/group")"
 install -d -m 0700 -o "$KIDEA_UID" -g "$KIDEA_GID" "$MNT_ROOT/var/lib/kidea"
+install -d -m 0700 -o "$KIDEA_UID" -g "$KIDEA_GID" "$MNT_ROOT/var/lib/kidea/nas-storage"
+install -d -m 0700 -o "$KIDEA_UID" -g "$KIDEA_GID" "$MNT_ROOT/var/lib/kidea/apps"
+install -d -m 0700 -o "$KIDEA_UID" -g "$KIDEA_GID" "$MNT_ROOT/var/lib/kidea/system-updates"
+install -d -m 0755 "$MNT_ROOT/mnt/kidea-usb" "$MNT_ROOT/mnt/kidea-pool" "$MNT_ROOT/etc/exports.d"
 
 WANTS="$MNT_ROOT/etc/systemd/system/multi-user.target.wants"
 mkdir -p "$WANTS"
@@ -246,8 +250,11 @@ ln -sf /lib/systemd/system/getty@.service "$MNT_ROOT/etc/systemd/system/getty.ta
 
 cat > "$MNT_ROOT/etc/kidea-release" <<EOF
 KIDEA OS ${VERSION}
-Commit ${COMMIT}
-BuildTime ${BUILT_AT}
+VERSION=${VERSION}
+BUILD_COMMIT=${COMMIT}
+COMMIT=${COMMIT}
+BUILD_TIME=${BUILT_AT}
+BUILT_AT=${BUILT_AT}
 Target linux/arm64
 Profil RK3588 ${BOARD} (${BOARD_NAME})
 EOF

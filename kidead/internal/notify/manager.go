@@ -5,6 +5,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"kidead/internal/helperproto"
 	"kidead/internal/system"
@@ -92,6 +93,43 @@ func (m *Manager) load() {
 	}
 	m.cfg = cfg
 	m.history = pf.History
+}
+
+// Reload re-reads notifications.json from disk (e.g. after full-server restore) under the write mutex.
+func (m *Manager) Reload() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	raw, err := os.ReadFile(m.filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var pf persistedFile
+	if err := json.Unmarshal(raw, &pf); err != nil {
+		return fmt.Errorf("notifications.json tidak valid: %w", err)
+	}
+	cfg := pf.Config
+	if cfg.CooldownMinutes <= 0 {
+		cfg.CooldownMinutes = 30
+	}
+	if cfg.Rules.DiskThresholdPct <= 0 || cfg.Rules.DiskThresholdPct > 99 {
+		cfg.Rules.DiskThresholdPct = 85
+	}
+	if cfg.Rules.CPUTempThresholdC <= 0 || cfg.Rules.CPUTempThresholdC > 120 {
+		cfg.Rules.CPUTempThresholdC = 80
+	}
+	if cfg.Ntfy.ServerURL == "" {
+		cfg.Ntfy.ServerURL = "https://ntfy.sh"
+	}
+	if cfg.SMTP.Port <= 0 {
+		cfg.SMTP.Port = 587
+	}
+	m.cfg = cfg
+	m.history = append([]DeliveryRecord(nil), pf.History...)
+	m.lastSent = make(map[string]time.Time)
+	return nil
 }
 
 func (m *Manager) saveLocked() {

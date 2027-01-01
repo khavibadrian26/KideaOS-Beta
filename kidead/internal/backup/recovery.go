@@ -25,6 +25,15 @@ const manifestSuffix = ".recovery.json"
 const restoreStagePrefix = storage.StagingPrefix + "restore-"
 const systemArchivePrefix = "_kidea_system"
 
+var systemStateConfigFiles = []string{
+	"shares.json",
+	"settings.json",
+	"ai_config.json",
+	"fleet.json",
+	"notifications.json",
+	"remote.json",
+}
+
 var backupAppIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 func validBackupAppID(id string) bool {
@@ -134,6 +143,7 @@ type ArchiveRestoreResult struct {
 	RestoredApps       []string `json:"restoredApps,omitempty"`
 	StartedApps        []string `json:"startedApps,omitempty"`
 	SMBSynced          bool     `json:"smbSynced,omitempty"`
+	NFSSynced          bool     `json:"nfsSynced,omitempty"`
 	SMBUsersNeedReset  []string `json:"smbUsersNeedReset,omitempty"`
 	Warnings           []string `json:"warnings,omitempty"`
 }
@@ -475,7 +485,11 @@ func (m *Manager) applyFullSystemRestore(ctx context.Context, stage string, scop
 			}
 
 			settingsRestored := false
-			for _, cfg := range []string{"settings.json", "ai_config.json"} {
+			extraStateRestored := false
+			for _, cfg := range systemStateConfigFiles {
+				if cfg == "shares.json" {
+					continue
+				}
 				cfgSrc := filepath.Join(stateDir, cfg)
 				if cInfo, err := os.Lstat(cfgSrc); err == nil && cInfo.Mode().IsRegular() {
 					cfgDst := filepath.Join(m.dataDir, cfg)
@@ -484,12 +498,19 @@ func (m *Manager) applyFullSystemRestore(ctx context.Context, stage string, scop
 					}
 					if cfg == "settings.json" {
 						settingsRestored = true
+					} else {
+						extraStateRestored = true
 					}
 				}
 			}
 			if settingsRestored && hooks.ReloadSettings != nil {
 				if err := hooks.ReloadSettings(); err != nil {
 					return result, fmt.Errorf("gagal memuat ulang settings.json: %w", err)
+				}
+			}
+			if extraStateRestored && hooks.ReloadExtraState != nil {
+				if err := hooks.ReloadExtraState(); err != nil {
+					result.Warnings = append(result.Warnings, "gagal memuat ulang sebagian state tambahan: "+err.Error())
 				}
 			}
 
@@ -554,11 +575,18 @@ func (m *Manager) applyFullSystemRestore(ctx context.Context, stage string, scop
 		}
 	}
 
-	// 4. Sync SMB shares (non-fatal if helper/Samba is unavailable).
+	// 4. Sync SMB and NFS shares (non-fatal if helper/Samba/NFS is unavailable).
 	if hooks.SyncSMB != nil {
 		synced, usersReset, warn := hooks.SyncSMB(ctx)
 		result.SMBSynced = synced
 		result.SMBUsersNeedReset = usersReset
+		if warn != "" {
+			result.Warnings = append(result.Warnings, warn)
+		}
+	}
+	if hooks.SyncNFS != nil {
+		synced, warn := hooks.SyncNFS(ctx)
+		result.NFSSynced = synced
 		if warn != "" {
 			result.Warnings = append(result.Warnings, warn)
 		}
