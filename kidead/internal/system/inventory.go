@@ -94,11 +94,17 @@ func PhysicalDrives(parent context.Context) []Drive {
 		return cp
 	}
 	drivesCacheMu.Unlock()
+	return PhysicalDrivesFresh(parent)
+}
 
+// PhysicalDrivesFresh queries lsblk directly without returning cached topology,
+// ensuring safety-critical backup media checks always see live mounts and UUIDs.
+func PhysicalDrivesFresh(parent context.Context) []Drive {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	raw, err := exec.CommandContext(ctx, "lsblk", "--json", "--bytes", "--tree", "--output", "NAME,MODEL,TYPE,TRAN,RM,HOTPLUG,LABEL,UUID,SIZE,ROTA,MAJ:MIN,FSTYPE,MOUNTPOINTS").Output()
 	if err != nil {
+		InvalidatePhysicalDrivesCache()
 		return nil
 	}
 	parsed := parseDrives(raw)
@@ -107,6 +113,8 @@ func PhysicalDrives(parent context.Context) []Drive {
 		drivesCache = cloneDrives(parsed)
 		drivesCacheAt = time.Now()
 		drivesCacheMu.Unlock()
+	} else {
+		InvalidatePhysicalDrivesCache()
 	}
 	return parsed
 }

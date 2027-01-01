@@ -114,7 +114,7 @@ func (d diskIndex) inspect(f *os.File, sources []string) (BackupMedia, error) {
 }
 
 func (m *Manager) RecoveryMedia(ctx context.Context) []BackupMedia {
-	index := indexDisks(system.PhysicalDrives(ctx))
+	index := indexDisks(system.PhysicalDrivesFresh(ctx))
 	media := []BackupMedia{}
 	if len(index.mounts) == 0 {
 		return media
@@ -162,7 +162,7 @@ func (media BackupMedia) validate(job BackupJob) error {
 // Hold the mount open for the lifetime of the write so a normal unmount
 // cannot expose a fallback directory on the system disk during the job.
 func (m *Manager) checkBackupMedia(ctx context.Context, target string, job BackupJob, sources []namedDir) (BackupMedia, *os.File, error) {
-	index := indexDisks(system.PhysicalDrives(ctx))
+	index := indexDisks(system.PhysicalDrivesFresh(ctx))
 	mount := index.targetMount(target)
 	if mount == "" {
 		return BackupMedia{}, nil, errors.New("media cadangan belum terpasang atau tidak terdeteksi. Periksa sambungan drive")
