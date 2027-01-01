@@ -42,6 +42,10 @@ type Client interface {
 	SystemUpdateStatus(ctx context.Context) (helperproto.SystemUpdateStatusData, error)
 	SystemUpdateApply(ctx context.Context, params helperproto.SystemUpdateApplyParams) (helperproto.SystemUpdateActionResult, error)
 	SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error)
+	NFSStatus(ctx context.Context) (helperproto.NFSStatusData, error)
+	NFSSync(ctx context.Context, params helperproto.NFSSyncParams) (helperproto.NFSSyncResult, error)
+	PoolCreate(ctx context.Context, params helperproto.PoolCreateParams) (helperproto.PoolActionResult, error)
+	PoolReplaceDisk(ctx context.Context, params helperproto.PoolReplaceDiskParams) (helperproto.PoolActionResult, error)
 }
 
 // UnixClient connects to kidea-helper over a Unix domain socket with short timeouts.
@@ -308,5 +312,29 @@ func (c *UnixClient) SystemUpdateApply(ctx context.Context, params helperproto.S
 func (c *UnixClient) SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error) {
 	var data helperproto.SystemUpdateActionResult
 	err := c.callWithTimeout(ctx, 45*time.Second, helperproto.ActionSystemUpdateRollback, nil, &data)
+	return data, err
+}
+
+func (c *UnixClient) NFSStatus(ctx context.Context) (helperproto.NFSStatusData, error) {
+	var data helperproto.NFSStatusData
+	err := c.call(ctx, helperproto.ActionNFSStatus, nil, &data)
+	return data, err
+}
+
+func (c *UnixClient) NFSSync(ctx context.Context, params helperproto.NFSSyncParams) (helperproto.NFSSyncResult, error) {
+	var data helperproto.NFSSyncResult
+	err := c.call(ctx, helperproto.ActionNFSSync, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) PoolCreate(ctx context.Context, params helperproto.PoolCreateParams) (helperproto.PoolActionResult, error) {
+	var data helperproto.PoolActionResult
+	err := c.callWithTimeout(ctx, 2*time.Minute, helperproto.ActionPoolCreate, params, &data)
+	return data, err
+}
+
+func (c *UnixClient) PoolReplaceDisk(ctx context.Context, params helperproto.PoolReplaceDiskParams) (helperproto.PoolActionResult, error) {
+	var data helperproto.PoolActionResult
+	err := c.callWithTimeout(ctx, 2*time.Minute, helperproto.ActionPoolReplaceDisk, params, &data)
 	return data, err
 }

@@ -275,11 +275,52 @@ export const api = {
     access: string;
     description: string;
     allowedUsers?: string[];
+    nfsClients?: string[];
   }) =>
-    request<ShareConfig & { smbSynced?: boolean; smbError?: string }>('/api/storage/shares', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    request<ShareConfig & { smbSynced?: boolean; smbError?: string; nfsSynced?: boolean; nfsError?: string }>(
+      '/api/storage/shares',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  syncNFSShares: () =>
+    request<{ appliedCount: number; activeExports?: string[]; reloaded: boolean; detail: string }>(
+      '/api/storage/nfs/sync',
+      { method: 'POST' },
+      LONG_TIMEOUT_MS
+    ),
+  createStoragePool: (payload: {
+    name: string;
+    raidLevel: 'raid0' | 'raid1' | 'raid5' | 'raid10';
+    filesystem: 'ext4' | 'btrfs';
+    devices: string[];
+    confirmDestroy: boolean;
+    password: string;
+  }) =>
+    request<{ name: string; arrayDevice: string; mountPath: string; raidLevel: string; filesystem: string; detail: string }>(
+      '/api/storage/pools',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      LONG_TIMEOUT_MS
+    ),
+  replacePoolDisk: (payload: {
+    arrayDevice: string;
+    removeDevice?: string;
+    addDevice: string;
+    confirmDestroy: boolean;
+    password: string;
+  }) =>
+    request<{ arrayDevice: string; detail: string }>(
+      '/api/storage/pools/replace',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      LONG_TIMEOUT_MS
+    ),
   deleteShare: (id: string) =>
     request<{ ok: boolean; smbSynced?: boolean; smbError?: string }>(`/api/storage/shares?id=${encodeURIComponent(id)}`, {
       method: 'DELETE',

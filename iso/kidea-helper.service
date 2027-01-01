@@ -17,7 +17,7 @@ Environment=GOMEMLIMIT=192MiB
 Environment=GOGC=50
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/etc /usr/local/bin -/opt/kidea -/var/lib/samba -/var/cache/samba -/var/lib/kidea/nas-storage -/mnt/kidea-usb -/run/docker.sock
+ReadWritePaths=/etc /usr/local/bin -/opt/kidea -/var/lib/samba -/var/cache/samba -/var/lib/kidea/nas-storage -/mnt/kidea-usb -/mnt/kidea-pool -/run/docker.sock
 ReadOnlyPaths=-/var/lib/kidea/apps -/var/lib/kidea/system-updates -/var/lib/kidea/daemon-ready.json
 ProtectHome=true
 PrivateTmp=true

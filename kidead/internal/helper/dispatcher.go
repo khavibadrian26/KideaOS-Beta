@@ -215,9 +215,9 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 				actTimeout = 90 * time.Second
 			}
 		}
-	} else if req.Action == helperproto.ActionSystemUpdateApply || req.Action == helperproto.ActionSystemUpdateRollback {
-		if actTimeout < 60*time.Second {
-			actTimeout = 60 * time.Second
+	} else if req.Action == helperproto.ActionSystemUpdateApply || req.Action == helperproto.ActionSystemUpdateRollback || req.Action == helperproto.ActionPoolCreate || req.Action == helperproto.ActionPoolReplaceDisk {
+		if actTimeout < 2*time.Minute {
+			actTimeout = 2 * time.Minute
 		}
 	}
 	actCtx, cancel := context.WithTimeout(ctx, actTimeout)
@@ -301,6 +301,26 @@ func (h *Handler) HandleConn(ctx context.Context, conn net.Conn) {
 		}
 	case helperproto.ActionSystemUpdateRollback:
 		result, err = h.executor.SystemUpdateRollback(actCtx)
+	case helperproto.ActionNFSStatus:
+		result, err = h.executor.NFSStatus(actCtx)
+	case helperproto.ActionNFSSync:
+		if req.NFSSync == nil {
+			err = fmt.Errorf("parameter nfs.sync tidak lengkap")
+		} else {
+			result, err = h.executor.NFSSync(actCtx, *req.NFSSync)
+		}
+	case helperproto.ActionPoolCreate:
+		if req.PoolCreate == nil {
+			err = fmt.Errorf("parameter storage.pool.create tidak lengkap")
+		} else {
+			result, err = h.executor.PoolCreate(actCtx, *req.PoolCreate)
+		}
+	case helperproto.ActionPoolReplaceDisk:
+		if req.PoolReplaceDisk == nil {
+			err = fmt.Errorf("parameter storage.pool.replace tidak lengkap")
+		} else {
+			result, err = h.executor.PoolReplaceDisk(actCtx, *req.PoolReplaceDisk)
+		}
 	default:
 		err = fmt.Errorf("aksi tidak dikenal: %s", req.Action)
 	}

@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { canRemoveItem } from '../utils/storageSummary';
 import { api, formatBytes } from '../api';
-import type { BlockDeviceInfo, DiskSMARTData, FileItem, ShareConfig, StorageOverview, StorageVolume } from '../types';
+import type { BlockDeviceInfo, DiskSMARTData, FileItem, PhysicalDrive, ShareConfig, StorageOverview, StorageVolume } from '../types';
 import { DataTable, type ColumnDef } from './ui/DataTable';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { DownloadButton, UploadButton, VolumeCapacityBanner } from './ui/FileTransfers';
@@ -158,7 +158,22 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
     protocol: 'SMB',
     access: 'Read/Write',
     description: '',
+    nfsClientsText: '192.168.0.0/16, 10.0.0.0/8',
   });
+  const [showCreatePool, setShowCreatePool] = useState(false);
+  const [poolForm, setPoolForm] = useState({
+    name: 'nas-pool1',
+    raidLevel: 'raid1' as 'raid0' | 'raid1' | 'raid5' | 'raid10',
+    filesystem: 'ext4' as 'ext4' | 'btrfs',
+    devices: [] as string[],
+    confirmDestroy: false,
+    password: '',
+  });
+  const [poolBusy, setPoolBusy] = useState(false);
+  const [replaceTarget, setReplaceTarget] = useState<{ arrayDevice: string; removeDevice: string } | null>(null);
+  const [replaceAddDev, setReplaceAddDev] = useState('');
+  const [replacePassword, setReplacePassword] = useState('');
+  const [replaceConfirm, setReplaceConfirm] = useState(false);
   const [deleteShareTarget, setDeleteShareTarget] = useState<ShareConfig | null>(null);
   const [smartMap, setSmartMap] = useState<Record<string, DiskSMARTData>>({});
   const [loadingSmart, setLoadingSmart] = useState(false);
@@ -280,17 +295,92 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
     }
     setShareErr(null);
     try {
-      const saved = await api.addShare(shareForm);
-      setShareForm({ name: '', path: '/Shared-Team', protocol: 'SMB', access: 'Read/Write', description: '' });
+      const nfsClients = shareForm.protocol.includes('NFS')
+        ? shareForm.nfsClientsText
+            .split(/[,\s]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined;
+      const saved = await api.addShare({
+        name: shareForm.name.trim(),
+        path: shareForm.path.trim(),
+        protocol: shareForm.protocol,
+        access: shareForm.access,
+        description: shareForm.description.trim(),
+        nfsClients,
+      });
+      setShareForm({
+        name: '',
+        path: '/Shared-Team',
+        protocol: 'SMB',
+        access: 'Read/Write',
+        description: '',
+        nfsClientsText: '192.168.0.0/16, 10.0.0.0/8',
+      });
       setShowAddShare(false);
-      if (saved.smbSynced) {
-        onToast('success', 'Konfigurasi folder disinkronkan ke Samba.');
+      if (saved.smbSynced || saved.nfsSynced) {
+        onToast('success', 'Konfigurasi folder bersama disinkronkan ke layanan host.');
       } else {
-        onToast('info', saved.smbError || 'Folder tersimpan. Sinkronisasi Samba masih diperlukan.');
+        onToast('info', saved.nfsError || saved.smbError || 'Folder tersimpan. Sinkronisasi layanan masih diperlukan.');
       }
       loadOverview();
     } catch (error) {
-      setShareErr(error instanceof Error ? error.message : 'Gagal menyimpan folder SMB.');
+      setShareErr(error instanceof Error ? error.message : 'Gagal menyimpan folder bersama.');
+    }
+  };
+
+  const handleCreatePool = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!poolForm.confirmDestroy || !poolForm.password.trim()) {
+      onToast('error', 'Centang konfirmasi penghapusan disk dan isi kata sandi admin.');
+      return;
+    }
+    setPoolBusy(true);
+    try {
+      const res = await api.createStoragePool(poolForm);
+      onToast('success', res.detail);
+      setShowCreatePool(false);
+      setPoolForm({
+        name: 'nas-pool1',
+        raidLevel: 'raid1',
+        filesystem: 'ext4',
+        devices: [],
+        confirmDestroy: false,
+        password: '',
+      });
+      loadOverview();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Gagal membuat storage pool.');
+    } finally {
+      setPoolBusy(false);
+    }
+  };
+
+  const handleReplacePoolDisk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replaceTarget || !replaceAddDev || !replaceConfirm || !replacePassword.trim()) {
+      onToast('error', 'Pilih disk pengganti, centang konfirmasi, dan masukkan kata sandi admin.');
+      return;
+    }
+    setPoolBusy(true);
+    try {
+      const res = await api.replacePoolDisk({
+        arrayDevice: replaceTarget.arrayDevice,
+        removeDevice: replaceTarget.removeDevice || undefined,
+        addDevice: replaceAddDev,
+        confirmDestroy: replaceConfirm,
+        password: replacePassword,
+      });
+      onToast('success', res.detail);
+      setReplaceTarget(null);
+      setReplaceAddDev('');
+      setReplacePassword('');
+      setReplaceConfirm(false);
+      loadOverview();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Gagal mengganti disk pool.');
+    } finally {
+      setPoolBusy(false);
     }
   };
 
@@ -303,6 +393,18 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
 
   const smbStatus = overview?.smbStatus;
   const smbLive = Boolean(smbStatus?.helperAvailable && smbStatus?.installed && smbStatus?.running);
+  const nfsStatus = overview?.nfsStatus;
+  const nfsLive = Boolean(nfsStatus?.helperAvailable && nfsStatus?.installed && nfsStatus?.running);
+  const unusedPhysicalDisks = useMemo(() => {
+    const drives = overview?.physicalDrives ?? [];
+    const hasAnyMount = (d: PhysicalDrive): boolean => {
+      if ((d.mountpoints ?? []).some((m: string) => Boolean(m && m.trim()))) return true;
+      const walk = (ch?: BlockDeviceInfo[]): boolean =>
+        (ch ?? []).some((c) => (c.mountpoints ?? []).some((m: string) => Boolean(m && m.trim())) || walk(c.children));
+      return walk(d.children);
+    };
+    return drives.filter((d) => !hasAnyMount(d) && !d.rm);
+  }, [overview?.physicalDrives]);
 
   const shareColumns = useMemo<ColumnDef<ShareConfig>[]>(
     () => [
@@ -511,7 +613,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
           {[
             { id: 'volumes', label: showRaid ? 'Volumes & Pools' : 'Volumes & Disk' },
             { id: 'files', label: 'File Browser' },
-            { id: 'shares', label: 'Folder bersama (SMB)' },
+            { id: 'shares', label: 'Folder bersama (SMB & NFS)' },
           ].filter(t => !readOnly || t.id === 'volumes').map((t) => (
             <button
               key={t.id}
@@ -739,22 +841,247 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                 </div>
                 );
               })}
-              {showRaid && overview.pools.map((p) => (
-                <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
-                  <div>
-                    <div className="font-mono font-medium text-[var(--text-primary)]">{p.name}</div>
-                    <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                      {p.raidLevel} · {p.filesystem} · {p.diskCount} disk(s)
+              {showRaid && (
+                <div className="p-4 space-y-3 bg-[var(--bg-inset)]/40">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-medium text-[var(--text-primary)]">
+                        Storage Pool & Multi-Disk RAID ({overview.pools.length})
+                      </div>
+                      <div className="kidea-caption">
+                        Deteksi otomatis Linux mdadm/ZFS. Disk kosong tersedia untuk pool baru: {unusedPhysicalDisks.length}
+                      </div>
                     </div>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        disabled={unusedPhysicalDisks.length < 2}
+                        onClick={() => setShowCreatePool((v) => !v)}
+                        className="kidea-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-xs disabled:opacity-45"
+                        title={
+                          unusedPhysicalDisks.length < 2
+                            ? 'Diperlukan minimal 2 disk fisik kosong (belum ter-mount)'
+                            : 'Buat pool RAID multi-disk baru'
+                        }
+                      >
+                        <Plus className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        <span>Buat Pool RAID</span>
+                      </button>
+                    )}
                   </div>
-                  <div className="font-mono text-[11px] text-[var(--text-secondary)] bg-[var(--bg-inset)] px-2.5 py-1 rounded border border-[var(--border-subtle)]">
-                    {p.mountPath}
-                  </div>
-                  <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[var(--status-success-bg)] text-[var(--status-success)]">
-                    {p.status}
-                  </span>
+
+                  {showCreatePool && !readOnly && (
+                    <form onSubmit={handleCreatePool} className="kidea-panel p-3.5 space-y-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Nama Pool</label>
+                          <input
+                            value={poolForm.name}
+                            onChange={(e) => setPoolForm({ ...poolForm, name: e.target.value })}
+                            className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Level RAID</label>
+                          <select
+                            value={poolForm.raidLevel}
+                            onChange={(e) => setPoolForm({ ...poolForm, raidLevel: e.target.value as 'raid0' | 'raid1' | 'raid5' | 'raid10' })}
+                            className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="raid1">RAID 1 — Mirroring (min. 2 disk)</option>
+                            <option value="raid5">RAID 5 — Paritas Tunggal (min. 3 disk)</option>
+                            <option value="raid10">RAID 10 — Mirror + Stripe (min. 4 disk)</option>
+                            <option value="raid0">RAID 0 — Stripe tanpa redundansi (min. 2 disk)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Filesystem</label>
+                          <select
+                            value={poolForm.filesystem}
+                            onChange={(e) => setPoolForm({ ...poolForm, filesystem: e.target.value as 'ext4' | 'btrfs' })}
+                            className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                          >
+                            <option value="ext4">ext4 (stabil & umum)</option>
+                            <option value="btrfs">Btrfs (snapshot & checksum)</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-[11px] text-[var(--text-secondary)]">Pilih Disk Fisik Kosong:</div>
+                        <div className="flex flex-wrap gap-2">
+                          {unusedPhysicalDisks.map((d) => {
+                            const devPath = d.name.startsWith('/dev/') ? d.name : `/dev/${d.name}`;
+                            const checked = poolForm.devices.includes(devPath);
+                            return (
+                              <label
+                                key={devPath}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--border-default)] bg-[var(--bg-inset)] cursor-pointer font-mono text-[11px]"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    setPoolForm((prev) => ({
+                                      ...prev,
+                                      devices: e.target.checked
+                                        ? [...prev.devices, devPath]
+                                        : prev.devices.filter((x) => x !== devPath),
+                                    }))
+                                  }
+                                />
+                                <span>{devPath}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                        <label className="inline-flex items-center gap-2 text-[11px] text-[var(--status-danger)]">
+                          <input
+                            type="checkbox"
+                            checked={poolForm.confirmDestroy}
+                            onChange={(e) => setPoolForm({ ...poolForm, confirmDestroy: e.target.checked })}
+                          />
+                          <span>Saya paham seluruh isi disk terpilih akan dihapus permanen.</span>
+                        </label>
+                        <input
+                          type="password"
+                          value={poolForm.password}
+                          onChange={(e) => setPoolForm({ ...poolForm, password: e.target.value })}
+                          placeholder="Kata sandi admin untuk konfirmasi"
+                          className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setShowCreatePool(false)} className="kidea-btn-secondary px-3 py-1.5 text-xs">
+                          Batal
+                        </button>
+                        <button type="submit" disabled={poolBusy} className="kidea-btn-primary px-3 py-1.5 text-xs disabled:opacity-45">
+                          {poolBusy ? 'Membuat Pool...' : 'Buat Storage Pool'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {overview.pools.length === 0 ? (
+                    <div className="text-xs text-[var(--text-muted)]">
+                      Belum ada array RAID atau pool multi-disk aktif di host ini. Tambahkan minimal 2 disk fisik kosong untuk membuat RAID 1/5/10.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {overview.pools.map((p) => {
+                        const badgeClass =
+                          p.status === 'online'
+                            ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                            : p.status === 'rebuilding'
+                              ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                              : 'bg-[var(--status-danger-bg)] text-[var(--status-danger)]';
+                        const faulty = (p.members ?? []).find((m) => m.state === 'faulty');
+                        return (
+                          <div key={p.id} className="kidea-panel p-3.5 space-y-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <div className="font-mono font-medium text-[var(--text-primary)]">
+                                  {p.name} {p.arrayDevice ? `(${p.arrayDevice})` : ''}
+                                </div>
+                                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                                  {p.raidLevel} · {p.filesystem} · {p.diskCount} disk
+                                  {p.totalBytes ? ` · terpakai ${(p.usedPercent ?? 0).toFixed(1)}%` : ''}
+                                  {p.rebuildPercent != null ? ` · rebuild ${p.rebuildPercent.toFixed(1)}%` : ''}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-[11px] text-[var(--text-secondary)] bg-[var(--bg-inset)] px-2 py-0.5 rounded border border-[var(--border-subtle)]">
+                                  {p.mountPath}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${badgeClass}`}>
+                                  {p.status}
+                                </span>
+                                {!readOnly && p.degraded && p.arrayDevice?.startsWith('/dev/md') && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setReplaceTarget({
+                                        arrayDevice: p.arrayDevice!,
+                                        removeDevice: faulty?.device || '',
+                                      })
+                                    }
+                                    className="kidea-btn-primary px-2.5 py-1 text-[11px]"
+                                  >
+                                    Ganti Disk
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {p.members && p.members.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {p.members.map((m) => (
+                                  <span
+                                    key={`${m.device}-${m.slot}`}
+                                    className="font-mono text-[10px] px-2 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                                  >
+                                    {m.device} [{m.state}]
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {p.detail && <div className="text-[11px] text-[var(--text-muted)]">{p.detail}</div>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {replaceTarget && !readOnly && (
+                    <form onSubmit={handleReplacePoolDisk} className="kidea-panel p-3.5 space-y-2.5 text-xs border-[var(--status-warning)]">
+                      <div className="font-medium text-[var(--text-primary)]">
+                        Ganti Disk pada {replaceTarget.arrayDevice}
+                        {replaceTarget.removeDevice ? ` (melepas ${replaceTarget.removeDevice})` : ''}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <select
+                          value={replaceAddDev}
+                          onChange={(e) => setReplaceAddDev(e.target.value)}
+                          className="kidea-input px-2.5 py-1.5 text-xs font-mono"
+                        >
+                          <option value="">-- Pilih disk pengganti kosong --</option>
+                          {unusedPhysicalDisks.map((d) => {
+                            const devPath = d.name.startsWith('/dev/') ? d.name : `/dev/${d.name}`;
+                            return (
+                              <option key={devPath} value={devPath}>
+                                {devPath}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <input
+                          type="password"
+                          value={replacePassword}
+                          onChange={(e) => setReplacePassword(e.target.value)}
+                          placeholder="Kata sandi admin"
+                          className="kidea-input px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <label className="inline-flex items-center gap-2 text-[11px] text-[var(--status-danger)]">
+                        <input
+                          type="checkbox"
+                          checked={replaceConfirm}
+                          onChange={(e) => setReplaceConfirm(e.target.checked)}
+                        />
+                        <span>Konfirmasi disk pengganti akan disinkronkan ulang ke array RAID.</span>
+                      </label>
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setReplaceTarget(null)} className="kidea-btn-secondary px-3 py-1 text-xs">
+                          Batal
+                        </button>
+                        <button type="submit" disabled={poolBusy} className="kidea-btn-primary px-3 py-1 text-xs">
+                          Mulai Rebuild Disk
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
-              ))}
+              )}
             </div>
           </div>
           )}
@@ -887,13 +1214,19 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
             <span className="text-xs text-[var(--text-secondary)] inline-flex items-center gap-2">
               <Share2 className="w-4 h-4 text-[var(--text-muted)]" strokeWidth={1.5} />
               <span>
-                Berbagi folder melalui SMB ·{' '}
+                Berbagi folder melalui SMB & NFS ·{' '}
                 {smbLive
                   ? `Samba aktif (${smbStatus?.shareCount ?? 0} share)`
-                  : smbStatus?.detail || 'Layanan SMB belum aktif'}
+                  : smbStatus?.detail || 'SMB belum aktif'}
+                {' · '}
+                {nfsLive
+                  ? `NFS aktif (${nfsStatus?.exportCount ?? 0} ekspor)`
+                  : nfsStatus?.installed
+                    ? 'NFS terpasang (belum aktif)'
+                    : 'NFS belum terpasang'}
               </span>
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {smbStatus?.helperAvailable && smbStatus?.installed && (
                 <button
                   type="button"
@@ -910,6 +1243,24 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                 >
                   <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
                   <span>Sync SMB</span>
+                </button>
+              )}
+              {nfsStatus?.helperAvailable && nfsStatus?.installed && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await api.syncNFSShares();
+                      onToast('success', res.detail || 'Ekspor NFS disinkronkan via exportfs.');
+                      loadOverview();
+                    } catch (e) {
+                      onToast('error', e instanceof Error ? e.message : 'Gagal sinkronisasi NFS.');
+                    }
+                  }}
+                  className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  <span>Sync NFS</span>
                 </button>
               )}
               <button
@@ -929,7 +1280,7 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                   {shareErr}
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                 <div>
                   <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Share Name *</label>
                   <input
@@ -948,6 +1299,18 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                   />
                 </div>
                 <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Protokol</label>
+                  <select
+                    value={shareForm.protocol}
+                    onChange={(e) => setShareForm({ ...shareForm, protocol: e.target.value })}
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="SMB">SMB (Windows / macOS / HP)</option>
+                    <option value="NFS">NFS (Linux / Proxmox / Server)</option>
+                    <option value="SMB + NFS">SMB + NFS</option>
+                  </select>
+                </div>
+                <div>
                   <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Access</label>
                   <select
                     value={shareForm.access}
@@ -962,24 +1325,48 @@ export const StorageView: React.FC<StorageViewProps> = ({ compact, onToast, read
                   Save Share
                 </button>
               </div>
+              {shareForm.protocol.includes('NFS') && (
+                <div>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                    Subnet / IP Klien NFS yang Diizinkan (dipisah koma, hindari *)
+                  </label>
+                  <input
+                    value={shareForm.nfsClientsText}
+                    onChange={(e) => setShareForm({ ...shareForm, nfsClientsText: e.target.value })}
+                    placeholder="192.168.1.0/24, 10.0.0.0/8"
+                    className="kidea-input w-full px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </div>
+              )}
             </form>
           )}
 
           <DataTable
-            data={(overview.shares ?? []).filter(share => !share.protocol || share.protocol.toUpperCase().includes('SMB'))}
+            data={overview.shares ?? []}
             columns={shareColumns}
             rowKey={(s) => s.id}
             compact={compact}
             searchPlaceholder="Filter shares..."
             renderExpandedRow={(s) => (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
                 <div>
                   <span className="text-[var(--text-muted)]">SMB di Windows</span>
                   <div className="font-mono text-[var(--text-primary)] mt-0.5">{s.mountWin}</div>
                 </div>
                 <div>
-                  <span className="text-[var(--text-muted)]">SMB di macOS dan Linux</span>
+                  <span className="text-[var(--text-muted)]">SMB di macOS</span>
                   <div className="font-mono text-[var(--text-primary)] mt-0.5">{s.mountMac}</div>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)]">
+                    {s.protocol.toUpperCase().includes('NFS') ? 'Mount NFS di Linux' : 'Mount CIFS di Linux'}
+                  </span>
+                  <div className="font-mono text-[var(--text-primary)] mt-0.5 break-all">{s.mountLinux}</div>
+                  {s.nfsClients && s.nfsClients.length > 0 && (
+                    <div className="text-[10px] text-[var(--text-muted)] mt-1">
+                      Klien NFS: {s.nfsClients.join(', ')}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

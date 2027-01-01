@@ -122,6 +122,7 @@ export interface ShareConfig {
   access: string;
   enabled: boolean;
   allowedUsers?: string[];
+  nfsClients?: string[];
   mountWin: string;
   mountMac: string;
   mountLinux: string;
@@ -138,14 +139,38 @@ export interface SMBRuntimeStatus {
   detail: string;
 }
 
+export interface NFSRuntimeStatus {
+  helperAvailable: boolean;
+  installed: boolean;
+  running: boolean;
+  exportCount: number;
+  activeExports?: string[];
+  detail: string;
+}
+
+export interface PoolMember {
+  device: string;
+  state: 'active' | 'degraded' | 'spare' | 'faulty' | string;
+  slot: number;
+}
+
 export interface StoragePool {
   id: string;
   name: string;
+  arrayDevice?: string;
   raidLevel: string;
   filesystem: string;
-  status: string;
+  status: 'online' | 'degraded' | 'rebuilding' | 'inactive' | string;
   diskCount: number;
   mountPath: string;
+  members?: PoolMember[];
+  totalBytes?: number;
+  usedBytes?: number;
+  freeBytes?: number;
+  usedPercent?: number;
+  degraded?: boolean;
+  rebuildPercent?: number | null;
+  detail?: string;
 }
 
 export interface StorageVolume {
@@ -456,6 +481,7 @@ export interface StorageOverview {
   shares: ShareConfig[];
   rootDir: string;
   smbStatus?: SMBRuntimeStatus;
+  nfsStatus?: NFSRuntimeStatus;
   capabilities?: HostCapabilities;
 }
 

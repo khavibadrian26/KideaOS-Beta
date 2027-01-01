@@ -1535,6 +1535,14 @@ const server = http.createServer(async (req, res) => {
           smbUsers: [],
           detail: 'Mode Preview Windows: kidea-helper dan Samba (smbd) tidak berjalan di runtime ini.',
         },
+        nfsStatus: {
+          helperAvailable: false,
+          installed: false,
+          running: false,
+          exportCount: 0,
+          activeExports: [],
+          detail: 'Mode Preview: kidea-helper dan nfs-kernel-server hanya tersedia pada instalasi KIDEA OS Linux.',
+        },
       });
     }
 
@@ -1659,9 +1667,18 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    if (p === '/api/storage/smb-users' || p === '/api/storage/shares/sync') {
+    if (
+      p === '/api/storage/smb-users' ||
+      p === '/api/storage/shares/sync' ||
+      p === '/api/storage/nfs/sync' ||
+      p === '/api/storage/pools' ||
+      p === '/api/storage/pools/replace'
+    ) {
+      if (p === '/api/storage/pools' && req.method === 'GET') {
+        return sendJSON(req, res, 200, { pools });
+      }
       return sendJSON(req, res, 503, {
-        error: 'Mode Preview Windows: kidea-helper dan Samba (smbd) tidak tersedia di runtime ini.',
+        error: 'Mode Preview: operasi kidea-helper (SMB/NFS/RAID Pool) hanya tersedia pada instalasi KIDEA OS Linux.',
       });
     }
 

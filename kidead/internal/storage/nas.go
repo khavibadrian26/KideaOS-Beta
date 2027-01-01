@@ -38,20 +38,36 @@ type ShareConfig struct {
 	Access       string   `json:"access"`   // Read/Write, Read-Only
 	Enabled      bool     `json:"enabled"`
 	AllowedUsers []string `json:"allowedUsers,omitempty"`
+	NFSClients   []string `json:"nfsClients,omitempty"`
 	MountWin     string   `json:"mountWin"`
 	MountMac     string   `json:"mountMac"`
 	MountLinux   string   `json:"mountLinux"`
 	Description  string   `json:"description"`
 }
 
+type PoolMember struct {
+	Device string `json:"device"`
+	State  string `json:"state"` // active, degraded, spare, faulty
+	Slot   int    `json:"slot"`
+}
+
 type StoragePool struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	RaidLevel  string `json:"raidLevel"`
-	Filesystem string `json:"filesystem"`
-	Status     string `json:"status"`
-	DiskCount  int    `json:"diskCount"`
-	MountPath  string `json:"mountPath"`
+	ID             string       `json:"id"`
+	Name           string       `json:"name"`
+	ArrayDevice    string       `json:"arrayDevice,omitempty"`
+	RaidLevel      string       `json:"raidLevel"`
+	Filesystem     string       `json:"filesystem"`
+	Status         string       `json:"status"` // online, degraded, rebuilding, inactive
+	DiskCount      int          `json:"diskCount"`
+	MountPath      string       `json:"mountPath"`
+	Members        []PoolMember `json:"members,omitempty"`
+	TotalBytes     uint64       `json:"totalBytes,omitempty"`
+	UsedBytes      uint64       `json:"usedBytes,omitempty"`
+	FreeBytes      uint64       `json:"freeBytes,omitempty"`
+	UsedPercent    float64      `json:"usedPercent,omitempty"`
+	Degraded       bool         `json:"degraded,omitempty"`
+	RebuildPercent *float64     `json:"rebuildPercent,omitempty"`
+	Detail         string       `json:"detail,omitempty"`
 }
 
 type Manager struct {
@@ -372,38 +388,75 @@ func (m *Manager) AddShare(name, path, protocol, access, desc string) ShareConfi
 }
 
 func (m *Manager) AddShareWithUsers(name, path, protocol, access, desc string, allowedUsers []string) ShareConfig {
+	return m.AddShareFull(name, path, protocol, access, desc, allowedUsers, nil)
+}
+
+func defaultNFSClients() []string {
+	return []string{"192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"}
+}
+
+func (m *Manager) AddShareFull(name, sharePath, protocol, access, desc string, allowedUsers, nfsClients []string) ShareConfig {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cleanName := strings.TrimSpace(name)
 	if cleanName == "" {
 		cleanName = fmt.Sprintf("Share-%d", time.Now().Unix()%1000)
 	}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
+	if !strings.HasPrefix(sharePath, "/") {
+		sharePath = "/" + sharePath
 	}
-	_ = m.CreateFolder(path)
+	_ = m.CreateFolder(sharePath)
 	if protocol == "" {
 		protocol = "SMB"
 	}
 	if access == "" {
 		access = "Read/Write"
 	}
+	upperProto := strings.ToUpper(strings.TrimSpace(protocol))
+	hasNFS := strings.Contains(upperProto, "NFS")
+	var clients []string
+	if hasNFS {
+		clients = normalizeShareUsers(nfsClients)
+		if len(clients) == 0 {
+			clients = defaultNFSClients()
+		}
+	}
+	mountLinux := fmt.Sprintf("sudo mount -t cifs //kidea.local/%s /mnt/%s -o username=<user>", cleanName, strings.ToLower(cleanName))
+	if hasNFS {
+		exportTarget := filepath.ToSlash(filepath.Join(m.rootDir, strings.TrimPrefix(sharePath, "/")))
+		mountLinux = fmt.Sprintf("sudo mount -t nfs kidea.local:%s /mnt/%s", exportTarget, strings.ToLower(cleanName))
+	}
 	s := ShareConfig{
 		ID:           fmt.Sprintf("share-%d", time.Now().UnixNano()),
 		Name:         cleanName,
-		Path:         path,
+		Path:         sharePath,
 		Protocol:     protocol,
 		Access:       access,
 		Enabled:      true,
 		AllowedUsers: normalizeShareUsers(allowedUsers),
+		NFSClients:   clients,
 		MountWin:     fmt.Sprintf(`\\kidea.local\%s`, cleanName),
 		MountMac:     fmt.Sprintf("smb://kidea.local/%s", cleanName),
-		MountLinux:   fmt.Sprintf("sudo mount -t cifs //kidea.local/%s /mnt/%s -o username=<user>", cleanName, strings.ToLower(cleanName)),
+		MountLinux:   mountLinux,
 		Description:  desc,
 	}
 	m.shares = append(m.shares, s)
 	m.saveSharesLocked()
 	return s
+}
+
+func (m *Manager) UpdateShareNFSClients(id string, clients []string) (*ShareConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.shares {
+		if m.shares[i].ID == id {
+			m.shares[i].NFSClients = normalizeShareUsers(clients)
+			cp := m.shares[i]
+			m.saveSharesLocked()
+			return &cp, nil
+		}
+	}
+	return nil, fmt.Errorf("share not found")
 }
 
 func (m *Manager) UpdateShareUsers(id string, allowedUsers []string) (*ShareConfig, error) {
@@ -434,10 +487,25 @@ func (m *Manager) DeleteShare(id string) error {
 }
 
 func (m *Manager) GetPools() []StoragePool {
+	discovered := discoverHostPools()
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-	out := make([]StoragePool, len(m.pools))
-	copy(out, m.pools)
+	manual := make([]StoragePool, len(m.pools))
+	copy(manual, m.pools)
+	m.mu.RUnlock()
+	if len(discovered) == 0 {
+		return manual
+	}
+	seen := make(map[string]bool, len(discovered))
+	out := make([]StoragePool, 0, len(discovered)+len(manual))
+	for _, p := range discovered {
+		seen[p.ID] = true
+		out = append(out, p)
+	}
+	for _, p := range manual {
+		if !seen[p.ID] {
+			out = append(out, p)
+		}
+	}
 	return out
 }
 

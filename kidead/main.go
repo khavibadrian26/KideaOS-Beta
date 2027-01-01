@@ -559,6 +559,7 @@ func main() {
 			"shares":         shares,
 			"rootDir":        nasMgr.RootDir(),
 			"smbStatus":      querySMBStatus(r.Context(), helperClient),
+			"nfsStatus":      queryNFSStatus(r.Context(), helperClient),
 			"capabilities":   collector.Capabilities(),
 		})
 	}))
@@ -569,6 +570,9 @@ func main() {
 
 	mux.HandleFunc("/api/storage/shares", requireAuth(newSharesHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
 	mux.HandleFunc("/api/storage/shares/sync", requireAuth(newSharesSyncHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/nfs/sync", requireAuth(newNFSSyncHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/pools", requireAuth(newStoragePoolsHandler(authMgr, nasMgr, helperClient, collector.AddLog)))
+	mux.HandleFunc("/api/storage/pools/replace", requireAuth(newStoragePoolReplaceHandler(authMgr, helperClient, collector.AddLog)))
 	mux.HandleFunc("/api/storage/smb-users", requireAuth(newSMBUsersHandler(authMgr, helperClient, collector.AddLog)))
 	mux.HandleFunc("/api/storage/smart", requireAuth(newSmartHandler(helperClient, func(d helperproto.DiskSMARTData) {
 		notifyMgr.AlertSMARTFailure(bgCtx, d)

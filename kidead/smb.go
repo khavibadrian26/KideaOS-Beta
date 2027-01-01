@@ -119,6 +119,8 @@ type shareWithSyncStatus struct {
 	storage.ShareConfig
 	SMBSynced bool   `json:"smbSynced"`
 	SMBError  string `json:"smbError,omitempty"`
+	NFSSynced bool   `json:"nfsSynced,omitempty"`
+	NFSError  string `json:"nfsError,omitempty"`
 }
 
 func syncBestEffortMessage(err error) (bool, string) {
@@ -162,6 +164,7 @@ func newSharesHandler(
 				Access       string   `json:"access"`
 				Description  string   `json:"description"`
 				AllowedUsers []string `json:"allowedUsers"`
+				NFSClients   []string `json:"nfsClients"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
 				writeErr(w, http.StatusBadRequest, "invalid json")
@@ -176,11 +179,41 @@ func newSharesHandler(
 				}
 				_, syncErr := syncSharesToHelper(r.Context(), helperClient, nasMgr)
 				synced, errMsg := syncBestEffortMessage(syncErr)
-				addLog("INFO", "storage-nas", fmt.Sprintf("Toggled share %s -> enabled=%v (smbSynced=%v)", s.Name, s.Enabled, synced))
+				nfsSynced, nfsErrMsg := false, ""
+				if isNFSProtocol(s.Protocol) {
+					_, nErr := syncNFSSharesToHelper(r.Context(), helperClient, nasMgr)
+					nfsSynced, nfsErrMsg = syncBestEffortMessage(nErr)
+				}
+				addLog("INFO", "storage-nas", fmt.Sprintf("Toggled share %s -> enabled=%v (smbSynced=%v, nfsSynced=%v)", s.Name, s.Enabled, synced, nfsSynced))
 				writeJSON(w, http.StatusOK, shareWithSyncStatus{
 					ShareConfig: *s,
 					SMBSynced:   synced,
 					SMBError:    errMsg,
+					NFSSynced:   nfsSynced,
+					NFSError:    nfsErrMsg,
+				})
+				return
+			}
+
+			if req.Action == "update-nfs-clients" {
+				for _, c := range req.NFSClients {
+					if err := helperproto.ValidateNFSClient(c); err != nil {
+						writeErr(w, http.StatusBadRequest, err.Error())
+						return
+					}
+				}
+				s, err := nasMgr.UpdateShareNFSClients(req.ID, req.NFSClients)
+				if err != nil {
+					writeErr(w, http.StatusNotFound, err.Error())
+					return
+				}
+				_, nErr := syncNFSSharesToHelper(r.Context(), helperClient, nasMgr)
+				nfsSynced, nfsErrMsg := syncBestEffortMessage(nErr)
+				addLog("INFO", "storage-nfs", fmt.Sprintf("Updated NFS clients for share %s (%d clients, nfsSynced=%v)", s.Name, len(s.NFSClients), nfsSynced))
+				writeJSON(w, http.StatusOK, shareWithSyncStatus{
+					ShareConfig: *s,
+					NFSSynced:   nfsSynced,
+					NFSError:    nfsErrMsg,
 				})
 				return
 			}
@@ -218,21 +251,39 @@ func newSharesHandler(
 					return
 				}
 			}
-			if isSMBProtocol(req.Protocol) && strings.TrimSpace(req.Name) != "" {
+			if isNFSProtocol(req.Protocol) {
+				for _, c := range req.NFSClients {
+					if err := helperproto.ValidateNFSClient(c); err != nil {
+						writeErr(w, http.StatusBadRequest, err.Error())
+						return
+					}
+				}
+			}
+			if (isSMBProtocol(req.Protocol) || isNFSProtocol(req.Protocol)) && strings.TrimSpace(req.Name) != "" {
 				if err := helperproto.ValidateSMBShareName(strings.TrimSpace(req.Name)); err != nil {
 					writeErr(w, http.StatusBadRequest, err.Error())
 					return
 				}
 			}
 
-			s := nasMgr.AddShareWithUsers(req.Name, req.Path, req.Protocol, req.Access, req.Description, allowed)
-			_, syncErr := syncSharesToHelper(r.Context(), helperClient, nasMgr)
-			synced, errMsg := syncBestEffortMessage(syncErr)
-			addLog("INFO", "storage-nas", fmt.Sprintf("Added NAS share %s (%s, smbSynced=%v)", s.Name, s.Protocol, synced))
+			s := nasMgr.AddShareFull(req.Name, req.Path, req.Protocol, req.Access, req.Description, allowed, req.NFSClients)
+			synced, errMsg := false, ""
+			if isSMBProtocol(s.Protocol) {
+				_, syncErr := syncSharesToHelper(r.Context(), helperClient, nasMgr)
+				synced, errMsg = syncBestEffortMessage(syncErr)
+			}
+			nfsSynced, nfsErrMsg := false, ""
+			if isNFSProtocol(s.Protocol) {
+				_, nErr := syncNFSSharesToHelper(r.Context(), helperClient, nasMgr)
+				nfsSynced, nfsErrMsg = syncBestEffortMessage(nErr)
+			}
+			addLog("INFO", "storage-nas", fmt.Sprintf("Added NAS share %s (%s, smbSynced=%v, nfsSynced=%v)", s.Name, s.Protocol, synced, nfsSynced))
 			writeJSON(w, http.StatusOK, shareWithSyncStatus{
 				ShareConfig: s,
 				SMBSynced:   synced,
 				SMBError:    errMsg,
+				NFSSynced:   nfsSynced,
+				NFSError:    nfsErrMsg,
 			})
 
 		case http.MethodDelete:
@@ -243,11 +294,15 @@ func newSharesHandler(
 			}
 			_, syncErr := syncSharesToHelper(r.Context(), helperClient, nasMgr)
 			synced, errMsg := syncBestEffortMessage(syncErr)
-			addLog("WARN", "storage-nas", fmt.Sprintf("Removed NAS share %s (smbSynced=%v)", id, synced))
+			_, nErr := syncNFSSharesToHelper(r.Context(), helperClient, nasMgr)
+			nfsSynced, nfsErrMsg := syncBestEffortMessage(nErr)
+			addLog("WARN", "storage-nas", fmt.Sprintf("Removed NAS share %s (smbSynced=%v, nfsSynced=%v)", id, synced, nfsSynced))
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":        true,
 				"smbSynced": synced,
 				"smbError":  errMsg,
+				"nfsSynced": nfsSynced,
+				"nfsError":  nfsErrMsg,
 			})
 
 		default:

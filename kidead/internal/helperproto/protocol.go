@@ -89,6 +89,9 @@ type ValidatedRequest struct {
 	TailscaleUp       *TailscaleUpParams
 	AppComposeExec    *AppComposeExecParams
 	SystemUpdateApply *SystemUpdateApplyParams
+	NFSSync           *NFSSyncParams
+	PoolCreate        *PoolCreateParams
+	PoolReplaceDisk   *PoolReplaceDiskParams
 }
 
 // ValidateServiceUnit checks exact unit identity against the fixed allowlist.
@@ -133,7 +136,7 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 	}
 
 	switch req.Action {
-	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus, ActionTailscaleStatus, ActionTailscaleDown, ActionAppDockerStatus, ActionSystemUpdateStatus, ActionSystemUpdateRollback:
+	case ActionHelperPing, ActionSystemInfoPrivileged, ActionPowerReboot, ActionPowerShutdown, ActionSMBStatus, ActionNFSStatus, ActionTailscaleStatus, ActionTailscaleDown, ActionAppDockerStatus, ActionSystemUpdateStatus, ActionSystemUpdateRollback:
 		p := bytes.TrimSpace(req.Params)
 		if len(p) > 0 && !bytes.Equal(p, []byte("null")) {
 			var empty EmptyParams
@@ -285,6 +288,48 @@ func DecodeAndValidateRequest(r io.Reader) (ValidatedRequest, error) {
 		}
 		return ValidatedRequest{Action: req.Action, SystemUpdateApply: &sp}, nil
 
+	case ActionNFSSync:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter 'exports' wajib diisi untuk nfs.sync")
+		}
+		var np NFSSyncParams
+		if err := decodeStrictJSON(p, &np); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter nfs.sync tidak valid: %w", err)
+		}
+		if err := ValidateNFSSyncParams(&np); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, NFSSync: &np}, nil
+
+	case ActionPoolCreate:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter storage.pool.create wajib diisi")
+		}
+		var pp PoolCreateParams
+		if err := decodeStrictJSON(p, &pp); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter storage.pool.create tidak valid: %w", err)
+		}
+		if err := ValidatePoolCreateParams(pp); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, PoolCreate: &pp}, nil
+
+	case ActionPoolReplaceDisk:
+		p := bytes.TrimSpace(req.Params)
+		if len(p) == 0 || bytes.Equal(p, []byte("null")) {
+			return ValidatedRequest{}, errors.New("parameter storage.pool.replace wajib diisi")
+		}
+		var rp PoolReplaceDiskParams
+		if err := decodeStrictJSON(p, &rp); err != nil {
+			return ValidatedRequest{}, fmt.Errorf("parameter storage.pool.replace tidak valid: %w", err)
+		}
+		if err := ValidatePoolReplaceDiskParams(rp); err != nil {
+			return ValidatedRequest{}, err
+		}
+		return ValidatedRequest{Action: req.Action, PoolReplaceDisk: &rp}, nil
+
 	default:
 		return ValidatedRequest{}, fmt.Errorf("aksi tidak dikenal: %q", req.Action)
 	}
@@ -344,6 +389,18 @@ func SummarizeParams(v ValidatedRequest) string {
 	case ActionSystemUpdateApply:
 		if v.SystemUpdateApply != nil {
 			return fmt.Sprintf("archive=%s version=%s", v.SystemUpdateApply.ArchiveName, v.SystemUpdateApply.TargetVersion)
+		}
+	case ActionNFSSync:
+		if v.NFSSync != nil {
+			return fmt.Sprintf("exports=%d", len(v.NFSSync.Exports))
+		}
+	case ActionPoolCreate:
+		if v.PoolCreate != nil {
+			return fmt.Sprintf("pool=%s raid=%s disks=%d", v.PoolCreate.Name, v.PoolCreate.RaidLevel, len(v.PoolCreate.Devices))
+		}
+	case ActionPoolReplaceDisk:
+		if v.PoolReplaceDisk != nil {
+			return fmt.Sprintf("array=%s add=%s", v.PoolReplaceDisk.ArrayDevice, v.PoolReplaceDisk.AddDevice)
 		}
 	}
 	return "-"

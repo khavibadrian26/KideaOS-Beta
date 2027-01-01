@@ -37,6 +37,10 @@ type Executor interface {
 	SystemUpdateStatus(ctx context.Context) (helperproto.SystemUpdateStatusData, error)
 	SystemUpdateApply(ctx context.Context, params helperproto.SystemUpdateApplyParams) (helperproto.SystemUpdateActionResult, error)
 	SystemUpdateRollback(ctx context.Context) (helperproto.SystemUpdateActionResult, error)
+	NFSStatus(ctx context.Context) (helperproto.NFSStatusData, error)
+	NFSSync(ctx context.Context, params helperproto.NFSSyncParams) (helperproto.NFSSyncResult, error)
+	PoolCreate(ctx context.Context, params helperproto.PoolCreateParams) (helperproto.PoolActionResult, error)
+	PoolReplaceDisk(ctx context.Context, params helperproto.PoolReplaceDiskParams) (helperproto.PoolActionResult, error)
 }
 
 // ResolveSystemdUnit maps allowlisted short names to exact systemd unit names.
@@ -272,5 +276,56 @@ func (d *DryRunExecutor) SystemUpdateRollback(ctx context.Context) (helperproto.
 		Scheduled:       false,
 		DelaySeconds:    1,
 		Detail:          "dry-run: rollback sistem disimulasikan tanpa mengubah host",
+	}, nil
+}
+
+func (d *DryRunExecutor) NFSStatus(ctx context.Context) (helperproto.NFSStatusData, error) {
+	return helperproto.NFSStatusData{
+		Installed:   false,
+		Running:     false,
+		ExportCount: 0,
+		Detail:      "dry-run: pemeriksaan status NFS disimulasikan",
+	}, nil
+}
+
+func (d *DryRunExecutor) NFSSync(ctx context.Context, params helperproto.NFSSyncParams) (helperproto.NFSSyncResult, error) {
+	if err := helperproto.ValidateNFSSyncParams(&params); err != nil {
+		return helperproto.NFSSyncResult{}, err
+	}
+	var names []string
+	for _, ex := range params.Exports {
+		if ex.Enabled && len(ex.AllowedClients) > 0 {
+			names = append(names, ex.Name)
+		}
+	}
+	return helperproto.NFSSyncResult{
+		AppliedCount:  len(names),
+		ActiveExports: names,
+		Reloaded:      false,
+		Detail:        fmt.Sprintf("dry-run: %d ekspor NFS divalidasi tanpa mengubah /etc/exports.d", len(names)),
+	}, nil
+}
+
+func (d *DryRunExecutor) PoolCreate(ctx context.Context, params helperproto.PoolCreateParams) (helperproto.PoolActionResult, error) {
+	if err := helperproto.ValidatePoolCreateParams(params); err != nil {
+		return helperproto.PoolActionResult{}, err
+	}
+	return helperproto.PoolActionResult{
+		Name:        params.Name,
+		ArrayDevice: "/dev/md/" + params.Name,
+		MountPath:   helperproto.DefaultPoolMountRoot + "/" + params.Name,
+		RaidLevel:   params.RaidLevel,
+		Filesystem:  params.Filesystem,
+		Detail:      fmt.Sprintf("dry-run: pembuatan pool %s (%s/%s, %d disk) disimulasikan", params.Name, params.RaidLevel, params.Filesystem, len(params.Devices)),
+	}, nil
+}
+
+func (d *DryRunExecutor) PoolReplaceDisk(ctx context.Context, params helperproto.PoolReplaceDiskParams) (helperproto.PoolActionResult, error) {
+	if err := helperproto.ValidatePoolReplaceDiskParams(params); err != nil {
+		return helperproto.PoolActionResult{}, err
+	}
+	return helperproto.PoolActionResult{
+		ArrayDevice: params.ArrayDevice,
+		Detail:      fmt.Sprintf("dry-run: penggantian disk %s pada %s disimulasikan", params.AddDevice, params.ArrayDevice),
 	}, nil
 }

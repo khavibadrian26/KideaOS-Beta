@@ -151,6 +151,26 @@ func (f *fakeExecutor) SystemUpdateRollback(ctx context.Context) (helperproto.Sy
 	return helperproto.SystemUpdateActionResult{Action: "rollback", TargetVersion: "0.5.0-beta.1", Scheduled: true, DelaySeconds: 1}, nil
 }
 
+func (f *fakeExecutor) NFSStatus(ctx context.Context) (helperproto.NFSStatusData, error) {
+	f.record(helperproto.ActionNFSStatus)
+	return helperproto.NFSStatusData{Installed: true, Running: true, ExportCount: 1, Detail: "aktif (fakeExecutor)"}, nil
+}
+
+func (f *fakeExecutor) NFSSync(ctx context.Context, params helperproto.NFSSyncParams) (helperproto.NFSSyncResult, error) {
+	f.record(helperproto.ActionNFSSync)
+	return helperproto.NFSSyncResult{AppliedCount: len(params.Exports), Reloaded: true, Detail: "ok (fakeExecutor)"}, nil
+}
+
+func (f *fakeExecutor) PoolCreate(ctx context.Context, params helperproto.PoolCreateParams) (helperproto.PoolActionResult, error) {
+	f.record(helperproto.ActionPoolCreate)
+	return helperproto.PoolActionResult{Name: params.Name, ArrayDevice: "/dev/md/" + params.Name, MountPath: helperproto.DefaultPoolMountRoot + "/" + params.Name, RaidLevel: params.RaidLevel, Filesystem: params.Filesystem, Detail: "ok (fakeExecutor)"}, nil
+}
+
+func (f *fakeExecutor) PoolReplaceDisk(ctx context.Context, params helperproto.PoolReplaceDiskParams) (helperproto.PoolActionResult, error) {
+	f.record(helperproto.ActionPoolReplaceDisk)
+	return helperproto.PoolActionResult{ArrayDevice: params.ArrayDevice, Detail: "ok (fakeExecutor)"}, nil
+}
+
 func runHandlerRoundTrip(t *testing.T, exec Executor, dryRun bool, payload string) (helperproto.Response, []AuditEntry) {
 	t.Helper()
 	audit := &fakeAuditLogger{}
