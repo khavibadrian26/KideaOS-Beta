@@ -29,6 +29,10 @@ import type {
   RemoteConfig,
   RemoteStatusResponse,
   ResticSnapshotInfo,
+  FleetEnrollCommands,
+  FleetEvent,
+  FleetPingResult,
+  FleetSummary,
   ServerNode,
   ServerSettings,
   ShareConfig,
@@ -357,7 +361,48 @@ export const api = {
   listAppJobs: () => request<{ jobs: AppJobSnapshot[] }>('/api/appstore/jobs'),
 
   getFleetNodes: () =>
-    request<{ nodes: ServerNode[]; enrollCommand: string }>('/api/fleet/nodes'),
+    request<{
+      nodes: ServerNode[];
+      summary?: FleetSummary;
+      events?: FleetEvent[];
+      enrollCommand: string;
+      enrollCommands?: FleetEnrollCommands;
+      heartbeatIntervalSec?: number;
+      offlineAfterSec?: number;
+    }>('/api/fleet/nodes'),
+  rotateFleetToken: () =>
+    request<{ ok: boolean; enrollCommand: string; enrollCommands?: FleetEnrollCommands }>(
+      '/api/fleet/token/rotate',
+      { method: 'POST' }
+    ),
+  updateFleetNode: (payload: {
+    id: string;
+    name: string;
+    clientOrg: string;
+    role: string;
+    ipAddress: string;
+    region: string;
+  }) =>
+    request<ServerNode>('/api/fleet/nodes', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  revokeFleetNodeToken: (id: string) =>
+    request<ServerNode>(`/api/fleet/nodes/revoke?id=${encodeURIComponent(id)}`, {
+      method: 'POST',
+    }),
+  pingFleetNode: (id: string) =>
+    request<FleetPingResult>(`/api/fleet/nodes/ping?id=${encodeURIComponent(id)}`, {
+      method: 'POST',
+    }),
+  updateFleetSettings: (payload: { heartbeatIntervalSec: number; offlineAfterSec: number }) =>
+    request<{ ok: boolean; heartbeatIntervalSec: number; offlineAfterSec: number }>(
+      '/api/fleet/settings',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
   addFleetNode: (payload: {
     name: string;
     clientOrg: string;

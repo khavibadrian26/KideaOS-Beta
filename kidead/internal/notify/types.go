@@ -11,6 +11,7 @@ type RulesConfig struct {
 	AlertCPUTemp      bool `json:"alertCPUTemp"`
 	AlertSMARTFail    bool `json:"alertSMARTFail"`
 	AlertBackupFail   bool `json:"alertBackupFail"`
+	AlertFleetOffline bool `json:"alertFleetOffline"`
 }
 
 type TelegramConfig struct {

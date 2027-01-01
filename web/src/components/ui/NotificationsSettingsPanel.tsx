@@ -19,6 +19,7 @@ const emptyDraft: NotificationPublicConfig = {
     alertCPUTemp: true,
     alertSMARTFail: true,
     alertBackupFail: true,
+    alertFleetOffline: true,
   },
   telegram: { enabled: false, chatId: '', hasBotToken: false },
   ntfy: { enabled: false, serverUrl: 'https://ntfy.sh', topic: '', hasToken: false },
@@ -222,6 +223,7 @@ export const NotificationsSettingsPanel: React.FC<NotificationsSettingsPanelProp
           { key: 'alertCPUTemp' as const, label: 'Suhu CPU Tinggi' },
           { key: 'alertSMARTFail' as const, label: 'S.M.A.R.T Gagal' },
           { key: 'alertBackupFail' as const, label: 'Backup Gagal' },
+          { key: 'alertFleetOffline' as const, label: 'Node Fleet Terputus / Pulih' },
         ].map((rule) => (
           <label
             key={rule.key}

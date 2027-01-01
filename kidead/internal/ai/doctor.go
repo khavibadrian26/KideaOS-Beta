@@ -220,15 +220,53 @@ func (d *Doctor) Diagnose(m system.SystemMetrics, appList []apps.AppItem, nodes 
 	}
 
 	for _, n := range nodes {
-		if !n.IsLocal && n.Status == "warning" && n.CPUPercent != nil && n.MemPercent != nil && n.DiskPercent != nil {
+		if n.IsLocal {
+			continue
+		}
+		switch n.Status {
+		case "offline":
+			findings = append(findings, Finding{
+				ID:                  "fleet-offline-" + n.ID,
+				Severity:            "critical",
+				Category:            "Fleet",
+				Title:               fmt.Sprintf("Node Fleet %s (%s) terputus", n.Name, n.ClientOrg),
+				BeginnerExplanation: fmt.Sprintf("Server %s (%s) berhenti mengirim sinyal heartbeat. Terakhir terlihat: %s.", n.Name, n.IPAddress, n.LastSeen),
+				TechnicalRootCause:  fmt.Sprintf("Remote node %s (%s, %s) missed heartbeat deadline and entered offline state.", n.Name, n.IPAddress, n.Region),
+				RecommendedFix:      "Periksa daya/jaringan node melalui tombol Ping di Servers & Fleet, lalu pastikan layanan kidea-fleet-agent berjalan.",
+			})
+		case "warning":
+			var parts []string
+			if n.CPUPercent != nil {
+				parts = append(parts, fmt.Sprintf("CPU %.0f%%", *n.CPUPercent))
+			}
+			if n.MemPercent != nil {
+				parts = append(parts, fmt.Sprintf("RAM %.0f%%", *n.MemPercent))
+			}
+			if n.DiskPercent != nil {
+				parts = append(parts, fmt.Sprintf("Disk %.0f%%", *n.DiskPercent))
+			}
+			detail := strings.Join(parts, ", ")
+			if detail == "" {
+				detail = "skor kesehatan di bawah batas normal"
+			}
 			findings = append(findings, Finding{
 				ID:                  "fleet-" + n.ID,
 				Severity:            "warning",
 				Category:            "Fleet",
-				Title:               fmt.Sprintf("Node %s (%s) exceeded resource threshold", n.Name, n.ClientOrg),
-				BeginnerExplanation: fmt.Sprintf("Node %s mengalami beban tinggi (CPU %.0f%%, RAM %.0f%%, Disk %.0f%%).", n.Name, *n.CPUPercent, *n.MemPercent, *n.DiskPercent),
-				TechnicalRootCause:  fmt.Sprintf("Remote node %s (%s) exceeded resource threshold.", n.Name, n.IPAddress),
-				RecommendedFix:      "Periksa menu Infrastructure > Servers untuk melihat beban node.",
+				Title:               fmt.Sprintf("Node %s (%s) melewati ambang sumber daya", n.Name, n.ClientOrg),
+				BeginnerExplanation: fmt.Sprintf("Node %s mengalami beban tinggi (%s).", n.Name, detail),
+				TechnicalRootCause:  fmt.Sprintf("Remote node %s (%s) reported warning telemetry (%s).", n.Name, n.IPAddress, detail),
+				RecommendedFix:      "Buka Infrastructure > Servers untuk memeriksa metrik dan beban kontainer pada node tersebut.",
+			})
+		case "pending":
+			findings = append(findings, Finding{
+				ID:                  "fleet-pending-" + n.ID,
+				Severity:            "info",
+				Category:            "Fleet",
+				Title:               fmt.Sprintf("Node %s menunggu pendaftaran agen", n.Name),
+				BeginnerExplanation: fmt.Sprintf("Node %s sudah dicatat di Hub, tetapi agen belum pernah terhubung.", n.Name),
+				TechnicalRootCause:  fmt.Sprintf("Node %s (%s) has no completed agent handshake yet.", n.Name, n.IPAddress),
+				RecommendedFix:      "Salin perintah pendaftaran agen (Linux/macOS/Windows) di Servers & Fleet dan jalankan di server target.",
 			})
 		}
 	}
@@ -355,21 +393,40 @@ func (d *Doctor) localSmartAnswer(q string, m system.SystemMetrics, appList []ap
 	}
 
 	if strings.Contains(ql, "klien") || strings.Contains(ql, "client") || strings.Contains(ql, "fleet") || strings.Contains(ql, "server") || strings.Contains(ql, "node") {
-		var warnNodes []string
+		sum := fleet.SummarizeNodes(nodes)
+		var offlineNodes, warnNodes []string
 		for _, n := range nodes {
-			if n.Status == "warning" && n.CPUPercent != nil && n.MemPercent != nil && n.DiskPercent != nil {
-				warnNodes = append(warnNodes, fmt.Sprintf("**%s** (%s — CPU %.0f%%, RAM %.0f%%, Disk %.0f%%)", n.Name, n.ClientOrg, *n.CPUPercent, *n.MemPercent, *n.DiskPercent))
+			if n.Status == "offline" {
+				offlineNodes = append(offlineNodes, fmt.Sprintf("**%s** (%s — %s)", n.Name, n.IPAddress, n.LastSeen))
+			} else if n.Status == "warning" {
+				cpu, mem, disk := 0.0, 0.0, 0.0
+				if n.CPUPercent != nil {
+					cpu = *n.CPUPercent
+				}
+				if n.MemPercent != nil {
+					mem = *n.MemPercent
+				}
+				if n.DiskPercent != nil {
+					disk = *n.DiskPercent
+				}
+				warnNodes = append(warnNodes, fmt.Sprintf("**%s** (CPU %.0f%%, RAM %.0f%%, Disk %.0f%%)", n.Name, cpu, mem, disk))
 			}
 		}
-		warnText := "Semua node yang terhubung dalam kondisi normal."
-		if len(warnNodes) > 0 {
-			warnText = "Node dengan peringatan: " + strings.Join(warnNodes, "; ")
+		lines := []string{
+			fmt.Sprintf("**Ringkasan Server Fleet (%d Node — 100%% Gratis):**", sum.Total),
+			fmt.Sprintf("• Status: **%d Terhubung**, **%d Peringatan**, **%d Terputus**, **%d Menunggu Agen**.", sum.Online, sum.Warning, sum.Offline, sum.Pending),
 		}
-		return fmt.Sprintf(
-			"**Ringkasan Server Fleet (%d Node):**\n• %s\n\n"+
-				"Buka **Infrastructure > Servers** untuk memeriksa detail node atau menyalin perintah enroll agent.",
-			len(nodes), warnText,
-		)
+		if len(offlineNodes) > 0 {
+			lines = append(lines, "• **Terputus:** "+strings.Join(offlineNodes, "; "))
+		}
+		if len(warnNodes) > 0 {
+			lines = append(lines, "• **Peringatan:** "+strings.Join(warnNodes, "; "))
+		}
+		if len(offlineNodes) == 0 && len(warnNodes) == 0 {
+			lines = append(lines, "• Semua node aktif berada dalam kondisi sehat.")
+		}
+		lines = append(lines, "\nBuka **Infrastructure > Servers** untuk ping node, atur interval heartbeat, atau menyalin perintah agen Linux/macOS/Windows.")
+		return strings.Join(lines, "\n")
 	}
 
 	running, stopped := 0, 0

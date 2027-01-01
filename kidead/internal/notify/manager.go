@@ -38,6 +38,7 @@ func defaultConfig() StoredConfig {
 			AlertCPUTemp:      true,
 			AlertSMARTFail:    true,
 			AlertBackupFail:   true,
+			AlertFleetOffline: true,
 		},
 		Ntfy: NtfyConfig{
 			ServerURL: "https://ntfy.sh",
@@ -386,6 +387,54 @@ func (m *Manager) AlertBackupFailure(ctx context.Context, jobName string, err er
 		Title:    fmt.Sprintf("Tugas Backup Gagal: %s", jobName),
 		Message:  fmt.Sprintf("Eksekusi backup '%s' mengalami kegagalan: %v", jobName, err),
 		Source:   "backup",
+	})
+}
+
+func (m *Manager) AlertFleetNodeOffline(ctx context.Context, nodeID, nodeName string) {
+	m.mu.Lock()
+	ok := m.cfg.Enabled && m.cfg.Rules.AlertFleetOffline
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	m.Notify(ctx, AlertEvent{
+		Key:      "fleet-offline:" + nodeID,
+		Severity: "critical",
+		Title:    fmt.Sprintf("Node Fleet Terputus: %s", nodeName),
+		Message:  fmt.Sprintf("Node server '%s' (%s) berhenti mengirim heartbeat dan kini berstatus offline.", nodeName, nodeID),
+		Source:   "fleet",
+	})
+}
+
+func (m *Manager) AlertFleetNodeWarning(ctx context.Context, nodeID, nodeName string) {
+	m.mu.Lock()
+	ok := m.cfg.Enabled && m.cfg.Rules.AlertFleetOffline
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	m.Notify(ctx, AlertEvent{
+		Key:      "fleet-warning:" + nodeID,
+		Severity: "warning",
+		Title:    fmt.Sprintf("Beban Tinggi Node Fleet: %s", nodeName),
+		Message:  fmt.Sprintf("Node server '%s' (%s) melaporkan beban CPU/RAM/Disk tinggi atau skor kesehatan menurun.", nodeName, nodeID),
+		Source:   "fleet",
+	})
+}
+
+func (m *Manager) AlertFleetNodeRecovered(ctx context.Context, nodeID, nodeName string) {
+	m.mu.Lock()
+	ok := m.cfg.Enabled && m.cfg.Rules.AlertFleetOffline
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	m.Notify(ctx, AlertEvent{
+		Key:      "fleet-recovered:" + nodeID,
+		Severity: "info",
+		Title:    fmt.Sprintf("Node Fleet Pulih: %s", nodeName),
+		Message:  fmt.Sprintf("Node server '%s' (%s) kembali terhubung dan melaporkan heartbeat normal.", nodeName, nodeID),
+		Source:   "fleet",
 	})
 }
 

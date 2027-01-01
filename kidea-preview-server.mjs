@@ -834,18 +834,75 @@ const saveApps = () => {
 // --- Multi-Server Fleet Persistence (no fake sample nodes) ---
 const fleetPath = path.join(DATA_DIR, 'fleet.json');
 let fleetState = {
-  token: 'kidea_hub_' + crypto.randomBytes(16).toString('hex'),
+  token: 'kidea_hub_' + crypto.randomBytes(20).toString('hex'),
+  heartbeatIntervalSec: 15,
+  offlineAfterSec: 45,
   remotes: [],
+  events: [],
 };
 if (fs.existsSync(fleetPath)) {
   try {
     const saved = JSON.parse(fs.readFileSync(fleetPath, 'utf8'));
-    if (saved?.token) fleetState = saved;
+    if (saved?.token) fleetState = { heartbeatIntervalSec: 15, offlineAfterSec: 45, events: [], ...saved };
+    if (!Array.isArray(fleetState.remotes)) fleetState.remotes = [];
+    if (!Array.isArray(fleetState.events)) fleetState.events = [];
   } catch {}
 } else {
   fs.writeFileSync(fleetPath, JSON.stringify(fleetState, null, 2));
 }
 const saveFleet = () => fs.writeFileSync(fleetPath, JSON.stringify(fleetState, null, 2));
+const hashFleetToken = (raw) => crypto.createHash('sha256').update(String(raw || '').trim()).digest('hex');
+const pushFleetEvent = (type, nodeId, nodeName, message) => {
+  fleetState.events.unshift({
+    id: `fev-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    timestamp: new Date().toISOString(),
+    nodeId,
+    nodeName,
+    type,
+    message,
+  });
+  if (fleetState.events.length > 50) fleetState.events.length = 50;
+};
+const buildFleetEnrollCommands = (hub) => ({
+  linux: `curl -fsSL ${hub}/api/fleet/install-agent.sh | sudo sh -s -- --hub ${hub} --token ${fleetState.token}`,
+  macos: `curl -fsSL ${hub}/api/fleet/install-agent-macos.sh | sudo bash -s -- --hub ${hub} --token ${fleetState.token}`,
+  windows: `$s=(Invoke-RestMethod "${hub}/api/fleet/install-agent.ps1"); & ([scriptblock]::Create($s)) -Hub "${hub}" -Token "${fleetState.token}"`,
+});
+
+function evaluateFleetRemote(node, nowMs = Date.now()) {
+  const { agentTokenHash: _hidden, ...pub } = node;
+  if (!pub.lastHeartbeatAt) {
+    return {
+      ...pub,
+      status: pub.status || 'pending',
+      agentConnected: false,
+      lastSeen: pub.lastSeen || 'Menunggu handshake agen',
+    };
+  }
+  const ageMs = Math.max(0, nowMs - Date.parse(pub.lastHeartbeatAt));
+  const sec = Math.floor(ageMs / 1000);
+  const span =
+    sec < 5 ? 'Baru saja' : sec < 60 ? `${sec}d lalu` : sec < 3600 ? `${Math.floor(sec / 60)}m lalu` : `${Math.floor(sec / 3600)}j lalu`;
+  if (ageMs > (fleetState.offlineAfterSec || 45) * 1000) {
+    return {
+      ...pub,
+      status: 'offline',
+      agentConnected: false,
+      lastSeen: `Terputus (${span})`,
+    };
+  }
+  const warn =
+    (pub.healthScore != null && pub.healthScore < 75) ||
+    (pub.cpuPercent != null && pub.cpuPercent >= 85) ||
+    (pub.memPercent != null && pub.memPercent >= 88) ||
+    (pub.diskPercent != null && pub.diskPercent >= 90);
+  return {
+    ...pub,
+    status: warn ? 'warning' : 'online',
+    agentConnected: true,
+    lastSeen: span,
+  };
+}
 
 function getFleetNodes(metrics) {
   const running = appsList.filter((a) => a.installed && a.status === 'running').length;
@@ -856,18 +913,34 @@ function getFleetNodes(metrics) {
     role: 'Hub (Local)',
     ipAddress: '127.0.0.1',
     os: metrics.kernelVersion,
+    arch: metrics.arch || process.arch,
+    agentVersion: metrics.version || 'preview',
     status: metrics.healthScore < 75 ? 'warning' : 'online',
     cpuPercent: metrics.cpuPercent,
     memPercent: metrics.memPercent,
     diskPercent: metrics.disks[0]?.usedPercent ?? 0,
     containers: running,
     latencyMs: 0,
+    uptimeSec: metrics.uptimeSeconds ?? 0,
+    healthScore: metrics.healthScore,
     isLocal: true,
     agentConnected: true,
     lastSeen: 'Live',
     region: 'Local Host',
   };
-  return [local, ...fleetState.remotes];
+  const nowMs = Date.now();
+  return [local, ...fleetState.remotes.map((r) => evaluateFleetRemote(r, nowMs))];
+}
+
+function summarizeFleetNodes(nodes) {
+  const s = { total: nodes.length, online: 0, warning: 0, offline: 0, pending: 0 };
+  for (const n of nodes) {
+    if (n.status === 'online') s.online++;
+    else if (n.status === 'warning') s.warning++;
+    else if (n.status === 'offline') s.offline++;
+    else s.pending++;
+  }
+  return s;
 }
 
 // --- Diagnostics & AI Persistence ---
@@ -1162,9 +1235,108 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (p === '/api/fleet/install-agent.sh') {
+    if (p === '/api/fleet/install-agent.sh' || p === '/api/fleet/install-agent-macos.sh' || p === '/api/fleet/install-agent.ps1') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return res.end("#!/usr/bin/env bash\n# KIDEA Fleet Agent Installer v0.2\necho '[KIDEA] Agent enrollment endpoint ready. Heartbeat daemon module coming in next release.'\n");
+      return res.end(
+        `# KIDEA Fleet Agent Installer (${path.basename(p)}) — Preview Parity\n# Jalankan daemon Go kidead di server produksi untuk installer layanan penuh.\n`
+      );
+    }
+
+    if (p === '/api/fleet/agent/enroll' && req.method === 'POST') {
+      const authHdr = String(req.headers.authorization || '').trim();
+      const tok = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : '';
+      if (!tok || tok !== fleetState.token) {
+        return sendJSON(req, res, 401, { error: 'token agen atau hub tidak valid' });
+      }
+      const b = await readBody(req);
+      const name = String(b.name || '').trim();
+      if (!name) return sendJSON(req, res, 400, { error: 'nama host agen wajib diisi' });
+      const agentToken = 'kidea_node_' + crypto.randomBytes(20).toString('hex');
+      const nowISO = new Date().toISOString();
+      let rec = fleetState.remotes.find(
+        (r) => (b.nodeId && r.id === b.nodeId) || r.name.toLowerCase() === name.toLowerCase()
+      );
+      if (!rec) {
+        rec = {
+          id: `node-${Date.now()}`,
+          name,
+          clientOrg: b.clientOrg || 'KIDEA Fleet',
+          role: b.role || 'Client Node',
+          ipAddress: b.ipAddress || req.socket.remoteAddress || 'unknown',
+          os: b.os || 'Linux',
+          arch: b.arch || '',
+          agentVersion: b.agentVersion || 'agent',
+          status: 'online',
+          cpuPercent: null,
+          memPercent: null,
+          diskPercent: null,
+          containers: null,
+          latencyMs: null,
+          isLocal: false,
+          agentConnected: true,
+          lastSeen: 'Baru saja',
+          lastHeartbeatAt: nowISO,
+          region: b.region || 'LAN / Remote',
+          tokenHint: '••••' + agentToken.slice(-4),
+          agentTokenHash: hashFleetToken(agentToken),
+        };
+        fleetState.remotes.push(rec);
+      } else {
+        rec.os = b.os || rec.os;
+        rec.arch = b.arch || rec.arch;
+        rec.agentVersion = b.agentVersion || rec.agentVersion;
+        rec.ipAddress = b.ipAddress || rec.ipAddress;
+        rec.status = 'online';
+        rec.agentConnected = true;
+        rec.lastHeartbeatAt = nowISO;
+        rec.tokenHint = '••••' + agentToken.slice(-4);
+        rec.agentTokenHash = hashFleetToken(agentToken);
+      }
+      saveFleet();
+      addLog('INFO', 'fleet-hub', `Agen fleet ${rec.name} (${rec.id}) berhasil terdaftar`);
+      return sendJSON(req, res, 200, {
+        nodeId: rec.id,
+        name: rec.name,
+        agentToken,
+        heartbeatIntervalSec: 15,
+        offlineAfterSec: 45,
+        hubVersion: 'preview',
+      });
+    }
+
+    if (p === '/api/fleet/agent/heartbeat' && req.method === 'POST') {
+      const authHdr = String(req.headers.authorization || '').trim();
+      const tok = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : '';
+      const h = tok ? hashFleetToken(tok) : '';
+      const rec = h ? fleetState.remotes.find((r) => r.agentTokenHash === h) : null;
+      if (!rec) return sendJSON(req, res, 401, { error: 'token agen atau hub tidak valid' });
+      const b = await readBody(req);
+      const prev = evaluateFleetRemote(rec).status;
+      if (b.name) rec.name = String(b.name);
+      if (b.ipAddress) rec.ipAddress = String(b.ipAddress);
+      if (b.os) rec.os = String(b.os);
+      if (b.arch) rec.arch = String(b.arch);
+      if (b.agentVersion) rec.agentVersion = String(b.agentVersion);
+      if (typeof b.cpuPercent === 'number') rec.cpuPercent = b.cpuPercent;
+      if (typeof b.memPercent === 'number') rec.memPercent = b.memPercent;
+      if (typeof b.diskPercent === 'number') rec.diskPercent = b.diskPercent;
+      if (typeof b.containers === 'number') rec.containers = b.containers;
+      if (typeof b.latencyMs === 'number') rec.latencyMs = b.latencyMs;
+      if (typeof b.uptimeSec === 'number') rec.uptimeSec = b.uptimeSec;
+      if (typeof b.healthScore === 'number') rec.healthScore = b.healthScore;
+      rec.lastHeartbeatAt = new Date().toISOString();
+      const cur = evaluateFleetRemote(rec);
+      rec.status = cur.status;
+      rec.agentConnected = true;
+      saveFleet();
+      return sendJSON(req, res, 200, {
+        ok: true,
+        nodeId: rec.id,
+        status: rec.status,
+        recovered: prev === 'offline',
+        nextHeartbeatSec: 15,
+        serverTime: rec.lastHeartbeatAt,
+      });
     }
 
     if (p.startsWith('/api/') && !isAuthorized(req)) {
@@ -2103,12 +2275,110 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (p === '/api/fleet/settings') {
+      if (req.method === 'GET') {
+        return sendJSON(req, res, 200, {
+          heartbeatIntervalSec: fleetState.heartbeatIntervalSec || 15,
+          offlineAfterSec: fleetState.offlineAfterSec || 45,
+        });
+      }
+      if (req.method === 'POST' || req.method === 'PATCH') {
+        const b = await readBody(req);
+        const hb = Number(b.heartbeatIntervalSec);
+        const off = Number(b.offlineAfterSec);
+        if (!Number.isFinite(hb) || hb < 5 || hb > 300) {
+          return sendJSON(req, res, 400, { error: 'interval heartbeat harus 5-300 detik' });
+        }
+        if (!Number.isFinite(off) || off < hb * 2 || off > 1800) {
+          return sendJSON(req, res, 400, { error: 'batas offline minimal 2x interval heartbeat' });
+        }
+        fleetState.heartbeatIntervalSec = Math.round(hb);
+        fleetState.offlineAfterSec = Math.round(off);
+        pushFleetEvent('updated', '', 'KIDEA Hub', `Interval heartbeat ${fleetState.heartbeatIntervalSec} dtk, offline ${fleetState.offlineAfterSec} dtk`);
+        saveFleet();
+        return sendJSON(req, res, 200, {
+          ok: true,
+          heartbeatIntervalSec: fleetState.heartbeatIntervalSec,
+          offlineAfterSec: fleetState.offlineAfterSec,
+        });
+      }
+    }
+
+    if (p === '/api/fleet/nodes/revoke' && req.method === 'POST') {
+      const id = urlObj.searchParams.get('id');
+      const rec = fleetState.remotes.find((n) => n.id === id);
+      if (!rec) return sendJSON(req, res, 400, { error: 'node tidak ditemukan' });
+      delete rec.agentTokenHash;
+      rec.tokenHint = '';
+      rec.agentConnected = false;
+      rec.status = 'pending';
+      rec.lastHeartbeatAt = null;
+      rec.lastSeen = 'Token dicabut — menunggu daftar ulang';
+      pushFleetEvent('revoked', rec.id, rec.name, `Token agen node '${rec.name}' dicabut`);
+      saveFleet();
+      return sendJSON(req, res, 200, evaluateFleetRemote(rec));
+    }
+
+    if (p === '/api/fleet/nodes/ping' && req.method === 'POST') {
+      const id = urlObj.searchParams.get('id');
+      if (id === 'node-local-hub') {
+        return sendJSON(req, res, 200, {
+          nodeId: id,
+          nodeName: 'Hub Lokal',
+          ipAddress: '127.0.0.1',
+          reachable: true,
+          port: PORT,
+          latencyMs: 0,
+          message: 'Hub lokal aktif dan merespons (0 ms)',
+        });
+      }
+      const rec = fleetState.remotes.find((n) => n.id === id);
+      if (!rec) return sendJSON(req, res, 400, { error: 'node tidak ditemukan' });
+      const evald = evaluateFleetRemote(rec);
+      return sendJSON(req, res, 200, {
+        nodeId: rec.id,
+        nodeName: rec.name,
+        ipAddress: rec.ipAddress,
+        reachable: evald.agentConnected,
+        port: 8088,
+        latencyMs: evald.latencyMs ?? 1,
+        message: evald.agentConnected
+          ? `Node ${rec.name} (${rec.ipAddress}) aktif (preview)`
+          : `Node ${rec.name} (${rec.ipAddress}) belum merespons (preview)`,
+      });
+    }
+
+    if (p === '/api/fleet/events' && req.method === 'GET') {
+      return sendJSON(req, res, 200, { events: fleetState.events });
+    }
+
+    if (p === '/api/fleet/token/rotate' && req.method === 'POST') {
+      fleetState.token = 'kidea_hub_' + crypto.randomBytes(20).toString('hex');
+      pushFleetEvent('rotated', '', 'KIDEA Hub', 'Token pendaftaran Hub dirotasi');
+      saveFleet();
+      addLog('WARN', 'fleet-hub', 'Token pendaftaran KIDEA Fleet Hub telah dirotasi oleh admin');
+      const hub = `http://${req.headers.host}`;
+      const cmds = buildFleetEnrollCommands(hub);
+      return sendJSON(req, res, 200, {
+        ok: true,
+        enrollCommand: cmds.linux,
+        enrollCommands: cmds,
+      });
+    }
+
     if (p === '/api/fleet/nodes') {
       if (req.method === 'GET') {
         const hub = `http://${req.headers.host}`;
+        const nodes = getFleetNodes(getMetrics());
+        const cmds = buildFleetEnrollCommands(hub);
         return sendJSON(req, res, 200, {
-          nodes: getFleetNodes(getMetrics()),
-          enrollCommand: `curl -sSL ${hub}/api/fleet/install-agent.sh | sudo sh -s -- --hub ${hub} --token ${fleetState.token}`,
+          nodes,
+          summary: summarizeFleetNodes(nodes),
+          events: fleetState.events,
+          enrollCommand: cmds.linux,
+          enrollCommands: cmds,
+          heartbeatIntervalSec: fleetState.heartbeatIntervalSec || 15,
+          offlineAfterSec: fleetState.offlineAfterSec || 45,
         });
       }
       if (req.method === 'POST') {
@@ -2116,10 +2386,10 @@ const server = http.createServer(async (req, res) => {
         const node = {
           id: `node-${Date.now()}`,
           name: b.name || 'remote-node',
-          clientOrg: b.clientOrg || 'Organization',
+          clientOrg: b.clientOrg || 'KIDEA Fleet',
           role: b.role || 'Client Node',
           ipAddress: b.ipAddress || '10.24.0.99',
-          os: 'KIDEA Agent (Not Connected)',
+          os: 'KIDEA Agent (Menunggu Koneksi)',
           status: 'pending',
           cpuPercent: null,
           memPercent: null,
@@ -2128,17 +2398,32 @@ const server = http.createServer(async (req, res) => {
           latencyMs: null,
           isLocal: false,
           agentConnected: false,
-          lastSeen: 'Awaiting agent handshake',
+          lastSeen: 'Menunggu handshake agen',
           region: b.region || 'Custom Network',
         };
         fleetState.remotes.push(node);
+        pushFleetEvent('updated', node.id, node.name, `Node '${node.name}' didaftarkan secara manual`);
         saveFleet();
         addLog('INFO', 'fleet-hub', `Registered server node ${node.name} (${node.clientOrg})`);
         return sendJSON(req, res, 200, node);
       }
+      if (req.method === 'PATCH') {
+        const b = await readBody(req);
+        const rec = fleetState.remotes.find((n) => n.id === b.id);
+        if (!rec) return sendJSON(req, res, 400, { error: 'node tidak ditemukan' });
+        if (b.name) rec.name = String(b.name).trim();
+        if (b.clientOrg) rec.clientOrg = String(b.clientOrg).trim();
+        if (b.role) rec.role = String(b.role).trim();
+        if (b.ipAddress) rec.ipAddress = String(b.ipAddress).trim();
+        if (b.region) rec.region = String(b.region).trim();
+        pushFleetEvent('updated', rec.id, rec.name, `Metadata node '${rec.name}' diperbarui`);
+        saveFleet();
+        return sendJSON(req, res, 200, evaluateFleetRemote(rec));
+      }
       if (req.method === 'DELETE') {
         const id = urlObj.searchParams.get('id');
         fleetState.remotes = fleetState.remotes.filter((n) => n.id !== id);
+        pushFleetEvent('removed', id || '', id || '', `Node ${id} dihapus`);
         saveFleet();
         addLog('WARN', 'fleet-hub', `Removed fleet node ${id}`);
         return sendJSON(req, res, 200, { ok: true });

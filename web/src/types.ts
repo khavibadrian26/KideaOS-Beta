@@ -371,6 +371,7 @@ export interface NotificationPublicConfig {
     alertCPUTemp: boolean;
     alertSMARTFail: boolean;
     alertBackupFail: boolean;
+    alertFleetOffline?: boolean;
   };
   telegram: {
     enabled: boolean;
@@ -648,16 +649,55 @@ export interface ServerNode {
   role: string;
   ipAddress: string;
   os: string;
+  arch?: string;
+  agentVersion?: string;
   status: 'online' | 'warning' | 'offline' | 'pending';
   cpuPercent?: number | null;
   memPercent?: number | null;
   diskPercent?: number | null;
   containers?: number | null;
   latencyMs?: number | null;
+  uptimeSec?: number | null;
+  healthScore?: number | null;
   isLocal: boolean;
   agentConnected?: boolean;
   lastSeen: string;
+  lastHeartbeatAt?: string | null;
   region: string;
+  tokenHint?: string;
+}
+
+export interface FleetSummary {
+  total: number;
+  online: number;
+  warning: number;
+  offline: number;
+  pending: number;
+}
+
+export interface FleetEnrollCommands {
+  linux: string;
+  macos: string;
+  windows: string;
+}
+
+export interface FleetEvent {
+  id: string;
+  timestamp: string;
+  nodeId?: string;
+  nodeName?: string;
+  type: string;
+  message: string;
+}
+
+export interface FleetPingResult {
+  nodeId: string;
+  nodeName: string;
+  ipAddress: string;
+  reachable: boolean;
+  port?: number;
+  latencyMs: number;
+  message: string;
 }
 
 export interface AIConfig {

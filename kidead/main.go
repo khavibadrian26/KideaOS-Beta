@@ -120,10 +120,25 @@ func main() {
 	helperSocket := flag.String("helper-socket", defaultHelperSocket, "Unix socket path for kidea-helper")
 	firstbootFile := flag.String("firstboot-file", os.Getenv("KIDEA_FIRSTBOOT_FILE"), "Optional path to kidea-firstboot.json on KIDEA-BOOT")
 	applyFirstbootOnly := flag.Bool("apply-firstboot", false, "Validate and apply kidea-firstboot.json, scrub credentials, and exit")
+	fleetAgentMode := flag.Bool("fleet-agent", false, "Run kidead in lightweight KIDEA Fleet Agent mode (heartbeat to Hub)")
+	fleetHubURL := flag.String("hub", "", "KIDEA Fleet Hub URL (used with --fleet-agent, env KIDEA_FLEET_HUB)")
+	fleetToken := flag.String("token", "", "KIDEA Fleet enrollment token (used with --fleet-agent, env KIDEA_FLEET_TOKEN)")
+	fleetName := flag.String("node-name", "", "Node hostname reported to KIDEA Fleet Hub (env KIDEA_FLEET_NAME)")
+	fleetOrg := flag.String("org", "", "Organization/group label for Fleet node (env KIDEA_FLEET_ORG)")
+	fleetRole := flag.String("role", "", "Role label for Fleet node (env KIDEA_FLEET_ROLE)")
+	fleetRegion := flag.String("region", "", "Region/location label for Fleet node (env KIDEA_FLEET_REGION)")
+	fleetInterval := flag.Int("interval", 0, "Heartbeat interval in seconds (default 15, env KIDEA_FLEET_INTERVAL)")
+	fleetStateFile := flag.String("state-file", "", "Agent state file path (env KIDEA_FLEET_STATE)")
+	fleetCACert := flag.String("ca-cert", "", "Optional PEM CA cert for Hub HTTPS verification (env KIDEA_FLEET_CA_CERT)")
+	fleetInsecureTLS := flag.Bool("insecure-tls", false, "Allow self-signed LAN Hub HTTPS certificate (env KIDEA_FLEET_INSECURE=1)")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Printf("kidead %s (commit %s)\n", buildinfo.Version, buildinfo.Commit)
+		return
+	}
+	if *fleetAgentMode {
+		runFleetAgentCLI(*fleetHubURL, *fleetToken, *fleetName, *fleetOrg, *fleetRole, *fleetRegion, *fleetStateFile, *fleetCACert, *fleetInterval, *fleetInsecureTLS)
 		return
 	}
 
@@ -221,6 +236,22 @@ func main() {
 	})
 	backupMgr.Start(bgCtx)
 	notifyMgr.Start(bgCtx, collector.GetMetrics)
+	fleetMgr.SetStateChangeHandler(func(ev fleet.StateChangeEvent) {
+		switch {
+		case ev.NewStatus == "offline":
+			collector.AddLog("WARN", "fleet-hub", fmt.Sprintf("Node %s (%s) terputus (offline)", ev.NodeName, ev.NodeID))
+			notifyMgr.AlertFleetNodeOffline(bgCtx, ev.NodeID, ev.NodeName)
+		case ev.Recovered:
+			collector.AddLog("INFO", "fleet-hub", fmt.Sprintf("Node %s (%s) kembali pulih (online)", ev.NodeName, ev.NodeID))
+			notifyMgr.AlertFleetNodeRecovered(bgCtx, ev.NodeID, ev.NodeName)
+		case ev.NewStatus == "warning":
+			collector.AddLog("WARN", "fleet-hub", fmt.Sprintf("Node %s (%s) memasuki status peringatan", ev.NodeName, ev.NodeID))
+			notifyMgr.AlertFleetNodeWarning(bgCtx, ev.NodeID, ev.NodeName)
+		default:
+			collector.AddLog("INFO", "fleet-hub", fmt.Sprintf("Status node %s (%s): %s -> %s", ev.NodeName, ev.NodeID, ev.PrevStatus, ev.NewStatus))
+		}
+	})
+	fleetMgr.StartMonitor(bgCtx, 10*time.Second)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /catalog-icons/", apps.ServeIcon)
@@ -941,49 +972,8 @@ func main() {
 		}
 	}))
 
-	// --- Multi-Server & Fleet API ---
-	mux.HandleFunc("/api/fleet/nodes", requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			m := collector.GetMetrics()
-			hubURL := "http://" + r.Host
-			if r.TLS != nil {
-				hubURL = "https://" + r.Host
-			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"nodes":         fleetMgr.ListNodes(m, appStore.CountRunning()),
-				"enrollCommand": fleetMgr.EnrollCommand(hubURL),
-			})
-		case http.MethodPost:
-			var req struct {
-				Name      string `json:"name"`
-				ClientOrg string `json:"clientOrg"`
-				Role      string `json:"role"`
-				IPAddress string `json:"ipAddress"`
-				Region    string `json:"region"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeErr(w, http.StatusBadRequest, "invalid json")
-				return
-			}
-			n := fleetMgr.AddNode(req.Name, req.ClientOrg, req.Role, req.IPAddress, req.Region)
-			collector.AddLog("INFO", "fleet-hub", fmt.Sprintf("Registered server node %s (%s)", n.Name, n.ClientOrg))
-			writeJSON(w, http.StatusOK, n)
-		case http.MethodDelete:
-			id := r.URL.Query().Get("id")
-			if err := fleetMgr.RemoveNode(id); err != nil {
-				writeErr(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			collector.AddLog("WARN", "fleet-hub", "Removed fleet node "+id)
-			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-		}
-	}))
-
-	mux.HandleFunc("/api/fleet/install-agent.sh", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("#!/usr/bin/env bash\n# KIDEA Fleet Agent Installer v0.2\necho '[KIDEA] Agent enrollment endpoint ready. Heartbeat daemon module coming in next release.'\n"))
-	})
+	// --- Multi-Server & Fleet API (100% Gratis, Multi-Node Heartbeat) ---
+	registerFleetRoutes(mux, authMgr, fleetMgr, collector.GetMetrics, appStore.CountRunning, collector.AddLog)
 
 	// --- Diagnostics / AI API ---
 	mux.HandleFunc("/api/ai/config", requireAuth(func(w http.ResponseWriter, r *http.Request) {

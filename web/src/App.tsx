@@ -7,6 +7,8 @@ import type {
   AppJobEvent,
   AuthStatus,
   DiagnosisReport,
+  FleetEnrollCommands,
+  FleetEvent,
   InstallRequest,
   LogEntry,
   NavPage,
@@ -184,6 +186,10 @@ export function App() {
   const jobCleanupTimersRef = useRef<Map<string, number>>(new Map());
   const [nodes, setNodes] = useState<ServerNode[]>([]);
   const [enrollCommand, setEnrollCommand] = useState('');
+  const [enrollCommands, setEnrollCommands] = useState<FleetEnrollCommands | undefined>(undefined);
+  const [fleetEvents, setFleetEvents] = useState<FleetEvent[]>([]);
+  const [fleetHeartbeatSec, setFleetHeartbeatSec] = useState(15);
+  const [fleetOfflineSec, setFleetOfflineSec] = useState(45);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [diagnosis, setDiagnosis] = useState<DiagnosisReport | null>(null);
 
@@ -421,6 +427,10 @@ export function App() {
       setDockerAvailable(a?.dockerAvailable ?? m.dockerAvailable);
       setNodes(f.nodes);
       setEnrollCommand(f.enrollCommand);
+      setEnrollCommands(f.enrollCommands);
+      setFleetEvents(f.events ?? []);
+      if (f.heartbeatIntervalSec) setFleetHeartbeatSec(f.heartbeatIntervalSec);
+      if (f.offlineAfterSec) setFleetOfflineSec(f.offlineAfterSec);
       setLogs(l);
       setDiagnosis(d);
       const preview = isPreviewRuntime(m);
@@ -995,6 +1005,10 @@ export function App() {
             <ServersView
               nodes={nodes}
               enrollCommand={enrollCommand}
+              enrollCommands={enrollCommands}
+              events={fleetEvents}
+              heartbeatIntervalSec={fleetHeartbeatSec}
+              offlineAfterSec={fleetOfflineSec}
               compact={settings.compactTables}
               authEnabled={Boolean(auth?.authEnabled)}
               currentUser={auth?.currentUser}
@@ -1207,6 +1221,10 @@ export function App() {
       busyAppId,
       nodes,
       enrollCommand,
+      enrollCommands,
+      fleetEvents,
+      fleetHeartbeatSec,
+      fleetOfflineSec,
       handleOpenHostDiagnostics,
       logs,
       diagnosis,
