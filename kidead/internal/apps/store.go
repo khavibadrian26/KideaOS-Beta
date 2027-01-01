@@ -564,6 +564,8 @@ func (s *Store) mergedAppsLocked() []AppItem {
 					merged.RollbackAvailable = true
 					merged.RollbackTargetImage = rm.PreviousImage
 					merged.RollbackCapturedAt = rm.CapturedAt
+					merged.RollbackAppDataBytes = rm.AppDataBytes
+					merged.RollbackAppDataSHA256 = rm.AppDataSHA256
 				}
 			}
 			applyVerificationMetadata(&merged)
@@ -587,6 +589,8 @@ func (s *Store) mergedAppsLocked() []AppItem {
 					st.RollbackAvailable = true
 					st.RollbackTargetImage = rm.PreviousImage
 					st.RollbackCapturedAt = rm.CapturedAt
+					st.RollbackAppDataBytes = rm.AppDataBytes
+					st.RollbackAppDataSHA256 = rm.AppDataSHA256
 				}
 			}
 			out = append(out, st)

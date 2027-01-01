@@ -587,8 +587,8 @@ export function App() {
   );
 
   const handleUpdateAppJob = useCallback(
-    async (id: string) => {
-      const res = await api.updateAppJob(id);
+    async (id: string, targetImage?: string) => {
+      const res = await api.updateAppJob(id, targetImage);
       trackAppJob(res.jobId, id);
     },
     [trackAppJob]

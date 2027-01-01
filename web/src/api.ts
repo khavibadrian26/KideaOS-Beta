@@ -346,6 +346,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ id }),
     }, LONG_TIMEOUT_MS),
+  checkAppHealth: (id: string) =>
+    request<{
+      appId: string;
+      healthy: boolean;
+      protocol: string;
+      target: string;
+      statusCode?: number;
+      latencyMs: number;
+      checkedAt: string;
+      message: string;
+    }>('/api/appstore/healthcheck', {
+      method: 'POST',
+      body: JSON.stringify({ id }),
+    }),
   uninstallAppJob: (id: string, deleteData = false) =>
     request<{ ok: boolean; jobId: string; appId: string; deleteData: boolean }>(
       '/api/appstore/uninstall',

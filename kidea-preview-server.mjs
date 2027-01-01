@@ -2157,6 +2157,23 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(req, res, 202, { ok: true, jobId: snap.jobId, appId: target.id });
     }
 
+    if (p === '/api/appstore/healthcheck' && req.method === 'POST') {
+      const body = await readBody(req);
+      const found = appsList.find((a) => a.id === body?.id && a.installed);
+      if (!found) return sendJSON(req, res, 400, { error: 'installed app not found' });
+      const healthy = found.status === 'running';
+      return sendJSON(req, res, 200, {
+        appId: found.id,
+        healthy,
+        protocol: found.scheme || 'http',
+        target: `http://127.0.0.1:${found.port || 8080}${found.indexPath || '/'}`,
+        statusCode: healthy ? 200 : 503,
+        latencyMs: healthy ? 4 : 0,
+        checkedAt: new Date().toTimeString().slice(0, 8),
+        message: healthy ? 'Layanan sehat — HTTP 200 (mode preview)' : 'Kontainer sedang berhenti (mode preview)',
+      });
+    }
+
     if (p === '/api/appstore/uninstall' && req.method === 'POST') {
       const body = await readBody(req);
       const deleteData = body?.deleteData === true;

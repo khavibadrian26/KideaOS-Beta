@@ -577,6 +577,8 @@ export interface AppItem {
   rollbackAvailable?: boolean;
   rollbackTargetImage?: string;
   rollbackCapturedAt?: string;
+  rollbackAppDataBytes?: number;
+  rollbackAppDataSha256?: string;
   status: 'available' | 'running' | 'stopped' | 'error' | 'unavailable' | 'unknown';
   composeYaml: string;
   recentLogs: string[];

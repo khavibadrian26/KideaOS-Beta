@@ -7,7 +7,9 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,22 @@ type rollbackManifest struct {
 	CapturedAt     string `json:"capturedAt"`
 	HasEnv         bool   `json:"hasEnv"`
 	HasAppData     bool   `json:"hasAppData"`
+	AppDataBytes   int64  `json:"appDataBytes,omitempty"`
+	AppDataSHA256  string `json:"appDataSha256,omitempty"`
+}
+
+func sha256File(p string) (string, int64, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
 func (s *Store) rollbackDir(appID string) string {
@@ -313,12 +331,21 @@ func (s *Store) captureRollbackSnapshot(app AppItem, candidateImage string) erro
 	}
 
 	hasAppData := false
+	var appDataBytes int64
+	var appDataSHA string
 	if appDataPath, err := SafeAppDataPath(s.appDataDir, app.ID); err == nil {
 		if info, stErr := os.Stat(appDataPath); stErr == nil && info.IsDir() {
-			if err := archiveDirectoryTarGz(appDataPath, filepath.Join(tmpDir, "appdata.tar.gz")); err != nil {
+			tarPath := filepath.Join(tmpDir, "appdata.tar.gz")
+			if err := archiveDirectoryTarGz(appDataPath, tarPath); err != nil {
 				return fmt.Errorf("gagal mengarsipkan AppData sebelum update: %w", err)
 			}
+			sum, sz, err := sha256File(tarPath)
+			if err != nil {
+				return fmt.Errorf("gagal menghitung SHA-256 arsip AppData rollback: %w", err)
+			}
 			hasAppData = true
+			appDataBytes = sz
+			appDataSHA = sum
 		}
 	}
 
@@ -329,6 +356,8 @@ func (s *Store) captureRollbackSnapshot(app AppItem, candidateImage string) erro
 		CapturedAt:     time.Now().Format(time.RFC3339),
 		HasEnv:         hasEnv,
 		HasAppData:     hasAppData,
+		AppDataBytes:   appDataBytes,
+		AppDataSHA256:  appDataSHA,
 	}
 	metaBytes, err := json.MarshalIndent(rm, "", "  ")
 	if err != nil {
@@ -398,6 +427,15 @@ func (s *Store) restoreRollbackSnapshot(appID string) (*rollbackManifest, []byte
 			return nil, nil, err
 		}
 		tarPath := filepath.Join(rbDir, "appdata.tar.gz")
+		if rm.AppDataSHA256 != "" {
+			actualSHA, _, err := sha256File(tarPath)
+			if err != nil {
+				return nil, nil, fmt.Errorf("gagal memverifikasi arsip AppData rollback: %w", err)
+			}
+			if !strings.EqualFold(actualSHA, rm.AppDataSHA256) {
+				return nil, nil, fmt.Errorf("checksum SHA-256 arsip AppData rollback tidak cocok (diharapkan %s, ditemukan %s) — pemulihan dibatalkan demi keamanan data", rm.AppDataSHA256[:12], actualSHA[:12])
+			}
+		}
 		staging := filepath.Join(s.appDataDir, "."+appID+".rollback-tmp")
 		_ = os.RemoveAll(staging)
 		if err := extractDirectoryTarGz(tarPath, staging); err != nil {
@@ -429,18 +467,45 @@ func (s *Store) restoreRollbackSnapshot(appID string) (*rollbackManifest, []byte
 	return rm, composeBytes, nil
 }
 
-func defaultAppHealthCheck(ctx context.Context, app AppItem) error {
+func probeAppHealth(ctx context.Context, app AppItem) (HealthCheckResult, error) {
+	nowStr := time.Now().Format("15:04:05")
 	if app.Port <= 0 {
-		return nil
+		return HealthCheckResult{
+			AppID:     app.ID,
+			Healthy:   true,
+			Protocol:  "none",
+			Target:    "internal",
+			CheckedAt: nowStr,
+			Message:   "Aplikasi tidak mempublikasikan port jaringan eksternal.",
+		}, nil
 	}
+	start := time.Now()
 	if strings.EqualFold(app.Scheme, "tcp") {
+		target := fmt.Sprintf("127.0.0.1:%d", app.Port)
 		d := net.Dialer{Timeout: 2 * time.Second}
-		conn, err := d.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", app.Port))
+		conn, err := d.DialContext(ctx, "tcp", target)
+		lat := int(time.Since(start).Milliseconds())
 		if err != nil {
-			return err
+			return HealthCheckResult{
+				AppID:     app.ID,
+				Healthy:   false,
+				Protocol:  "tcp",
+				Target:    target,
+				LatencyMs: lat,
+				CheckedAt: nowStr,
+				Message:   fmt.Sprintf("Port TCP %d belum merespons: %v", app.Port, err),
+			}, err
 		}
 		_ = conn.Close()
-		return nil
+		return HealthCheckResult{
+			AppID:     app.ID,
+			Healthy:   true,
+			Protocol:  "tcp",
+			Target:    target,
+			LatencyMs: lat,
+			CheckedAt: nowStr,
+			Message:   fmt.Sprintf("Layanan TCP pada port %d merespons normal (%d ms)", app.Port, lat),
+		}, nil
 	}
 	scheme := "http"
 	if strings.EqualFold(app.Scheme, "https") {
@@ -458,7 +523,7 @@ func defaultAppHealthCheck(ctx context.Context, app AppItem) error {
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 	}
 	client := &http.Client{
-		Timeout:   2 * time.Second,
+		Timeout:   3 * time.Second,
 		Transport: tr,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -466,17 +531,66 @@ func defaultAppHealthCheck(ctx context.Context, app AppItem) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return err
+		return HealthCheckResult{AppID: app.ID, Healthy: false, Protocol: scheme, Target: target, CheckedAt: nowStr, Message: err.Error()}, err
 	}
 	resp, err := client.Do(req)
+	lat := int(time.Since(start).Milliseconds())
 	if err != nil {
-		return err
+		return HealthCheckResult{
+			AppID:     app.ID,
+			Healthy:   false,
+			Protocol:  scheme,
+			Target:    target,
+			LatencyMs: lat,
+			CheckedAt: nowStr,
+			Message:   fmt.Sprintf("Endpoint %s belum merespons: %v", target, err),
+		}, err
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 500 {
-		return fmt.Errorf("layanan merespons HTTP %d", resp.StatusCode)
+		err := fmt.Errorf("layanan merespons HTTP %d", resp.StatusCode)
+		return HealthCheckResult{
+			AppID:      app.ID,
+			Healthy:    false,
+			Protocol:   scheme,
+			Target:     target,
+			StatusCode: resp.StatusCode,
+			LatencyMs:  lat,
+			CheckedAt:  nowStr,
+			Message:    fmt.Sprintf("Layanan mengembalikan galat HTTP %d (%d ms)", resp.StatusCode, lat),
+		}, err
 	}
-	return nil
+	return HealthCheckResult{
+		AppID:      app.ID,
+		Healthy:    true,
+		Protocol:   scheme,
+		Target:     target,
+		StatusCode: resp.StatusCode,
+		LatencyMs:  lat,
+		CheckedAt:  nowStr,
+		Message:    fmt.Sprintf("Layanan sehat — HTTP %d (%d ms)", resp.StatusCode, lat),
+	}, nil
+}
+
+func defaultAppHealthCheck(ctx context.Context, app AppItem) error {
+	_, err := probeAppHealth(ctx, app)
+	return err
+}
+
+// CheckAppHealth performs an on-demand HTTP/TCP health probe for an installed app.
+func (s *Store) CheckAppHealth(ctx context.Context, id string) (HealthCheckResult, error) {
+	cleanID := strings.TrimSpace(id)
+	s.mu.RLock()
+	app, ok := s.findOrPromoteAppLocked(cleanID)
+	s.mu.RUnlock()
+	if !ok {
+		return HealthCheckResult{}, fmt.Errorf("app not found: %s", cleanID)
+	}
+	if !app.Installed {
+		return HealthCheckResult{}, fmt.Errorf("app %s is not installed", cleanID)
+	}
+	res, _ := probeAppHealth(ctx, *app)
+	return res, nil
 }
 
 func (s *Store) waitAppHealthy(ctx context.Context, app AppItem) error {

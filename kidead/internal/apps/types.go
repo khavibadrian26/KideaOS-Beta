@@ -90,9 +90,22 @@ type AppItem struct {
 	InstalledImage      string       `json:"installedImage,omitempty"`
 	CandidateImage      string       `json:"candidateImage,omitempty"`
 	UpdateAvailable     bool         `json:"updateAvailable,omitempty"`
-	RollbackAvailable   bool         `json:"rollbackAvailable,omitempty"`
-	RollbackTargetImage string       `json:"rollbackTargetImage,omitempty"`
-	RollbackCapturedAt  string       `json:"rollbackCapturedAt,omitempty"`
+	RollbackAvailable     bool         `json:"rollbackAvailable,omitempty"`
+	RollbackTargetImage   string       `json:"rollbackTargetImage,omitempty"`
+	RollbackCapturedAt    string       `json:"rollbackCapturedAt,omitempty"`
+	RollbackAppDataBytes  int64        `json:"rollbackAppDataBytes,omitempty"`
+	RollbackAppDataSHA256 string       `json:"rollbackAppDataSha256,omitempty"`
+}
+
+type HealthCheckResult struct {
+	AppID      string `json:"appId"`
+	Healthy    bool   `json:"healthy"`
+	Protocol   string `json:"protocol"`
+	Target     string `json:"target"`
+	StatusCode int    `json:"statusCode,omitempty"`
+	LatencyMs  int    `json:"latencyMs"`
+	CheckedAt  string `json:"checkedAt"`
+	Message    string `json:"message"`
 }
 
 type StoreStatus struct {

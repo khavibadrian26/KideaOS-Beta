@@ -9,6 +9,7 @@ import {
   Code2,
   ExternalLink,
   FolderOpen,
+  HeartPulse,
   Layers,
   Play,
   Plus,
@@ -63,7 +64,7 @@ interface ApplicationsViewProps {
   compact: boolean;
   activeJobs: Record<string, { event: AppJobEvent | null; lines: string[] }>;
   onStartInstallJob: (req: InstallRequest) => Promise<void>;
-  onUpdateAppJob: (id: string) => Promise<void>;
+  onUpdateAppJob: (id: string, targetImage?: string) => Promise<void>;
   onRollbackAppJob?: (id: string) => Promise<void>;
   onUninstallAppJob: (id: string, deleteData: boolean) => Promise<void>;
   onSyncStore: () => Promise<void>;
@@ -129,6 +130,15 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
   const [lastCustomAppId, setLastCustomAppId] = useState<string | null>(null);
   const [uninstallTarget, setUninstallTarget] = useState<AppItem | null>(null);
   const [rollbackTarget, setRollbackTarget] = useState<AppItem | null>(null);
+  const [showCustomCandidate, setShowCustomCandidate] = useState(false);
+  const [customCandidateImage, setCustomCandidateImage] = useState('');
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [healthResult, setHealthResult] = useState<{
+    appId: string;
+    healthy: boolean;
+    message: string;
+    checkedAt: string;
+  } | null>(null);
 
   // Detail preflight & customization state
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
@@ -817,50 +827,128 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
 
             {/* Controlled Version, Candidate Update & Rollback Panel */}
             {selectedApp.installed && (
-              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div className="space-y-1 min-w-0">
-                  <div className="font-medium text-[var(--text-primary)]">
-                    Versi & Pembaruan Terkendali
-                  </div>
-                  <div className="font-mono text-[11px] text-[var(--text-secondary)] break-all">
-                    Terpasang: {selectedApp.installedImage || selectedApp.image}
-                  </div>
-                  {selectedApp.updateAvailable && selectedApp.candidateImage && (
-                    <div className="font-mono text-[11px] text-[var(--accent)] break-all">
-                      Kandidat baru: {selectedApp.candidateImage}
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-inset)] p-3.5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-medium text-[var(--text-primary)]">
+                      Versi & Pembaruan Terkendali
                     </div>
-                  )}
-                  {selectedApp.rollbackAvailable && selectedApp.rollbackTargetImage && (
-                    <div className="text-[11px] text-[var(--text-muted)] break-all">
-                      Cadangan rollback: <span className="font-mono">{selectedApp.rollbackTargetImage}</span>
-                      {selectedApp.rollbackCapturedAt ? ` · ${selectedApp.rollbackCapturedAt}` : ''}
+                    <div className="font-mono text-[11px] text-[var(--text-secondary)] break-all">
+                      Terpasang: {selectedApp.installedImage || selectedApp.image}
                     </div>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {selectedApp.updateAvailable && (
+                    {selectedApp.updateAvailable && selectedApp.candidateImage && (
+                      <div className="font-mono text-[11px] text-[var(--accent)] break-all">
+                        Kandidat baru: {selectedApp.candidateImage}
+                      </div>
+                    )}
+                    {selectedApp.rollbackAvailable && selectedApp.rollbackTargetImage && (
+                      <div className="text-[11px] text-[var(--text-muted)] break-all">
+                        Cadangan rollback: <span className="font-mono">{selectedApp.rollbackTargetImage}</span>
+                        {selectedApp.rollbackCapturedAt ? ` · ${selectedApp.rollbackCapturedAt}` : ''}
+                        {selectedApp.rollbackAppDataBytes ? ` · ${(selectedApp.rollbackAppDataBytes / 1024).toFixed(1)} KB` : ''}
+                        {selectedApp.rollbackAppDataSha256 ? ` · SHA-256 ${selectedApp.rollbackAppDataSha256.slice(0, 10)}` : ''}
+                      </div>
+                    )}
+                    {healthResult && healthResult.appId === selectedApp.id && (
+                      <div
+                        className={`text-[11px] font-medium ${
+                          healthResult.healthy ? 'text-[var(--status-success)]' : 'text-[var(--status-danger)]'
+                        }`}
+                      >
+                        Uji kesehatan ({healthResult.checkedAt}): {healthResult.message}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={checkingHealth}
+                      onClick={async () => {
+                        setCheckingHealth(true);
+                        try {
+                          const res = await api.checkAppHealth(selectedApp.id);
+                          setHealthResult({
+                            appId: selectedApp.id,
+                            healthy: res.healthy,
+                            message: res.message,
+                            checkedAt: res.checkedAt,
+                          });
+                          onToast(res.healthy ? 'success' : 'error', res.message);
+                        } catch (err) {
+                          onToast('error', err instanceof Error ? err.message : 'Gagal cek kesehatan layanan.');
+                        } finally {
+                          setCheckingHealth(false);
+                        }
+                      }}
+                      className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+                    >
+                      <HeartPulse className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      <span>{checkingHealth ? 'Memeriksa...' : 'Cek Kesehatan'}</span>
+                    </button>
+                    {selectedApp.updateAvailable && (
+                      <button
+                        type="button"
+                        disabled={selectedBusy || !canMutateDocker || !selectedArchCompat}
+                        onClick={() => onUpdateAppJob(selectedApp.id)}
+                        className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>Terapkan Pembaruan</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={selectedBusy || !canMutateDocker || !selectedArchCompat}
-                      onClick={() => onUpdateAppJob(selectedApp.id)}
-                      className="kidea-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.6} />
-                      <span>Terapkan Pembaruan</span>
-                    </button>
-                  )}
-                  {selectedApp.rollbackAvailable && onRollbackAppJob && (
-                    <button
-                      type="button"
-                      disabled={selectedBusy || !canMutateDocker}
-                      onClick={() => setRollbackTarget(selectedApp)}
+                      onClick={() => {
+                        setShowCustomCandidate((v) => !v);
+                        setCustomCandidateImage(selectedApp.candidateImage || selectedApp.installedImage || selectedApp.image);
+                      }}
                       className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
-                      <span>Pulihkan Versi Sebelumnya</span>
+                      <span>Digest Kandidat</span>
                     </button>
-                  )}
+                    {selectedApp.rollbackAvailable && onRollbackAppJob && (
+                      <button
+                        type="button"
+                        disabled={selectedBusy || !canMutateDocker}
+                        onClick={() => setRollbackTarget(selectedApp)}
+                        className="kidea-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs disabled:opacity-45"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        <span>Pulihkan Versi Sebelumnya</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {showCustomCandidate && (
+                  <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
+                    <input
+                      value={customCandidateImage}
+                      onChange={(e) => setCustomCandidateImage(e.target.value)}
+                      placeholder="contoh: repo/app:tag@sha256:..."
+                      className="kidea-input flex-1 min-w-[220px] px-2.5 py-1.5 text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      disabled={selectedBusy || !customCandidateImage.trim()}
+                      onClick={async () => {
+                        const target = customCandidateImage.trim();
+                        if (!target) return;
+                        setShowCustomCandidate(false);
+                        try {
+                          await onUpdateAppJob(selectedApp.id, target);
+                          onToast('info', `Memulai pembaruan terkendali ${selectedApp.name} dengan cadangan rollback otomatis.`);
+                        } catch (err) {
+                          onToast('error', err instanceof Error ? err.message : 'Gagal memulai pembaruan kandidat.');
+                        }
+                      }}
+                      className="kidea-btn-primary px-3 py-1.5 text-xs disabled:opacity-45"
+                    >
+                      Terapkan dengan Auto-Rollback
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1502,6 +1590,11 @@ const ApplicationsViewImpl: React.FC<ApplicationsViewProps> = ({
                             {app.coreTier && (
                               <span className="px-1.5 py-0.5 rounded bg-[var(--accent-subtle)] text-[var(--accent)] text-[10px] font-medium shrink-0">
                                 Inti
+                              </span>
+                            )}
+                            {app.installed && app.updateAvailable && (
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--status-warning-bg)] text-[var(--status-warning)] text-[10px] font-medium shrink-0">
+                                Update
                               </span>
                             )}
                             {app.installed && (
